@@ -56,7 +56,7 @@ jobs:
           result=$?
           cat "$RUNNER_TEMP/backend-check.log"
           if [ "$result" -ne 0 ]; then
-            details="$(tail -100 "$RUNNER_TEMP/backend-check.log")"
+            details="$(tail -25 "$RUNNER_TEMP/backend-check.log")"
             details="${details//'%'/'%25'}"
             details="${details//$'\r'/'%0D'}"
             details="${details//$'\n'/'%0A'}"
@@ -108,7 +108,7 @@ jobs:
           result=$?
           cat "$RUNNER_TEMP/backend-check.log"
           if [ "$result" -ne 0 ]; then
-            details="$(tail -100 "$RUNNER_TEMP/backend-check.log")"
+            details="$(tail -25 "$RUNNER_TEMP/backend-check.log")"
             details="${details//'%'/'%25'}"
             details="${details//$'\r'/'%0D'}"
             details="${details//$'\n'/'%0A'}"
@@ -127,7 +127,7 @@ jobs:
           result=$?
           cat "$RUNNER_TEMP/backend-check.log"
           if [ "$result" -ne 0 ]; then
-            details="$(tail -100 "$RUNNER_TEMP/backend-check.log")"
+            details="$(tail -25 "$RUNNER_TEMP/backend-check.log")"
             details="${details//'%'/'%25'}"
             details="${details//$'\r'/'%0D'}"
             details="${details//$'\n'/'%0A'}"
