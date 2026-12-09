@@ -4,21 +4,30 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current publication / audit gate
 
-[Draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1), user requires audit
-before merge. [CI48388527843](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843)
-at dc6c2e8 supersedes historical unrun statuses below.
+[Draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1). The user authorized
+merge after the audit finishes, not bypassing verification. Prior locked-only
+[run48393055818](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48393055818)
+at726503f passed all five jobs. Audit then found and fixed a schema integrity bug.
+Current PR checks, not the prior run, must cover the post-fix head.
 
-- [x] Linux/Windows headless core tests (including chat34), cargo fmt, strict Clippy.
-- [x] Linux/Windows native-feature cargo tests and strict Clippy steps.
-- [x] Dependency gate passed after updating rusqlite0.43.0/rfd0.18.0; no waivers.
-- [x] Frontend pipeline, Linux deb/AppImage and Windows NSIS bundling passed.
-- [x] Retrieve/hash-verify/structurally review and commit genuine Cargo.lock; switch CI to locked-only.
-- [ ] Manual native/install/restart smoke (NSIS/deb/AppImage builds passed).
-- [ ] Separate full audit and user review before any merge. Keep draft until gates met.
+- [x] Review runner/provider/lifecycle/store/SQL/workspace/ACL/CSP/frontend/CI boundaries.
+- [x] Reproduce SQLite NULL/CHECK bug; f069fbc adds transactional schema3 upgrade.
+- [x] Add3 rusqlite regressions (37 chat total), expand SQL null cases and add2 SQL upgrade tests.
+- [x] Run SQL23/23 locally; frontend13, lint, typecheck, build, licenses and npm audit pass.
+- [x] Genuine Cargo.lock committed; bootstrap removed; locked-only commands/lock guard.
+- [ ] Observe final post-audit-fix Rust/platform/frontend CI at current HEAD.
+- [ ] Native/manual install-launch-IPC-picker-restart and accessibility smoke.
+- [ ] Close remaining pre-merge verification; keep draft until audit/acceptance complete.
+- [ ] Native artifact SBOM/notices/compliance before distribution; no release authorized.
 
-Cargo.lock artifact download is blocked by network redirect, not a generated local
-lock. Backend1 is NOT complete/merge-ready; do not relabel missing reproducibility
-as solved because a bootstrapped --locked command passed. No merge/release/deploy.
+Schema3 rejects cancelled/interrupted with NULL code. Valid schema2 rows upgrade
+without changing contents; invalid rows roll back, never silently reset/repaired.
+User-entered/partial chat text is plaintext SQLite data, not an encrypted vault.
+See backend.md for the audit finding, exact limits and evidence.
+
+The sections below include historical source checkpoints. Their old unrun counts,
+no-PR statements and lock retrieval blockers are superseded by this section and
+the current PR checks, NOT by silently marking manual/native items complete.
 
 ## Implemented frontend checks
 
@@ -33,7 +42,7 @@ as solved because a bootstrapped --locked command passed. No merge/release/deplo
 - [x] Axe WCAG A/AA checks of empty/reader states in both languages; these are automated checks, not a complete accessibility certification.
 - [x] Fonts/assets load locally; fixture E2E detects non-local requests.
 
-## Native tests written — execution pending
+## Historical foundation checkpoint — native tests initially pending
 
 - [ ] Compile/resolve with pinned Rust/Tauri and review the generated Cargo.lock.
 - [ ] Core Rust tests for relative paths/absolute paths/traversal/ADS/separators, bounded UTF-8, binary, missing file, non-file, empty text, directory size limits.
@@ -167,7 +176,7 @@ terminal events are best effort, acknowledgment/history authoritative; no UI sen
 - [x] Remove generate-lockfile and temporary snapshot from final workflow.
 - [x] Locked fetch/test/Clippy/deny/Tauri-Cargo build; pin cargo-deny0.22.3.
 - [x] Post-job check for app lockfile mutation; retain7-day desktop audit bundles.
-- [ ] Read latest locked-only PR1 checks and confirm all required jobs pass.
+- [x] Read locked-only run48393055818: all5 passed at726503f; post-fix current HEAD still needs its own green run.
 - [ ] Full audit BEFORE MERGE; manual native smoke and artifact/license review.
 
 Ready for audit is not permission to merge, a smoke-tested installer or completed

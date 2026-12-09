@@ -4,7 +4,7 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **Backend 1 draft — audit before merge.** Linux/Windows headless Rust tests, format and strict Clippy have passed in [CI](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843); native tests and dependency checks also passed. Packaging status is recorded in the run. Local Cargo remains unavailable. Cargo.lock is now committed with hash-verified CI provenance and structural review; CI fetch/test/audit/package steps are locked-only. Final locked-only checks are tracked on the draft PR. Full audit and manual native smoke checks are still outstanding. [Draft PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) must not be merged yet. This is not a finished coding agent.
+> **Backend 1 — pre-merge audit in progress.** The previous locked-only run [48393055818](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48393055818) passed all five Windows/Linux/frontend jobs. Audit then reproduced a SQLite NULL/CHECK integrity defect; commit `f069fbc` adds transactional schema 3 and regression tests (37 Rust chat tests, 23 direct SQL tests). Read the [current PR checks](https://github.com/wah-anggaaa/trulek-agent/pull/1/checks) for post-fix results. User has authorized merge **after** audit completion, but native/manual smoke gates remain unverified: keep PR draft until those are met. This is not a finished coding agent or a distribution-ready release.
 
 TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
 
@@ -12,8 +12,8 @@ TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservat
 
 - Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
 - Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
-- Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v2 (workspace metadata plus local chat sessions/turns).
-- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **21 direct SQL tests pass; the 34-test Rust chat suite is now covered by passing Linux and Windows headless CI.** Headless worker lifecycle and bounded event transport are added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
+- Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v3 (workspace metadata plus local chat sessions/turns).
+- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **23 direct SQL tests pass locally; the Rust chat suite has 37 tests after the audit fix (current CI is authoritative).** Headless worker lifecycle and bounded event transport are added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
 - Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
 - App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
 - Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
@@ -51,21 +51,21 @@ npm ci
 npm run tauri -- dev
 ```
 
-SQLite lives in the OS app data directory for `app.trulek.desktop` as `trulek.sqlite3` (typically `%APPDATA%` on Windows or `$XDG_DATA_HOME` / `~/.local/share` on Linux). It stores project IDs/names/canonical paths, recency and language — not project file contents or credentials. Native errors never return raw OS diagnostics to React. No automatic destructive migrations/reset. Workspaces are not copied into the app.
+SQLite lives in the OS app data directory for `app.trulek.desktop` as `trulek.sqlite3` (typically `%APPDATA%` on Windows or `$XDG_DATA_HOME` / `~/.local/share` on Linux). It stores project IDs/names/canonical paths, recency, language and plaintext session/turn text (including partial output). It does not automatically ingest workspace file contents or store provider credentials; user-entered chat can still contain sensitive content. It is not an encrypted vault. Native errors never return raw OS diagnostics to React. No automatic destructive migrations/reset. Workspaces are not copied into the app.
 
-First native validation must resolve and review `src-tauri/Cargo.lock`. It is intentionally **not fabricated**. CI bootstraps it and preserves it as an artifact; commit only after explicit permission and review. Before declaring the native gate complete, switch resolution to locked-only CI and review all native notices.
+`src-tauri/Cargo.lock` is genuine, hash-verified, committed and structurally reviewed. CI fetch/test/Clippy/deny/package steps are locked-only; no bootstrap resolution remains. Full native artifact notices and distribution compliance still require review. Schema 3 upgrades versions 0/1/2 transactionally; malformed legacy state/error-code pairs fail closed without reset or silent repair.
 
 ```sh
-cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked
+cargo test --manifest-path src-tauri/Cargo.toml --locked
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
 # On the matching platform, not cross-platform proof:
-npm run tauri -- build --bundles nsis
-npm run tauri -- build --bundles deb,appimage
+npm run tauri -- build --bundles nsis -- --locked
+npm run tauri -- build --bundles deb,appimage -- --locked
 ```
 
-These installer formats are **targets for validation, not verified release formats**. No macOS target, release workflow, release upload or signing configuration is included in this slice. CI is configured but has not run on GitHub in this session.
+These installer formats are **targets for validation, not verified release formats**. No macOS target, release workflow, release upload or signing configuration is included in this slice. Native compilation and packaging have passed in GitHub CI; build success does not prove installation, launch, native dialog interaction or accessibility.
 
 ## Checks
 

@@ -2,20 +2,20 @@
 
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Full audit and manual desktop verification remain open. No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Code audit is in progress with a reproduced integrity defect fixed by f069fbc; manual desktop verification remains open. User authorized merge only after audit completion. No UI changes.
 
 ## Scope and current status
 
-| Component                                                                     | Status                                                              |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Local session/turn repository and schema v2                                   | Rust source implemented; production SQL tested directly with SQLite |
-| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React  |
-| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed             |
-| SQL migration/constraint/query tests                                          | **21/21 passed** using Python standard-library SQLite               |
-| Rust mock-provider/repository tests                                           | **34 chat tests; headless job passed on Linux and Windows**         |
-| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                      |
-| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled   |
-| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                     |
+| Component                                                                     | Status                                                                  |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Local session/turn repository and schema v3                                   | Rust source implemented; production SQL tested directly with SQLite     |
+| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React      |
+| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                 |
+| SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                   |
+| Rust mock-provider/repository tests                                           | **37 chat tests after audit fix; read current CI for post-fix results** |
+| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                          |
+| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled       |
+| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                         |
 
 Python is a **test harness only**, not an app runtime, backend server or duplicate
 implementation of the streaming runner. The SQL tests read the production `.sql`
@@ -26,7 +26,7 @@ library may differ from rusqlite's bundled SQLite. Those native gates stay open.
 
 ## Storage and migration
 
-`Storage::open` now plans transactional v0→v1→v2 or v1→v2 migration, enables
+`Storage::open` now performs transactional v0/v1/v2→v3 migration, enables
 foreign keys on each connection, and refuses versions newer than 2. No existing
 user database was opened/migrated during this work; tests use disposable DBs.
 A failed migration must roll back tables and schema version together.
@@ -559,3 +559,66 @@ picker/accessibility smoke and review of full native notices remain open before
 merge/distribution as applicable. Backend2 remains secure provider/model config,
 OS secrets, bounded HTTP/SSE, owned restart recovery and send-stop-event IPC. UI
 send disabled. Never merge or mark real inference ready from these tests alone.
+
+## Pre-merge code audit — 2026-12-09 (supersedes ready-for-audit status)
+
+User now authorizes direct merge after audit completion. This is conditional,
+not permission to mark unknown/manual gates passed or bypass failed checks.
+PR1 remains draft while review/verification is incomplete.
+
+### Reviewed surfaces and finding
+
+Read/reviewed production runner/provider/repository/storage and SQL, workspace
+capability reader, native commands/build-generated permissions/main-window ACL,
+CSP, frontend IPC selection/fixtures/plain-text rendering, CI least-privilege and
+pinned actions/lock guards, npm inventory/runtime notices and Rust source policy.
+Searches of tracked paths found no committed `.env`, SQLite user DB, screenshot,
+credential file or obvious runtime logging/eval/raw HTML/process/network API in
+app source. These are scoped inspection results, not proof of no possible secret
+or vulnerability and not an independent security/legal certification.
+
+**A1 — medium, reproduced and fixed:** SQLite CHECK passes NULL. Schema2 accepted
+`cancelled,NULL` and `interrupted,NULL`; the Rust normal path supplies codes, but
+the claimed database invariant was false. f069fbc adds required migration
+0003_turn_state_integrity.sql and schema3, wrapping the state/code predicate with
+`IS TRUE`. This is a necessary migration input, not a new progress/report file.
+Do not just edit historical migration2: existing schema2 databases must upgrade.
+
+Upgrade rebuilds turns inside the existing transaction, preserves row IDs/text/
+ordinals/states, project/session links and both unique guards, then updates version.
+It does not silently repair invalid legacy rows: constraint failure rolls back
+DDL/data/version to2 and produces safe storage failure. Orphans stay running, not
+automatically recovered. Future schema >3 refused. Three new real rusqlite tests
+(total37 chat) cover the 25 state/code combinations for BOTH direct INSERT/UPDATE,
+valid v2 upgrade/index/FK/reopen and malformed v2 rollback/no data repair. Two new
+SQL tests plus expanded null cases bring the shared production-SQL suite to23.
+Local SQL23 pass; canonical compiler/fmt/Clippy must pass in CI (Cargo absent here).
+
+**A2 — medium documentation correctness, fixed in active docs:** README still
+claimed no chat contents persisted and no CI/committed lock. It now explicitly
+says plaintext session/user/partial assistant text is stored, not an encrypted
+vault, and accurately distinguishes passed packaging from unrun installer smoke.
+Old checkpoints in progress/acceptance remain labelled historical, not current.
+
+### Boundaries retained, not newly certified
+
+No real provider/secret/tool/process/network/send-stop IPC path was introduced.
+Callback/provider implementations remain trusted and cooperative; no OS sandbox,
+forced thread termination, panic-hook redaction or destructor-abort containment.
+A panic may invoke the process hook and unwind cleanup before captured provider
+resources finish dropping; no normal success acknowledgment is promised on panic.
+Pre-worker spawn/preparation cleanup is best effort; durable rows may block retries.
+These are mandatory Backend2 integration blockers before live keys/untrusted
+adapters, not verified fixes hidden behind catch_unwind. No blanket crash recovery.
+
+**Open audit/acceptance blockers:** native install/launch/IPC/picker/restart and
+manual accessibility smoke on Windows/Linux are not executed in this environment.
+Complete artifact-specific native SBOM/notices/system-library compliance is not
+automatically established by cargo-deny and remains a distribution gate. Pinned
+Node20-based actions emit a Node24-forcing deprecation warning; nonfailing, not a
+claim of current action major versions. No branch protection is configured on
+main (GitHub API read); do not treat mergeable=true as a passed policy review.
+
+Post-fix CI starts with run48396803670 at f069fbc; consult final PR1 checks for the
+latest doc commit too. Do not merge until relevant pre-merge acceptance is actually
+closed; do not reinterpret a green source/build job as manual desktop verification.
