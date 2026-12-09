@@ -1057,16 +1057,21 @@ fn buffered_runtime_overflow_cancels_without_blocking_worker_or_storing_next_inp
         .map(|_| Ok(Chunk::Text("x".into())))
         .collect::<Vec<_>>();
     chunks.push(Ok(Chunk::Done));
+    // This test intentionally persists 64 separate deltas. Windows fsync on
+    // hosted CI can exceed the short channel-gate bound used by other tests.
+    // Keep the queue full deterministically; do not confuse slow storage with
+    // the overflow cancellation that this test is meant to exercise.
+    let overflow_bound = Duration::from_secs(90);
     let (handle, events) = runtime
         .start_buffered(
             &session.id,
             "first",
             Box::new(provider(chunks)),
-            wait_bound(),
+            overflow_bound,
         )
         .unwrap();
     // Deliberately do not drain. No timing-dependent sleeps or reader thread.
-    let turn = handle.wait(wait_bound()).unwrap();
+    let turn = handle.wait(Duration::from_secs(120)).unwrap();
     assert_eq!(turn.state, "cancelled");
     assert_eq!(turn.assistant_text.len(), 64);
     let queued = events.try_iter().collect::<Vec<_>>();

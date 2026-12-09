@@ -127,7 +127,7 @@ jobs:
           result=$?
           cat "$RUNNER_TEMP/backend-check.log"
           if [ "$result" -ne 0 ]; then
-            details="$(tail -25 "$RUNNER_TEMP/backend-check.log")"
+            details="$(grep -E '^error|^warning|ID:|advisories .*licenses' "$RUNNER_TEMP/backend-check.log" | tail -25)"
             details="${details//'%'/'%25'}"
             details="${details//$'\r'/'%0D'}"
             details="${details//$'\n'/'%0A'}"
