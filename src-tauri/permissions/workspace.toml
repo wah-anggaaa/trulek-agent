@@ -1,0 +1,10 @@
+[[permission]]
+identifier = "workspace-reader"
+description = "Narrow workspace commands; roots come only from the native picker or stored project IDs. No arbitrary filesystem, shell, or network API."
+commands.allow = ["snapshot", "pick_workspace", "activate_recent", "list_directory", "read_text", "set_locale"]
+
+
+[[permission]]
+identifier = "chat-sessions"
+description = "Local session metadata and bounded history only. No provider request, secret access or tool execution."
+commands.allow = ["create_session", "list_sessions", "list_turns"]

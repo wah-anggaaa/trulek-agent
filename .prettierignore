@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+artifacts
+google_drive
+src-tauri/target
+src-tauri/gen
+Cargo.lock
+package-lock.json
+playwright-report
+test-results
+docs/npm-licenses.md
