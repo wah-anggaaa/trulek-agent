@@ -1,8 +1,8 @@
 # Implementation progress
 
-Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base/HEAD remains `26152b3b78af7a03c7d2af8b47a1dc97a0766de4` (no commit/push/merge). The user authorized starting implementation and requested ongoing document updates and screenshots.
+Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`. Implementation is now committed/pushed with user approval; [draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) is open. **Audit before merge; no merge/release/deploy.**
 
-**Overall first slice: NOT FINISHED — native validation blocked.** Frontend checkpoint is complete and verified in a browser; it is not a completed desktop product.
+**Backend1 NOT FINISHED / NOT MERGE-READY:** automated Linux/Windows Rust tests/fmt/Clippy and native dependency checks now pass. Reviewed committed Cargo.lock/locked-only CI, audit and manual native gates remain. Earlier sections below are historical checkpoint logs, not current claims that Rust never ran.
 
 ## Status
 
@@ -298,3 +298,27 @@ No new files/documents/dependencies/migrations/IPC/UI/screenshot, no git publica
 Do not accumulate claims of Rust success; next blocking step is compiler/CI with
 reviewed lock and core/platform gates. See backend.md B2.2 for PR acceptance and
 remaining security/ownership/panic limitations. Report after this slice as requested.
+
+## Backend1 draft PR and actual CI (2026-12-09)
+
+After explicit continuation of commit/push/draft request, published PR1, kept draft,
+no merge. Commits3ad4b96 initial,29e737b/6d8b315/ed1e6a7 bounded diagnostics,
+dc6c2e8 dependency+Windows test fix. First run Linux headless passed but Windows
+33/34 failed at five-second wait during64 durable delta writes; separate SQLite
+advisory found by cargo-deny. Diagnostic annotations were necessary because
+redirected Actions log/artifact downloads are blocked by outbound host limits.
+
+Fixed only overflow-test time budget (90second provider/120second wait, same exact
+queue saturation/cancel assertions). Updated rusqlite=0.43.0 and rfd=0.18.0 based
+on advisory/upstream releases/MSRV review; no advisory ignores or skipped tests.
+Run48388527843 at dc6c2e8 passes both headless platforms/core tests/chat34/cargo
+fmt/Clippy, both native tests/Clippy/dependency audit steps and frontend pipeline.
+Linux deb/AppImage and Windows NSIS bundling passed; installer smoke not run.
+Local Cargo still absent; this is GitHub execution, not a new local compiler.
+
+Cargo.lock exists as CI artifacts, not yet reviewed/committed. Download attempt
+failed at storage redirect; do not invent lockfile or call bootstrap CI reproducible.
+Need real lock artifact retrieval/review/check-in and locked-only workflow, then
+rerun, plus audit before merge/manual native gates. Backend1 remains unfinished.
+No UI change, no new screenshots/docs. Existing docs updated with current evidence;
+old no-commit/unrun statements in historical log remain checkpoint history.

@@ -2,20 +2,20 @@
 
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed. **Rust source implemented; Rust execution unverified.** No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Audit, lockfile reproducibility and manual desktop verification remain open. No UI changes.
 
 ## Scope and current status
 
-| Component                                                                     | Status                                                                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Local session/turn repository and schema v2                                   | Rust source implemented; production SQL tested directly with SQLite     |
-| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React      |
-| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented in Rust source; mock tests written, not executed            |
-| SQL migration/constraint/query tests                                          | **21/21 passed** using Python standard-library SQLite                   |
-| Rust mock-provider/repository tests                                           | **34 written, NOT RUN** — Cargo absent                                  |
-| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                          |
-| Headless supervisor / native send-stop and event delivery to UI               | Headless source added (unverified); native wiring absent; send disabled |
-| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                         |
+| Component                                                                     | Status                                                              |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Local session/turn repository and schema v2                                   | Rust source implemented; production SQL tested directly with SQLite |
+| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React  |
+| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed             |
+| SQL migration/constraint/query tests                                          | **21/21 passed** using Python standard-library SQLite               |
+| Rust mock-provider/repository tests                                           | **34 chat tests; headless job passed on Linux and Windows**         |
+| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                      |
+| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled   |
+| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                     |
 
 Python is a **test harness only**, not an app runtime, backend server or duplicate
 implementation of the streaming runner. The SQL tests read the production `.sql`
@@ -437,3 +437,67 @@ Arena tracks only this branch: no second branch/PR was created or switched to.
 Publish changes/CI only with explicit commit/push/PR authorization. Current slice
 actually reran SQL21, format and diff checks; no frontend/browser/build/license
 rerun. UI unchanged, no new files/docs/screenshots/dependencies/IPC/migrations.
+
+## Backend1 publication and first real Rust CI (2026-12-09)
+
+This section supersedes historical statements that all Rust tests are unrun or no
+commit/PR exists. The user approved proceeding after the request to commit/push/
+open a draft, and explicitly requires **audit before merge**. Draft PR:
+https://github.com/wah-anggaaa/trulek-agent/pull/1 . No merge/release/deploy.
+Implementation commit3ad4b96; diagnostic follow-ups29e737b/6d8b315/ed1e6a7;
+fix commitdc6c2e8. All work remains on arena/a5926a40-trulek-agent.
+
+First CI48384303297 passed Linux headless tests/fmt/Clippy and frontend checks,
+but Windows headless failed, and Linux cargo-deny failed. Diagnostics were not
+initially downloadable because GitHub redirects logs/artifacts to hosts outside
+this sandbox's outbound allowlist. Existing workflow now publishes a bounded
+failure tail as one escaped annotation (25 lines); it preserves command exit status.
+No tests/advisories were disabled, no continue-on-error or risk ignores added.
+
+Run48387210687 identified Windows chat33 passed/1 failed: the64-delta overflow
+test's five-second wait timed out during durable SQLite writes. Only that test's
+provider budget is now90seconds/wait120seconds, retaining an undrained64-entry
+queue, exact partial persistence assertion and required cancelled state. Other
+channel-gate bounds and production Control limits are unchanged. No sleep/retry/
+skip or mock DB was introduced.
+
+Cargo-deny reported RUSTSEC-2026-0459 (bundled SQLite before3.54), with the old
+rusqlite0.38/libsqlite3-sys0.36 chain. Updated rusqlite to exactly0.43.0 (upstream
+release also fixes later use-after-free issues, MSRV1.89) and native picker rfd to
+exactly0.18.0 (MIT/MSRV1.92; refreshes old native dependency chain). Upstream tagged
+manifests/release notes were inspected through GitHub. These remain inside project
+Rust minimum/toolchain requirements. No security waiver was added; CI tests API
+compatibility and migration persistence. Python SQL uses its own SQLite, not proof
+of the newly bundled library version.
+
+**Actual CI at dc6c2e8:**
+https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843
+
+- Linux/Windows backend-headless jobs passed: all core test targets, including
+  the34-test chat suite, canonical cargo fmt check and strict headless Clippy.
+- Linux/Windows native cargo tests and strict all-target Clippy steps passed.
+- Linux/Windows cargo-deny steps passed after dependency updates.
+- Frontend pipeline passed, including unit/browser, production SQL, licenses,
+  npm audit, lint/typecheck/frontend build. No screenshot regeneration.
+- Linux deb/AppImage and Windows NSIS packaging jobs passed. This is build/
+  bundle validation, not installer execution or manual desktop smoke testing.
+
+### Still not Backend1 merge-ready
+
+CI genuinely resolved Cargo.lock and uploaded artifacts. The repository still
+has no reviewed/committed lockfile; all jobs currently bootstrap a new resolution
+before their --locked commands. This is not reproducible locked-only CI. An attempt
+to download the lock artifact failed at the redirected storage host. Do not
+fabricate a lock or bypass outbound restrictions. Retrieve/review the generated
+lockfile through an available authorized path, commit it as the required build
+input, then replace generation with locked-only resolution/test/build and rerun.
+This is an explicit unfinished gate, not hidden as an audit-only nit.
+
+A separate full diff/security/license/ownership/panic/diagnostic audit is still
+required before merge, with scope decisions for real provider/credential paths.
+Default callbacks, cooperative cancellation, exclusive-process recovery and
+panic hooks retain the documented limits; no real secrets/inference exposed.
+Manual native launch/restart/folder-picker/installer and accessibility smoke tests
+are still not done. Headless/platform tests do not certify those interactions.
+Backend2 remains provider/config/OS secrets/HTTP-SSE/recovery/send-stop-event IPC.
+Notify user with exact pending status; keep PR draft, never merge automatically.

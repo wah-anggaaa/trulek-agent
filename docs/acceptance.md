@@ -2,6 +2,24 @@
 
 Date: 2026-12-09. See [progress](progress.md) for actual results. A checked frontend item does not certify the native backend.
 
+## Current publication / audit gate
+
+[Draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1), user requires audit
+before merge. [CI48388527843](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843)
+at dc6c2e8 supersedes historical unrun statuses below.
+
+- [x] Linux/Windows headless core tests (including chat34), cargo fmt, strict Clippy.
+- [x] Linux/Windows native-feature cargo tests and strict Clippy steps.
+- [x] Dependency gate passed after updating rusqlite0.43.0/rfd0.18.0; no waivers.
+- [x] Frontend pipeline, Linux deb/AppImage and Windows NSIS bundling passed.
+- [ ] Review/commit genuine CI-resolved Cargo.lock and switch to locked-only CI.
+- [ ] Manual native/install/restart smoke (NSIS/deb/AppImage builds passed).
+- [ ] Separate full audit and user review before any merge. Keep draft until gates met.
+
+Cargo.lock artifact download is blocked by network redirect, not a generated local
+lock. Backend1 is NOT complete/merge-ready; do not relabel missing reproducibility
+as solved because a bootstrapped --locked command passed. No merge/release/deploy.
+
 ## Implemented frontend checks
 
 - [x] React tests: bridge consumers open/read and escape untrusted text as text.

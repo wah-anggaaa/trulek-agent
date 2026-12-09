@@ -4,7 +4,7 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **Foundation checkpoint — not a finished coding agent.** The frontend is testable. Native code is implemented but has **not been compiled or run** in the current environment (Rust/Cargo and desktop build prerequisites are unavailable). Native folder selection, SQLite restart behavior, security tests, packaging and Windows/Linux smoke tests remain **not verified**. Do not treat this as ready to merge or distribute.
+> **Backend 1 draft — audit before merge.** Linux/Windows headless Rust tests, format and strict Clippy have passed in [CI](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843); native tests and dependency checks also passed. Packaging status is recorded in the run. Local Cargo remains unavailable. A reviewed, committed Cargo.lock and locked-only CI, audit and manual native smoke checks are still outstanding. [Draft PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) must not be merged yet. This is not a finished coding agent.
 
 TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
 
@@ -13,10 +13,10 @@ TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservat
 - Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
 - Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
 - Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v2 (workspace metadata plus local chat sessions/turns).
-- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **21 direct SQL tests pass; 34 Rust mock/integration tests are written but unexecuted.** Headless worker lifecycle source is added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
+- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **21 direct SQL tests pass; the 34-test Rust chat suite is now covered by passing Linux and Windows headless CI.** Headless worker lifecycle and bounded event transport are added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
 - Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
 - App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
-- Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **pending native test confirmation**.
+- Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
 
 See [progress and outstanding gates](docs/progress.md), [architecture decision](docs/adr/0001-foundation.md), [manual acceptance checklist](docs/acceptance.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
