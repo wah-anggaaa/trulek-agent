@@ -25,16 +25,19 @@ impl Storage {
         let mut conn = Connection::open(path)?;
         conn.busy_timeout(std::time::Duration::from_secs(3))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 2 {
+        if version > 3 {
             return Err(AppError::new("storage"));
         }
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-        if version < 2 {
+        if version < 3 {
             let tx = conn.transaction()?;
             if version == 0 {
                 tx.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
             }
-            tx.execute_batch(include_str!("../migrations/0002_chat.sql"))?;
+            if version < 2 {
+                tx.execute_batch(include_str!("../migrations/0002_chat.sql"))?;
+            }
+            tx.execute_batch(include_str!("../migrations/0003_turn_state_integrity.sql"))?;
             tx.commit()?;
         }
         Ok(Self { conn })

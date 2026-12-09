@@ -26,7 +26,7 @@ def script(conn, source):
 
 def migrate(conn):
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    if version > 2:
+    if version > 3:
         raise ValueError("future schema")
     conn.execute("PRAGMA foreign_keys=ON")
     with conn:
@@ -35,6 +35,8 @@ def migrate(conn):
             script(conn, (ROOT / "migrations/0001_initial.sql").read_text())
         if version < 2:
             script(conn, (ROOT / "migrations/0002_chat.sql").read_text())
+        if version < 3:
+            script(conn, (ROOT / "migrations/0003_turn_state_integrity.sql").read_text())
 
 class ChatSqlTests(unittest.TestCase):
     def setUp(self):
@@ -54,7 +56,7 @@ class ChatSqlTests(unittest.TestCase):
         return self.db.execute(sql("finish_turn"), (state, code, key)).rowcount
 
     def test_fresh_schema_and_foreign_keys(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertEqual(self.db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
 
     def test_upgrade_preserves_v1_preferences_and_projects(self):
@@ -135,7 +137,7 @@ class ChatSqlTests(unittest.TestCase):
 
     def test_error_categories_only_and_state_consistency(self):
         self.turn("t1")
-        for state, code in [("failed", "raw-secret"), ("completed", "timeout"), ("running", "timeout"), ("cancelled", "provider_io"), ("failed", None)]:
+        for state, code in [("failed", "raw-secret"), ("completed", "timeout"), ("running", "timeout"), ("cancelled", "provider_io"), ("failed", None), ("cancelled", None), ("interrupted", None)]:
             with self.subTest(state=state, code=code), self.assertRaises(sqlite3.IntegrityError):
                 self.finish("t1", state, code)
         self.assertEqual(self.finish("t1", "failed", "provider_auth"), 1)
@@ -251,6 +253,41 @@ class ChatSqlTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT state,assistant_text FROM turns").fetchone(), ("running", "partial"))
             finally:
                 db.close()
+
+
+    def test_v2_upgrade_preserves_valid_rows_guards_and_reopen(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("PRAGMA foreign_keys=ON")
+        script(db, (ROOT / "migrations/0001_initial.sql").read_text())
+        script(db, (ROOT / "migrations/0002_chat.sql").read_text())
+        db.execute("INSERT INTO sessions VALUES ('s',NULL,'Audit','id','builtin','workspace',1)")
+        db.execute("INSERT INTO turns VALUES ('done','s',1,'completed','hi','answer',NULL)")
+        db.execute("INSERT INTO turns VALUES ('live','s',2,'running','next','partial',NULL)")
+        db.commit()
+        migrate(db)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(db.execute("SELECT state,assistant_text FROM turns ORDER BY ordinal").fetchall(), [("completed", "answer"), ("running", "partial")])
+        for query in ["UPDATE turns SET state='cancelled' WHERE id='live'", "INSERT INTO turns VALUES ('extra','s',3,'running','hi','',NULL)", "INSERT INTO turns VALUES ('dup','s',1,'completed','hi','a',NULL)", "DELETE FROM sessions WHERE id='s'"]:
+            with self.subTest(query=query), self.assertRaises(sqlite3.IntegrityError):
+                db.execute(query)
+        self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+        db.commit()
+        migrate(db)
+
+    def test_v2_malformed_state_rolls_back_without_data_repair(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        script(db, (ROOT / "migrations/0001_initial.sql").read_text())
+        script(db, (ROOT / "migrations/0002_chat.sql").read_text())
+        db.execute("INSERT INTO sessions VALUES ('s',NULL,'Audit','id','builtin','workspace',1)")
+        db.execute("INSERT INTO turns VALUES ('bad','s',1,'cancelled','hi','kept',NULL)")
+        db.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            migrate(db)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT assistant_text FROM turns WHERE id='bad'").fetchone()[0], "kept")
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='turns_v2'").fetchone()[0], 0)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

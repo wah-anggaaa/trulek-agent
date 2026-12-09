@@ -434,7 +434,7 @@ fn migrates_existing_v1_database_without_resetting_project_or_language() {
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        2
+        3
     );
 }
 
@@ -1117,4 +1117,127 @@ fn buffered_runtime_disconnected_receiver_cancels_only_its_turn() {
     assert_eq!(turn.assistant_text, "released");
     assert_eq!(runtime.active_count().unwrap(), 0);
     assert_eq!(db.list_turns(&other.id, 0).unwrap()[0].state, "completed");
+}
+
+#[test]
+fn state_code_constraint_rejects_null_even_on_direct_insert_and_update() {
+    let (temp, mut db) = store();
+    let session = db
+        .create_session(None, "Audit", "id", AccessMode::Workspace)
+        .unwrap();
+    let conn = rusqlite::Connection::open(temp.path().join("chat.db")).unwrap();
+    for state in ["running", "completed", "cancelled", "interrupted", "failed"] {
+        for code in [
+            None,
+            Some("cancelled"),
+            Some("interrupted"),
+            Some("provider_io"),
+            Some("raw-secret"),
+        ] {
+            let valid = match state {
+                "running" | "completed" => code.is_none(),
+                "cancelled" => code == Some("cancelled"),
+                "interrupted" => code == Some("interrupted"),
+                "failed" => matches!(code, Some("cancelled" | "interrupted" | "provider_io")),
+                _ => unreachable!(),
+            };
+            let result = conn.execute("INSERT INTO turns(id,session_id,ordinal,state,user_text,error_code) VALUES ('audit',?1,1,?2,'hi',?3)", rusqlite::params![session.id, state, code]);
+            assert_eq!(result.is_ok(), valid, "insert {state} {code:?}");
+            conn.execute("DELETE FROM turns WHERE id='audit'", [])
+                .unwrap();
+            conn.execute("INSERT INTO turns(id,session_id,ordinal,state,user_text) VALUES ('audit',?1,1,'running','hi')", [&session.id]).unwrap();
+            let result = conn.execute(
+                include_str!("../src/chat/sql/finish_turn.sql"),
+                rusqlite::params![state, code, "audit"],
+            );
+            assert_eq!(result.is_ok(), valid, "update {state} {code:?}");
+            conn.execute("DELETE FROM turns WHERE id='audit'", [])
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn v2_integrity_upgrade_preserves_rows_indexes_and_foreign_keys() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("legacy.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_initial.sql"))
+        .unwrap();
+    conn.execute_batch(include_str!("../migrations/0002_chat.sql"))
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO projects VALUES ('p','Kept','/synthetic',1);
+        INSERT INTO preferences VALUES ('locale','en');
+        INSERT INTO sessions VALUES ('s','p','Audit','en','builtin','workspace',1);
+        INSERT INTO turns VALUES ('done','s',1,'completed','question','answer',NULL);
+        INSERT INTO turns VALUES ('live','s',2,'running','pending','partial',NULL);",
+    )
+    .unwrap();
+    drop(conn);
+    let db = Storage::open(&path).unwrap();
+    assert_eq!(db.snapshot().unwrap().locale, "en");
+    assert_eq!(db.turn("done").unwrap().assistant_text, "answer");
+    assert_eq!(db.turn("live").unwrap().state, "running");
+    assert_eq!(db.turn("live").unwrap().assistant_text, "partial");
+    assert_eq!(db.session("s").unwrap().project_id.as_deref(), Some("p"));
+    drop(db);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    for query in [
+        "UPDATE turns SET state='cancelled' WHERE id='live'",
+        "INSERT INTO turns VALUES ('extra','s',3,'running','hi','',NULL)",
+        "INSERT INTO turns VALUES ('dup','s',1,'completed','hi','a',NULL)",
+        "DELETE FROM sessions WHERE id='s'",
+    ] {
+        assert!(conn.execute(query, []).is_err(), "{query}");
+    }
+    assert!(!conn
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .exists([])
+        .unwrap());
+    assert!(Storage::open(&path).is_ok());
+}
+
+#[test]
+fn malformed_legacy_state_fails_upgrade_without_repair_or_partial_migration() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("invalid.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(include_str!("../migrations/0001_initial.sql"))
+        .unwrap();
+    conn.execute_batch(include_str!("../migrations/0002_chat.sql"))
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO sessions VALUES ('s',NULL,'Audit','id','builtin','workspace',1);
+        INSERT INTO turns VALUES ('bad','s',1,'cancelled','hi','kept',NULL);",
+    )
+    .unwrap();
+    assert!(Storage::open(&path).is_err());
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        conn.query_row("SELECT assistant_text FROM turns WHERE id='bad'", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "kept"
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name='turns_v2'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
 }
