@@ -4,21 +4,33 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current publication / audit gate
 
-[Draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1). The user authorized
-merge after the audit finishes, not bypassing verification. Prior locked-only
-[run48393055818](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48393055818)
-at726503f passed all five jobs. Audit then found and fixed a schema integrity bug.
-Current PR checks, not the prior run, must cover the post-fix head.
+[PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1). Source audit is complete
+for the bounded Backend1 foundation, with medium A1 and documentation A2 fixed.
+[Post-fix run48397203925](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48397203925)
+at11e5bca passed all five required jobs. Final documentation HEAD must also pass
+its own CI before the authorized merge. The live PR records actual merge status.
 
 - [x] Review runner/provider/lifecycle/store/SQL/workspace/ACL/CSP/frontend/CI boundaries.
 - [x] Reproduce SQLite NULL/CHECK bug; f069fbc adds transactional schema3 upgrade.
 - [x] Add3 rusqlite regressions (37 chat total), expand SQL null cases and add2 SQL upgrade tests.
-- [x] Run SQL23/23 locally; frontend13, lint, typecheck, build, licenses and npm audit pass.
+- [x] Run SQL23/23 locally; frontend13/browser5, lint, typecheck, build, licenses and npm audit pass.
 - [x] Genuine Cargo.lock committed; bootstrap removed; locked-only commands/lock guard.
-- [ ] Observe final post-audit-fix Rust/platform/frontend CI at current HEAD.
-- [ ] Native/manual install-launch-IPC-picker-restart and accessibility smoke.
-- [ ] Close remaining pre-merge verification; keep draft until audit/acceptance complete.
+- [x] Observe post-audit-fix Rust/platform/frontend CI: all5 success at11e5bca.
+- [x] User explicitly selects “Merge fondasi; smoke wajib sebelum rilis”.
+- [ ] Final documentation HEAD CI green (live PR checks authoritative before merge).
+- [ ] Native/manual install-launch-IPC-picker-restart and accessibility smoke: **DEFERRED BY USER TO BEFORE RELEASE**, NOT PASSED.
 - [ ] Native artifact SBOM/notices/compliance before distribution; no release authorized.
+
+### Explicit gate decision — 2026-12-09
+
+After being told the precise missing native/manual checks and that green bundles
+do not prove manual operation, the user chose “Merge fondasi; smoke wajib sebelum
+rilis”. This authorizes merging only the audited foundation after final checks;
+it does not certify smoke, permit a release, activate send/provider/credentials,
+or waive manual checks altogether. This explicit decision supersedes earlier
+checkpoints below that made all manual smoke a pre-merge blocker. Preserve the
+unchecked manual checklist as a mandatory pre-release acceptance gate. Existing
+panic/ownership/secret/HTTP/IPC gates remain before live Backend2 integration.
 
 Schema3 rejects cancelled/interrupted with NULL code. Valid schema2 rows upgrade
 without changing contents; invalid rows roll back, never silently reset/repaired.

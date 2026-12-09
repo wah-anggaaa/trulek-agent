@@ -1,14 +1,21 @@
 # Implementation progress
 
-Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`. Implementation is now committed/pushed with user approval; [draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) is open. **Audit before merge; no merge/release/deploy.**
+Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`.
+[PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) records live merge status.
 
-**Current: PRE-MERGE AUDIT IN PROGRESS, NOT MERGE-READY.** User has authorized
-merge only after audit completes. Prior locked run48393055818 all5 passed at726503f.
-Audit reproduced SQLite NULL/CHECK defect; fixf069fbc adds schema3 migration,
-3 rusqlite regression tests (37 chat total) and2 SQL tests (23 total). Local SQL23,
-frontend13, lint/typecheck/build/licenses/npm audit pass. Latest post-fix PR checks
-are authoritative. Native manual install/IPC/picker/restart/accessibility still
-unrun; no merge/release/deploy. See backend.md audit section for findings/limits.
+**Current: SOURCE AUDIT COMPLETE; FOUNDATION MERGE AUTHORIZED SUBJECT TO FINAL CI.**
+A1 SQLite NULL/CHECK integrity bug fixedf069fbc via transactional schema3;A2 README
+privacy/CI/lock contradictions fixed11e5bca. Post-fix CI48397203925 at11e5bca all5
+PASS,including chat37/SQL23/frontend13/browser5/native tests/Clippy/deny/bundles.
+Local SQL23/frontend13/browser5/lint/typecheck/build/licenses/npm audit pass.
+After explicit disclosure, user chose **“Merge fondasi; smoke wajib sebelum rilis”**.
+Manual install/native IPC/picker/restart/accessibility remains NOT EXECUTED, now a
+mandatory pre-release gate by user decision, not a fabricated pass. This supersedes
+older pre-merge manual-blocker wording below. Final docs HEAD checks must be green
+before direct authorized merge; no further merge authorization needed. No release,
+deploy, live provider, credential store or UI send is enabled. Full native artifact
+notices/SBOM/compliance still required before distribution. Actual merge is recorded
+by the PR, not preclaimed by this pre-merge documentation commit.
 
 Everything in the original status/checkpoint log below is historical, superseded
 by this current summary and subsequent audit evidence. Preserve the chronology,
@@ -366,3 +373,13 @@ lint/typecheck/build/licenses/npm audit pass; no native manual results fabricate
 README privacy/CI/lock contradictions corrected. Post-fix CI48396803670 and final
 PR checks must pass. Full native artifact notice review remains a distribution gate;
 manual native acceptance is still a pre-merge gap. No merge while those are open.
+
+## Explicit native-smoke gate decision
+
+After source fixes and exact-head run48397203925 all5 success, user selected
+“Merge fondasi; smoke wajib sebelum rilis” in the clarification UI. Permission is
+to defer that manual gate to release and merge the bounded audited foundation
+once final checks pass, NOT to mark tests executed. Installer/native launch/picker/
+restart/accessibility and distribution notices remain unchecked. Earlier requests
+for audit-first and no release still apply; audit code complete after A1/A2 fixes,
+manual release verification outstanding. PR1 is authoritative for merge status.

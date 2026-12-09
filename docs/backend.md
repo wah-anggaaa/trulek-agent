@@ -2,7 +2,7 @@
 
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Code audit is in progress with a reproduced integrity defect fixed by f069fbc; manual desktop verification remains open. User authorized merge only after audit completion. No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
 ## Scope and current status
 
@@ -622,3 +622,27 @@ main (GitHub API read); do not treat mergeable=true as a passed policy review.
 Post-fix CI starts with run48396803670 at f069fbc; consult final PR1 checks for the
 latest doc commit too. Do not merge until relevant pre-merge acceptance is actually
 closed; do not reinterpret a green source/build job as manual desktop verification.
+
+### Audit closure and explicit user decision (2026-12-09)
+
+Post-fix locked-only run48397203925 at11e5bca completed all5 jobs SUCCESS:
+headless Linux/Windows (37 chat tests),native-feature tests/Clippy/cargo-deny,
+frontend SQL23/unit13/browser5/build/licenses/audit,deb/AppImage/NSIS packaging,
+audit artifacts and unchanged-lock guards. No remaining blocker identified in the
+reviewed bounded source scope after A1/A2 fixes. This is not an independent/full
+third-party source audit or a claim of safe future untrusted adapters.
+
+User was explicitly presented with the unresolved manual/native gate and chose
+**“Merge fondasi; smoke wajib sebelum rilis”**. This changes that gate's timing,
+not its test result. Earlier manual-before-merge wording in historical checkpoints
+is superseded by this decision. Source audit is complete; direct foundation merge
+is authorized after final documentation HEAD CI goes green. Do not ask again for
+unconditional merge permission. Live PR1 is the source of truth for actual merge
+status; this pre-merge commit does not preclaim a merge.
+
+Mandatory before release: manual install/launch/native IPC/folder picker/restart/
+accessibility on Windows/Linux,full native artifact notices/SBOM/compliance. No
+release/tag/deploy authorized. No enablement of provider/config/OS secrets/send
+or stop/event IPC. Existing panic/unwind/destructor/spawn/cooperative-I/O/ownership
+limits remain Backend2 integration blockers before live secrets/untrusted adapters.
+This is foundation source merge,not completion of the coding-agent product.
