@@ -46,6 +46,40 @@ jobs:
           components: rustfmt, clippy
       # Bootstrap pending lockfile resolution/review; switch to locked-only before merge.
       - run: cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+      - name: Temporary lock snapshot part 1
+        if: runner.os == 'Linux'
+        env:
+          SNAPSHOT_PART: '0'
+        run: |
+          python3 - <<'PYTHON'
+          import base64, hashlib, os, pathlib, zlib
+          raw = pathlib.Path("src-tauri/Cargo.lock").read_bytes()
+          digest = hashlib.sha256(raw).hexdigest()
+          encoded = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+          chunks = [encoded[i:i+2800] for i in range(0, len(encoded), 2800)]
+          if len(chunks) > 16:
+              raise SystemExit("Lock snapshot exceeds bounded transfer size")
+          part = int(os.environ["SNAPSHOT_PART"])
+          for index in range(part * 8, min((part + 1) * 8, len(chunks))):
+              print(f"::notice title=Lock snapshot {index+1}/{len(chunks)} sha256={digest}::{chunks[index]}")
+          PYTHON
+      - name: Temporary lock snapshot part 2
+        if: runner.os == 'Linux'
+        env:
+          SNAPSHOT_PART: '1'
+        run: |
+          python3 - <<'PYTHON'
+          import base64, hashlib, os, pathlib, zlib
+          raw = pathlib.Path("src-tauri/Cargo.lock").read_bytes()
+          digest = hashlib.sha256(raw).hexdigest()
+          encoded = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+          chunks = [encoded[i:i+2800] for i in range(0, len(encoded), 2800)]
+          if len(chunks) > 16:
+              raise SystemExit("Lock snapshot exceeds bounded transfer size")
+          part = int(os.environ["SNAPSHOT_PART"])
+          for index in range(part * 8, min((part + 1) * 8, len(chunks))):
+              print(f"::notice title=Lock snapshot {index+1}/{len(chunks)} sha256={digest}::{chunks[index]}")
+          PYTHON
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Headless tests with failure annotations
         shell: bash
