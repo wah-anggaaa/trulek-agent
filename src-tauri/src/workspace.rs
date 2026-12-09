@@ -1,0 +1,166 @@
+use crate::error::{AppError, Result};
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
+use serde::Serialize;
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+pub const MAX_TEXT_BYTES: u64 = 256 * 1024;
+const MAX_ENTRIES: usize = 2000;
+#[derive(Debug, Serialize)]
+pub struct Entry {
+    pub name: String,
+    pub path: String,
+    pub kind: &'static str,
+}
+#[derive(Debug, Serialize)]
+pub struct TextFile {
+    pub path: String,
+    pub content: String,
+    pub bytes: usize,
+}
+
+/// A directory capability, never a renderer-supplied ambient root.
+/// All symlinks/reparse points are deliberately unavailable in this first slice.
+pub struct Workspace {
+    dir: Dir,
+}
+impl Workspace {
+    pub fn open(root: &Path) -> Result<Self> {
+        Ok(Self {
+            dir: Dir::open_ambient_dir(root, ambient_authority())?,
+        })
+    }
+    fn checked(&self, path: &str, allow_empty: bool) -> Result<PathBuf> {
+        if path.is_empty() {
+            return if allow_empty {
+                Ok(PathBuf::from("."))
+            } else {
+                Err(AppError::new("invalid_path"))
+            };
+        }
+        if path.len() > 4096
+            || path.contains(['\\', ':', '\0'])
+            || path.chars().any(char::is_control)
+            || path.split('/').any(|s| {
+                s.is_empty() || s == "." || s == ".." || s.ends_with(['.', ' ']) || reserved_name(s)
+            })
+        {
+            return Err(AppError::new("invalid_path"));
+        }
+        let mut relative = PathBuf::new();
+        for component in path.split('/') {
+            relative.push(component);
+            let metadata = self.dir.symlink_metadata(&relative)?;
+            if blocked(&metadata) {
+                return Err(AppError::new("outside_workspace"));
+            }
+        }
+        Ok(relative)
+    }
+    pub fn list(&self, path: &str) -> Result<Vec<Entry>> {
+        let checked = self.checked(path, true)?;
+        let mut entries = Vec::new();
+        for (index, entry) in self.dir.read_dir(checked)?.enumerate() {
+            if index >= MAX_ENTRIES {
+                return Err(AppError::new("too_many_entries"));
+            }
+            let entry = entry?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| AppError::new("unsupported_name"))?;
+            let relative = if path.is_empty() {
+                name.clone()
+            } else {
+                format!("{path}/{name}")
+            };
+            let metadata = self.dir.symlink_metadata(&relative)?;
+            let kind = if blocked(&metadata) || (!metadata.is_dir() && !metadata.is_file()) {
+                "blocked"
+            } else if metadata.is_dir() {
+                "directory"
+            } else {
+                "file"
+            };
+            entries.push(Entry {
+                name,
+                path: relative,
+                kind,
+            });
+        }
+        entries.sort_by(|a, b| {
+            (a.kind != "directory")
+                .cmp(&(b.kind != "directory"))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(entries)
+    }
+    pub fn read(&self, path: &str) -> Result<TextFile> {
+        let checked = self.checked(path, false)?;
+        if !self.dir.metadata(&checked)?.is_file() {
+            return Err(AppError::new("not_file"));
+        }
+        let mut options = OpenOptions::new();
+        options.read(true).follow(FollowSymlinks::No);
+        // Avoid blocking on a file swapped for a FIFO between stat and open.
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        let file = self.dir.open_with(checked, &options)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(AppError::new("not_file"));
+        }
+        if metadata.len() > MAX_TEXT_BYTES {
+            return Err(AppError::new("too_large"));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_TEXT_BYTES + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_TEXT_BYTES {
+            return Err(AppError::new("too_large"));
+        }
+        if bytes
+            .iter()
+            .any(|b| *b < 32 && !matches!(*b, b'\t' | b'\n' | b'\r'))
+        {
+            return Err(AppError::new("binary_file"));
+        }
+        let size = bytes.len();
+        let content = String::from_utf8(bytes).map_err(|_| AppError::new("binary_file"))?;
+        Ok(TextFile {
+            path: path.into(),
+            content,
+            bytes: size,
+        })
+    }
+}
+fn blocked(metadata: &cap_std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use cap_std::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    metadata.file_type().is_symlink()
+}
+
+// Deny DOS device names on every platform for consistent IPC behavior.
+fn reserved_name(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ((base.starts_with("COM") || base.starts_with("LPT"))
+        && base.len() == 4
+        && matches!(base.as_bytes()[3], b'1'..=b'9'))
+}

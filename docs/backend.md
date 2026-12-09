@@ -1,0 +1,439 @@
+# Backend checkpoints B1–B2 — sessions, text turns and lifecycle
+
+Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
+This advances a bounded part of stages 2–3 without claiming stage 1's native gate
+has passed. **Rust source implemented; Rust execution unverified.** No UI changes.
+
+## Scope and current status
+
+| Component                                                                     | Status                                                                  |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Local session/turn repository and schema v2                                   | Rust source implemented; production SQL tested directly with SQLite     |
+| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React      |
+| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented in Rust source; mock tests written, not executed            |
+| SQL migration/constraint/query tests                                          | **21/21 passed** using Python standard-library SQLite                   |
+| Rust mock-provider/repository tests                                           | **34 written, NOT RUN** — Cargo absent                                  |
+| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                          |
+| Headless supervisor / native send-stop and event delivery to UI               | Headless source added (unverified); native wiring absent; send disabled |
+| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                         |
+
+Python is a **test harness only**, not an app runtime, backend server or duplicate
+implementation of the streaming runner. The SQL tests read the production `.sql`
+files used by Rust `include_str!`. Their migration orchestration helper mirrors
+the intended sequence; it does **not** execute `Storage::open`, rusqlite, Tauri,
+Rust validation, the runner, cancellation, or provider mocks. Python's SQLite
+library may differ from rusqlite's bundled SQLite. Those native gates stay open.
+
+## Storage and migration
+
+`Storage::open` now plans transactional v0→v1→v2 or v1→v2 migration, enables
+foreign keys on each connection, and refuses versions newer than 2. No existing
+user database was opened/migrated during this work; tests use disposable DBs.
+A failed migration must roll back tables and schema version together.
+
+- Session: opaque UUID, optional approved project ID, title, locale, backend,
+  access mode and creation order. `None` is genuinely projectless, not all projects.
+- Only `builtin` is accepted. Read-only and Workspace are stored enum choices;
+  Workspace is the IPC default. Full host is deliberately rejected until an
+  explicit confirmation/policy implementation exists. No tools are executed.
+- Turn: opaque UUID, session ID, monotonic ordinal, user/assistant text, state,
+  safe error category. Each session has at most one `running` turn (unique index).
+- State: running → completed/failed/cancelled, or interrupted after explicit
+  orphan recovery. Terminal updates and late deltas cannot modify terminal turns.
+- SQL is parameterized; arbitrary errors/URLs/credentials have no error column.
+- Session references prevent recent-project trimming from deleting their project
+  identity. The recent list still shows at most 20 entries. More project metadata
+  can remain stored when referenced by sessions; it is not silently orphaned.
+
+Chat text is **locally persisted plaintext in the app-data SQLite DB**, not an
+encrypted secret vault. Users may type sensitive content; do not promise such
+text cannot be stored. No automatic file-context ingestion, credentials, provider
+keys or raw provider errors are persisted by this slice. Secret-store integration
+and privacy/export/deletion UX remain separate work; no destructive delete API
+was added.
+
+## Bounds and lifecycle
+
+- Nonblank input, no NUL, at most 64 KiB UTF-8 bytes.
+- At most 256 KiB output and 4,096 chunks, including empty chunks.
+- Context: at most 40 completed same-session turns, with current input plus history
+  at most 256 KiB. Retain a contiguous recent suffix, never failed/partial or
+  another session's text. This is a byte bound, **not** a model token guarantee.
+- Session pages: 50. History: at most 20 turns and 1 MiB text/page, ascending;
+  continue using the last returned ordinal. No unbounded history IPC.
+- Provider deadline: nonzero, at most 600 seconds. `Control` is cloneable and
+  cancellation-safe across threads. Check before/after each provider operation,
+  before accepting a delta/Done and before finalization; cancellation wins races.
+- EOF without explicit Done, NUL data or an empty successful response is a protocol
+  failure. A rejected over-limit chunk is not emitted/persisted. Previously saved
+  partial text remains on failure/cancel.
+- Save each accepted delta and terminal state before emitting the corresponding
+  event. Storage failure returns a safe error without a false text/completion
+  event. No automatic retry, resend or duplicate user message.
+
+The stream interface is synchronous/cooperative: a concrete adapter **must**
+observe `Control` during pending I/O and enforce the remaining deadline. This
+trait cannot forcibly kill a non-cooperating provider. A headless background-worker service is now implemented in this same module
+(see B2 below), but native IPC stop/event wiring is still needed. Do not call the
+runner while holding the desktop-wide service mutex. No provider network worker
+is currently exposed through IPC.
+
+`interrupt_orphaned_turns` is explicit and **not invoked on connection open or
+exported to renderer**. Its caller must first establish exclusive app/worker
+ownership. Auto recovery without single-instance ownership could interrupt a
+live worker in another connection/process. Crash recovery/single-instance guard
+must be completed before enabling native send. A panic or storage error can leave
+a running turn; do not silently call that completed.
+
+## Provider and events
+
+`Provider::open(Context, Control)` returns a `TextStream`; chunks are `Text` or
+`Done`, failures are a finite safe enum. Production has only
+`UnavailableProvider`, which returns `provider_unavailable`, never canned text.
+Mocks exist only in the Rust test file. No API key/config goes through this trait
+yet; actual HTTP transport, redirect/TLS/body/SSE limits, auth handling and secure
+store require their own next slice.
+
+Events carry sessionId, turnId, increasing sequence (from 1), and a nested `kind`
+with a snake_case `type`: turn_started/text_delta/turn_completed/turn_failed/
+turn_cancelled. Events are notifications; durable turns are the source of truth.
+The sequence resets per turn; no replay/event journal promise is made. These
+Rust types do not expose or depend on an external harness's event format.
+
+## Verification
+
+```sh
+npm run test:backend:sql
+# Requires a Rust toolchain; NOT executed successfully in this environment:
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --test chat
+```
+
+The attempted Cargo command failed before test execution: `cargo: command not found`.
+Official rust-lang/rust latest GitHub release metadata was checked: 1.100.1 has no
+attached toolchain assets. No untrusted third-party compiler was installed, and
+no frontend/Python substitute is being called a Rust pass. Rust sources were
+syntax-formatted with cached WASM rustfmt; canonical cargo fmt/Clippy are pending.
+
+Rust mocks cover Unicode event order/reopen, partial failure, cancellation races,
+pre-cancel and expired deadline, byte/chunk limits, EOF/empty/NUL rejection,
+invalid input, context isolation/budget, project retention, safe default provider,
+active-turn conflict/explicit recovery, persist-before-event, storage failure,
+pagination and v1 migration. **Written is not passed.** Native CI is configured to
+pick up these tests, but no GitHub run/push/PR was performed.
+
+No UI changes means no new screenshots are appropriate. Four revision-04 captures
+remain the current UI evidence; old captures removed at the user's request stay
+removed. Next: run/fix Rust tests, then implement secure provider configuration,
+credential store and a real bounded OpenAI-compatible transport against a local
+mock server before enabling UI send. No live credentials are needed in chat.
+
+## Testing review — Raffia reference (2026-12-09)
+
+User correction: update existing documents in place; do not create more files or
+Drive documents for every checkpoint. This review changes documentation only.
+No Raffia source was copied, no Raffia test suite was run, and no new TRULEK test
+pass is claimed from reading upstream tests.
+
+Reviewed reference: `whyuangga/raffia-agent`, commit
+`9308fecd79e843e28b2a6bbe1107defdf914e4b5` (MIT). Root and agent manifests,
+agent Vitest config, desktop Vitest config, and `agent.test.ts`,
+`providers.test.ts`, `db.test.ts` were read. Additional selected excerpts were
+reviewed from `steer.test.ts`, `server_errors.test.ts`, `access.test.ts` and
+production `llm.ts`/`agent.ts`/`server.ts`; not the entire repository.
+
+### What the reference actually tests
+
+1. **Real agent loop with an injected model stream.** `StreamChatFn` is an async
+   generator accepting messages, tools, model, abort signal, endpoint and options.
+   `runAgent` accepts `streamFn`, defaulting to the real `streamChat`. Tests inject
+   deterministic text/tool-call/done chunks, invoke `runAgent` itself, and inspect
+   the returned answer, emitted events and actual tool results. It is not an
+   alternative implementation of the loop written only for tests.
+2. **Real storage.** Tests construct `createRaffiaDb(":memory:")`, exercise the
+   production store's folder/conversation/message methods, and close it in test
+   cleanup. They check agent history separately from display activities. A mock
+   model does not require a mock database.
+3. **Real service boundary with fake inference.** `createServer({ store,
+streamFn, plugins: null })` listens on an ephemeral port; tests make real local
+   HTTP requests and inspect SSE plus persisted user/assistant messages. A missing
+   model is rejected. These are server integration tests, not live-provider or
+   installer tests, and do not need the desktop GUI.
+4. **Provider routing and credential visibility.** `providers.test.ts` injects
+   `fakeFetch` for endpoint tests and `mockStream` to inspect the selected endpoint.
+   It checks that list responses do not contain the test key. This does not prove
+   TRULEK's required OS credential-store behavior; do not adopt another project's
+   secret persistence/fallback policy merely because its tests pass.
+5. **Concurrency and cancellation at the boundary.** `server_errors.test.ts`
+   holds a stream open with a gate, rejects another request to the same session
+   (409) without storing the rejected user message, allows another session, and
+   tests stop followed by a new message. Steering excerpts verify that stop does
+   not consume queued user messages twice. These lifecycle assertions matter more
+   than a screenshot or a happy-path final string.
+6. **Separate runner suites.** Root `npm test` runs agent, web and desktop Vitest
+   workspaces separately. Agent tests execute a TypeScript/Node backend; Vitest is
+   not somehow compiling native Rust code.
+
+### Apply the pattern to TRULEK, not the stack
+
+- Keep Rust as the production owner of sessions, SQLite and provider calls; no
+  TypeScript/Python duplicate backend to obtain a misleading green test result.
+- Inject a provider/stream, clock/deadline and event sink at real backend seams.
+  Our `Provider`/`TextStream`/`Control` and `run_turn` are an initial seam, but the
+  current synchronous runner is not yet the async worker/supervisor needed for
+  a real stop/request boundary.
+- Exercise the production repository with isolated `:memory:` or temporary-file
+  SQLite. Use temporary files for multiple connections/reopen. Python SQL tests
+  remain supplemental; they cannot certify the Rust store or runner.
+- Add coverage to the **existing** `src-tauri/tests/chat.rs` rather than creating
+  another test-only model or a new document: rejected concurrent request must not
+  append a user turn; another session must progress; cancellation must release the
+  worker before a subsequent turn; late deltas must not modify the new turn.
+- Once send/stop service exists, invoke its real service entry point with injected
+  provider and event sink. Retain separate native IPC serialization/ACL tests.
+  TRULEK uses Tauri IPC; do not add an Express/HTTP app server just to mimic Raffia.
+- Use synchronization gates/barriers for timing-sensitive assertions where
+  possible; do not rely on arbitrary sleeps as proof of cancellation correctness.
+  Always close DBs/workers and restore any test environment overrides.
+- Later, inject the HTTP client or use a local mock SSE server to test the real
+  provider adapter's auth mapping, fragmented streams, disconnects, timeouts,
+  request cancellation and response bounds. No live key or paid provider required.
+- Do not copy Raffia's shell allowlist/access normalization or trust flags as a
+  security guarantee; TRULEK's capability/policy and OS-secrets requirements remain.
+
+### Correct gate separation
+
+**Core/backend mocks do not require launching Tauri or a desktop GUI.** The planned
+headless command is:
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --test chat
+```
+
+It needs the Rust toolchain, resolved core crates and their build prerequisites,
+not WebKitGTK/WebView2/rfd desktop prerequisites when the `desktop` feature is off.
+Cargo remains absent here, so the 18 written Rust tests are still unexecuted.
+Do not report missing desktop GUI libraries as the reason that these headless
+Rust tests cannot run. Native IPC/dialog/credential-store/installer tests stay a
+separate gate. Existing totals remain **18 SQL passed / 18 Rust written-unrun**,
+not 36 backend tests passed.
+
+Reference source links:
+
+- https://github.com/whyuangga/raffia-agent/blob/9308fecd79e843e28b2a6bbe1107defdf914e4b5/packages/agent/tests/agent.test.ts
+- https://github.com/whyuangga/raffia-agent/blob/9308fecd79e843e28b2a6bbe1107defdf914e4b5/packages/agent/tests/providers.test.ts
+- https://github.com/whyuangga/raffia-agent/blob/9308fecd79e843e28b2a6bbe1107defdf914e4b5/packages/agent/tests/db.test.ts
+- https://github.com/whyuangga/raffia-agent/blob/9308fecd79e843e28b2a6bbe1107defdf914e4b5/packages/agent/tests/server_errors.test.ts
+- https://github.com/whyuangga/raffia-agent/blob/9308fecd79e843e28b2a6bbe1107defdf914e4b5/packages/agent/tests/steer.test.ts
+
+## B2 — headless lifecycle service, source checkpoint (2026-12-09)
+
+The continuation updates existing files/documents only; no new files, Drive
+items, UI changes, screenshots, dependencies, migration, or IPC grants were added.
+B1 and the Raffia review above remain historical context; current counts are
+**20 SQL passed / 26 Rust tests written and unexecuted**.
+
+### Production implementation in the existing runner module
+
+`ChatRuntime::start` now uses the same production preparation and text runner as
+`run_turn`, not a test-only loop. It synchronously validates/claims a durable turn
+before returning a `TurnHandle`/opaque `TurnTicket`. It rejects an already-active
+session or runtime capacity before appending any user input. SQLite's unique
+running-turn guard also covers separate runtime/connection instances.
+
+Each accepted turn runs on its own Rust background thread with its own SQLite
+connection. Provider I/O never holds the runtime's active-map lock or the desktop
+service mutex. There is a maximum of four **active provider turns per runtime**,
+not an OS/global thread sandbox. Multiple runtimes/processes have independent
+capacity limits; per-session DB constraints remain shared.
+
+`stop(session_id, turn_id)` only requests cancellation for that exact active ID.
+It does not free the slot prematurely. Old stop tickets cannot cancel a new turn.
+The caller keeps the handle until completion; dropping a handle or a timed-out
+consuming `wait` requests cancellation but does not claim the worker stopped.
+A provider that ignores control remains active until it returns. The handle's
+result acknowledgment occurs only after provider/DB resources and reservation
+cleanup. A terminal event is deferred until after the active slot is released.
+Events still carry IDs/sequences; a caller must not merge events across turns.
+
+Worker-owned cleanup interrupts only that exact still-running DB turn and removes
+only its matching reservation. It never calls global orphan recovery. Completed/
+failed/cancelled rows remain terminal. If cleanup storage access fails, an orphaned
+DB running row can remain and will block unsafe retry; no false success is emitted.
+A storage error emits no invented successful terminal notification. Failed thread
+spawn removes the reservation and attempts targeted interruption.
+
+Source review also closes two ordering gaps: a preparation/context-load failure
+attempts targeted interruption of its already-claimed turn; the worker drops the
+provider and original DB connection before publishing terminal/acknowledgment.
+The callback is outside the active-map lock. Stale cleanup/stop is ID-scoped.
+
+### Tests added to existing suites
+
+Eight new Rust tests invoke **ChatRuntime itself**, real temporary-file SQLite,
+and injected providers; channel gates control timing, rather than sleeps:
+
+1. Same-session overlap rejects without storing extra input; another session can
+   finish; stop holds the reservation until the provider returns; the next turn
+   starts only after acknowledgment, without late text contaminating it.
+2. Stale turn ID and wrong-session stop cannot cancel the new active turn.
+3. Dropping the handle requests stop; terminal callback observes a released slot.
+4. A second runtime is rejected by the real DB running-turn guard, with no extra row.
+5. Four active turns bound the runtime; excess input is not stored.
+6. Forced production DB delta-write failure yields a safe storage error, targeted
+   interruption and no false terminal; later work can recover after fixing storage.
+7. Wait timeout does not release a deliberately non-cooperating gated worker.
+8. Invalid timeout/input creates neither user turn nor active reservation.
+
+These increase the Rust file from 18 to **26 written tests, not passed tests**.
+The gated fake has a finite receive timeout so a failed assertion does not leave
+an intentionally infinite worker. Production has no gate/mock provider registered.
+
+Two direct SQL tests were added to the existing Python test file: two real DB
+connections enforce session conflict without extra user text while another
+session proceeds; targeted cleanup and late cleanup leave a newer/other turn
+untouched. These execute shared production SQL, **not the Rust ChatRuntime**.
+The SQL suite was actually rerun and passed **20/20**.
+
+### Checks, limitations and next gate
+
+Actually passed this checkpoint: `test:backend:sql` 20, Vitest 13, browser regression
+5, lint/typecheck/frontend build. Rust sources were syntax-formatted with cached
+WASM rustfmt only; Cargo/compiler/Clippy remain unavailable/unexecuted. No native
+or Rust-mock green result is claimed. Existing UI build asset hashes are unchanged.
+
+The service is a source-level headless worker boundary, **not yet Tauri send/stop
+IPC or live inference**. No event sink/native UI wiring, model config, credential
+store, HTTP/SSE adapter or exclusive-process crash recovery has been enabled.
+UI send remains disabled. Complete those separately after Rust tests run.
+
+Event sinks must be nonblocking and must not panic. A blocked callback can retain
+an OS thread even after its terminal slot is released; the four-turn cap is not
+hard isolation of arbitrary callbacks. Provider cancellation remains cooperative.
+Thread panics/unwind may trigger best-effort cleanup, but there is no panic-hook
+redaction/containment or hard kill guarantee; this must be addressed before
+untrusted transports/plugins or real credentials are introduced. Spawn-failure,
+panic and cleanup-storage-failure injection are additional pending cases, not
+silently covered by these eight tests. Runtime drop requests cancellation without
+blocking UI shutdown and does not prove process-level worker termination.
+
+## B2.1 — observable cleanup failure (2026-12-09)
+
+This continuation edits existing files only. Current totals supersede the B2
+historical checkpoint: **21 SQL passed / 31 Rust tests written, uncompiled/unrun**.
+No UI/dependency/IPC/schema changes, screenshots or commit/push.
+
+Normal worker completion now explicitly calls idempotent reservation release.
+If the runner failed, it attempts ID-scoped interruption; if the runner already
+persisted a terminal result, it need not reopen storage just to update zero rows.
+Memory reservation removal is attempted even when DB cleanup fails. Any cleanup
+DB/lock error yields the stable `backend_cleanup_failed` acknowledgment, not a
+successful Turn or terminal event. An orphan running row remains the authoritative
+DB guard against retry. The original error is not exposed with raw storage details.
+If cleanup succeeds after a storage error, the original safe storage error remains.
+`Ok(Turn)` (including failed/cancelled provider turns) confirms reservation release;
+a wait timeout does not. A poisoned lock cannot be claimed successfully released.
+
+RAII Drop is still a best-effort unwind fallback, not a second normal cleanup.
+This does **not** catch panics or override the global process panic hook. Swapping
+a global hook per worker is unsafe with concurrent workers and could alter Tauri/
+other threads. Panic diagnostics/redaction, destructor panic/abort and spawn
+failure injection remain open gates before live credentials/untrusted adapters.
+Pre-worker preparation and spawn-error cleanup also remain best effort; the new
+observable cleanup error applies to the accepted worker's normal completion path.
+
+Five new tests in the existing Rust chat suite exercise the actual service:
+
+- Partial provider auth/rate-limit/I/O/protocol/timeout failures persist the partial
+  response and safe category, emit one failed terminal, release the slot and allow
+  the next turn. Five categories within one test, not five extra counted tests.
+- Provider-open failure using UnavailableProvider emits the safe terminal and lets
+  a later turn run.
+- Dropping runtime cancels, but a second runtime stays blocked until gated worker
+  release; no premature recovery is claimed.
+- Injected delta-write plus interruption failure reports `backend_cleanup_failed`,
+  emits no false terminal, releases memory slot and leaves durable running guard;
+  retry is rejected without extra input while another session can complete.
+- Terminal callback observes provider Drop, released reservation and durable
+  completed row through a separate production Storage connection.
+
+These are **31 source tests, not 31 passes**. Explicit Cargo invocation again
+failed at shell startup: `cargo: command not found` (exit127). WASM formatting only.
+The new direct SQL test actually runs the shared finish query with an injected
+interruption trigger failure, verifies unsafe retry rejection/other-session
+progress, then explicit targeted cleanup. **SQL21/21 passed**. It proves SQL
+behavior, not the Rust error mapping, lifetime/thread logic or panic containment.
+
+Actually rerun this slice: SQL21, frontend13, lint/typecheck and format/diff checks.
+Browser5/frontend build and npm license274/audit0 are earlier checkpoint results,
+not rerun here; UI/assets/dependencies are unchanged. Existing Drive00/01/02 and
+local docs are updated in place. Native/Rust compilation, HTTP/SSE/OS secrets,
+IPC/event wiring and exclusive-process recovery remain not done. The user asks to
+be notified after every work slice; finish each with changed scope, actual checks
+and remaining blockers, without silently continuing or marking backend complete.
+
+## B2.2 — buffered transport and two-PR boundary (2026-12-09)
+
+Current totals: **21 SQL actually passed / 34 Rust tests written, uncompiled/unrun**.
+User authorized continuing backend and splitting into two PRs if the work is large.
+`gh pr view` found **no existing PR for the current branch**, not a PR awaiting merge.
+No commit/push/PR creation is inferred from the scope discussion.
+
+### Preferred event delivery boundary
+
+`ChatRuntime::start_buffered` reuses production `start` and the exact same runner,
+returning the handle plus an event receiver. Its fixed 64-entry channel uses only
+`try_send`; it invokes no external callback on the worker. A full or disconnected
+queue requests cancellation for that exact still-active session/turn ID, never a
+newer turn. No unbounded event queue, renderer API, background HTTP server or new
+dependency is introduced. Existing low-level callback `start` remains trusted-only.
+
+Events are best effort: the delta is persisted before delivery. On overflow, the
+DB can contain a delta absent from the queue, and the terminal event can also be
+omitted. The handle result and reloaded bounded history are authoritative, not
+receipt of a terminal event or silence. A transport must retain/drain the receiver
+and watch acknowledgment. Dropping a receiver is detected at the next event send,
+not proactively while the provider is blocked; drop/cancel the handle for an
+immediate cooperative cancellation request. `try_send` does not forcibly abort I/O.
+The short active-map mutex can still contend; this is not a lock-free/hard real-time
+API. Byte growth per turn stays under the existing output cap; no promise of an
+end-to-end UI byte queue exists until IPC transport is actually implemented.
+
+Three tests added to the existing Rust file: ordinary ordered events/durable
+completion; an undrained queue saturates at64 and cancels with partial persisted
+text/omitted terminal before a successful next turn; receiver disconnect during a
+gated turn cancels only that turn while another session completes. These are
+**written, NOT executed**. Also removed an unnecessary mut from a prior test reader
+that would warn under the future strict Clippy gate. No Rust pass is claimed.
+
+### Independent headless CI, not a reported green run
+
+The existing workflow now has a separate Linux/Windows `backend-headless` job,
+without Node/frontend/GTK/WebKit setup, running core tests and no-default-feature
+Clippy. This prevents desktop dependency setup failure from hiding core results.
+Desktop/native tests and packaging stay in their own job; neither job has run on
+GitHub. All jobs still bootstrap resolution until a genuine Cargo.lock is resolved,
+reviewed and checked in; switch to locked-only before merge, never fabricate a lock.
+Rust1.100.1 GitHub release metadata was checked (no binary release assets); Cargo
+is absent locally. Registry/toolchain access prerequisites remain unresolved.
+
+### Proposed backend PR scopes / exit gates
+
+1. **Backend1 (this branch):** existing foundation/UI baseline, session/repository/
+   SQLite migration, bounded text runner, cooperative lifecycle/cleanup, buffered
+   events and injected real-code headless tests. Exit requires actual Rust/core
+   tests, fmt/Clippy, reviewed lock/licenses and applicable native regression gates;
+   do not mark merge-ready from Python SQL. Panic/diagnostic/spawn-failure and
+   ownership limits must either be resolved or remain explicit blockers before
+   exposure to real secrets/untrusted adapters. Do not delete existing frontend
+   work to manufacture a backend-only diff.
+2. **Backend2 (later PR/session):** safe provider/model config, OS credential store
+   with no plaintext fallback, bounded HTTP/SSE adapter with mock HTTP server,
+   owned restart recovery, native send/stop/event wiring and platform verification.
+   Enable UI send only after the relevant real backend gates. Tool/approval/MCP/
+   Skills/DSH/OpenCode remain later roadmap milestones, not silently included as
+   already-complete text backend.
+
+Arena tracks only this branch: no second branch/PR was created or switched to.
+Publish changes/CI only with explicit commit/push/PR authorization. Current slice
+actually reran SQL21, format and diff checks; no frontend/browser/build/license
+rerun. UI unchanged, no new files/docs/screenshots/dependencies/IPC/migrations.

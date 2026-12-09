@@ -1,1 +1,95 @@
-# trulek-agent
+# TRULEK
+
+**Dibangun dengan tujuan. Dinamai sebagai pengingat.**
+
+A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
+
+> **Foundation checkpoint — not a finished coding agent.** The frontend is testable. Native code is implemented but has **not been compiled or run** in the current environment (Rust/Cargo and desktop build prerequisites are unavailable). Native folder selection, SQLite restart behavior, security tests, packaging and Windows/Linux smoke tests remain **not verified**. Do not treat this as ready to merge or distribute.
+
+TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
+
+## This slice
+
+- Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
+- Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
+- Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v2 (workspace metadata plus local chat sessions/turns).
+- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **21 direct SQL tests pass; 34 Rust mock/integration tests are written but unexecuted.** Headless worker lifecycle source is added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
+- Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
+- App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
+- Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **pending native test confirmation**.
+
+See [progress and outstanding gates](docs/progress.md), [architecture decision](docs/adr/0001-foundation.md), [manual acceptance checklist](docs/acceptance.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Frontend development
+
+Requires Node 22.12+ (CI uses 22.22.3) and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Vite binds `0.0.0.0:1420` and accepts Arena `.e2b.app` preview hosts. Without Tauri it clearly reports that native access is unavailable. There is no browser-facing localhost API/backend server.
+
+For an **explicitly labelled, in-memory sample workspace**, run:
+
+```sh
+# Linux shell
+VITE_ENABLE_PREVIEW_FIXTURES=1 npm run dev
+# PowerShell
+$env:VITE_ENABLE_PREVIEW_FIXTURES='1'; npm run dev
+```
+
+This fixture is development-only and does **not** read your device, persist to SQLite, or prove the desktop integration works. Reloading the page resets the in-memory sample. It is excluded from `npm run build`; the production browser has no fake native fallback. Do not use a network-exposed dev server with real secrets.
+
+## Desktop development (not yet validated here)
+
+Install the [official Tauri prerequisites](https://github.com/tauri-apps/tauri-docs/blob/v2/src/content/docs/start/prerequisites.mdx), including Rust and Windows C++ tools/WebView2 or Linux WebKitGTK development libraries. `rust-toolchain.toml` pins the toolchain; the selected Tauri version requires Rust 1.92+.
+
+```sh
+npm ci
+npm run tauri -- dev
+```
+
+SQLite lives in the OS app data directory for `app.trulek.desktop` as `trulek.sqlite3` (typically `%APPDATA%` on Windows or `$XDG_DATA_HOME` / `~/.local/share` on Linux). It stores project IDs/names/canonical paths, recency and language — not project file contents or credentials. Native errors never return raw OS diagnostics to React. No automatic destructive migrations/reset. Workspaces are not copied into the app.
+
+First native validation must resolve and review `src-tauri/Cargo.lock`. It is intentionally **not fabricated**. CI bootstraps it and preserves it as an artifact; commit only after explicit permission and review. Before declaring the native gate complete, switch resolution to locked-only CI and review all native notices.
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+# On the matching platform, not cross-platform proof:
+npm run tauri -- build --bundles nsis
+npm run tauri -- build --bundles deb,appimage
+```
+
+These installer formats are **targets for validation, not verified release formats**. No macOS target, release workflow, release upload or signing configuration is included in this slice. CI is configured but has not run on GitHub in this session.
+
+## Checks
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm run test -- --run
+npm run test:backend:sql # Python 3 standard library; production SQL, not Rust execution
+npm run licenses
+npm audit --audit-level=high
+npm run build
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+Playwright tests use synthetic fixtures and check navigation, keyboard dialog/cancel, file filtering, localized errors, WCAG A/AA axe checks and absence of non-local runtime requests. They are **not** native E2E tests. Use `CHROMIUM_EXECUTABLE_PATH` for an existing browser. `EVIDENCE_DIR=artifacts/screenshots` optionally saves UI screenshots; screenshots/traces/builds and staging Drive files are ignored by Git. No automatic Drive uploader is part of the product.
+
+`npm run licenses -- --write` regenerates the reviewed lockfile inventory and runtime notice bundle; inspect the changes before accepting them. Unknown license expressions fail closed. This is not a complete legal/security audit. See the native/license limitations in the notices.
+
+## Security boundary
+
+No project writes or process execution are exposed in this slice. Future TRULEK shell/plugin operations deliberately run on the user's host, **not** in an OS sandbox; access modes are application policy, not OS isolation. Directory capabilities protect the app-mediated reader, not malicious third-party code or all hostile filesystem races/hard links. Third-party content can never grant new application permissions.
+
+## License
+
+Original TRULEK code and mark: [MIT](LICENSE). Dependencies and fonts retain their own licenses and notices. No proprietary reference screenshots/assets are distributed.

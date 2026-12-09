@@ -1,0 +1,300 @@
+# Implementation progress
+
+Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base/HEAD remains `26152b3b78af7a03c7d2af8b47a1dc97a0766de4` (no commit/push/merge). The user authorized starting implementation and requested ongoing document updates and screenshots.
+
+**Overall first slice: NOT FINISHED — native validation blocked.** Frontend checkpoint is complete and verified in a browser; it is not a completed desktop product.
+
+## Status
+
+| Work                                                                | Status                            | Evidence / remaining work                                                                         |
+| ------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Initial repository/Drive inspection and plan                        | DONE                              | Originally README-only, clean tracked diff; all four Drive reference files read                   |
+| Tauri/Rust/React/Vite foundation source                             | IMPLEMENTED, NOT VERIFIED NATIVE  | Narrow IPC and main-window capabilities; native build pending                                     |
+| Workspace/reader UI, Indonesian + English                           | DONE (frontend checkpoint only)   | Unit and synthetic-browser tests; real UI screenshots                                             |
+| Native picker, directory capabilities and bounded text reader       | NOT FINISHED                      | Code and tests written; Rust unavailable                                                          |
+| SQLite migration, recent projects and locale persistence            | NOT FINISHED                      | Code/reopen tests written, not executed; no migration run against user data                       |
+| Read-only frontend/error/cancel behavior                            | DONE (bridge-consumer tests only) | Does not certify native I/O                                                                       |
+| Frontend dependency inventory and runtime/font notices              | DONE for current npm lock         | 274 package metadata entries, actual runtime license texts, OFL fonts bundled locally             |
+| Native dependency lock/notices/audit                                | NOT FINISHED                      | Cargo resolution unavailable; no invented lockfile or SBOM                                        |
+| Windows/Linux CI configuration                                      | WRITTEN, NOT EXECUTED             | Least-privilege read token, no release workflow; lockfile bootstrap must be reviewed before merge |
+| Windows/Linux compile/install/native smoke                          | BLOCKED / NOT FINISHED            | No local Rust/Cargo/WebKitGTK build prerequisites or Windows runner                               |
+| Native screenshots                                                  | NOT FINISHED                      | Browser evidence is clearly labelled, not a native substitute                                     |
+| Provider/session/agent/shell/MCP/Skills/DSH/browser/backup/OpenCode | NOT STARTED                       | Later milestones; not scaffolded with fake controls                                               |
+| Release/signing/ACP                                                 | NOT STARTED                       | No tag, release, upload, cloud deployment, or updater                                             |
+
+## Actual checks
+
+- `npm ci`: passed from the committed-format npm lockfile (lockfile is working-tree content, not committed yet).
+- `npm run format:check`, `npm run lint`, `npm run typecheck`: passed at frontend checkpoint; rerun after every final documentation/test edit.
+- `npm run test -- --run`: 11 frontend/contract tests in final suite (see tool output for final execution). The first test-first run failed because App/localization modules did not exist; later a duplicate-label test selector was fixed without excluding tests.
+- `npm run licenses`: passed; 274 npm package metadata entries. This is not full legal/security certification or native dependency review.
+- `npm audit --audit-level=high`: passed, zero vulnerabilities reported by npm at time of check.
+- `npm run build`: passed; checked production JS does not contain the synthetic fixture dataset. This is a **frontend build**, not Tauri/native build.
+- `LD_LIBRARY_PATH="$PWD/.cache/chromium-libs/lib" CHROMIUM_EXECUTABLE_PATH=/tmp/chromium EVIDENCE_DIR=artifacts/screenshots npm run test:e2e`: four synthetic-browser tests passed, including axe A/AA scans of empty/reader in both locales, keyboard dialog/cancel and no non-local runtime requests.
+- The first browser run was blocked by missing `libnspr4.so`. Test-only Chromium and its bundled supporting libraries were installed/extracted under ignored `.cache` and `/tmp`; then all browser tests ran. None is bundled with TRULEK or added as a product dependency.
+- `npm run tauri -- info`: confirms missing Rust/Cargo/rustup and reports unavailable Linux desktop prerequisites.
+- `cargo test --manifest-path src-tauri/Cargo.toml --no-default-features`: attempted; failed before execution, `cargo: command not found`. No Rust tests ran.
+- Rust sources were formatted using test-only `@scalar/rust-fmt@0.5.0` (WASM rustfmt, ignored local tooling). This is **not** a `cargo fmt` pass; canonical cargo fmt and Clippy are pending.
+- Native builds, cargo-deny, installer smoke and GitHub Actions: NOT RUN.
+
+## Screenshot evidence
+
+Six actual browser-rendered screenshots, revision 02, generated by Playwright with synthetic data only:
+
+- `2026-12-09_tahap-01_workspace_web-preview_id_empty_rev-02.png`
+- `2026-12-09_tahap-01_workspace_web-preview_en_empty_rev-02.png`
+- `2026-12-09_tahap-01_workspace_web-preview_id_reader_rev-02.png`
+- `2026-12-09_tahap-01_workspace_web-preview_en_reader_rev-02.png`
+- `2026-12-09_tahap-01_workspace_web-preview_id_error_rev-02.png`
+- `2026-12-09_tahap-01_workspace_web-preview_id_collapsed_rev-02.png`
+
+Standard viewport: 1440×940; collapsed navigation: 1000×760. The visible banner identifies web preview and in-memory fixtures. Native captures remain pending. Screenshot/trace artifacts and downloaded references are excluded from Git and the build. Upload records are in the Drive index; no product telemetry or automated Drive upload feature is introduced.
+
+[Drive plans](https://drive.google.com/drive/folders/127Ym6BMxopxs5oQpOKRpnfH3S-IHwd-T) · [Drive screenshots](https://drive.google.com/drive/folders/1rGdvYgwyphAIVY54AepKiLfgJD4ufBaR)
+
+## Review pass and outstanding gates
+
+Manual source review covered newly added source/config/tests/CI, existing README changes, excluded artifacts, text rendering, no raw native errors, explicit preview boundary, local fonts, IPC command names/capabilities, directory handles, SQLite migration/queries, and CI permissions. This is a second source review pass, **not** a completed independent native/security audit.
+
+- **Blocker, open:** Rust/native compile/tests, lockfile resolution, transitive native licenses and Windows/Linux runtime/installer verification are unexecuted. Do not merge or claim stage 1 finished.
+- **High, gate open:** Windows junction/UNC/device path behavior and symlink race protections need real native tests; code inspection is insufficient security evidence.
+- **Medium, addressed in source, pending native proof:** replace path-prefix-only access with directory capabilities; block symlinks/reparse points and Windows ambiguous/device paths; recheck regular-file metadata after open; Unix nonblocking opens; cap bytes/entries; serialize state; prevent overlapping picker dialogs.
+- **Medium, addressed in source, pending native proof:** database init failures leave the UI able to display a localized storage error instead of resetting data; future schemas fail closed. Fixing storage requires app restart; there is no destructive recovery button.
+- **Low, fixed:** duplicate accessible open-folder labels in tests; increased tiny metadata sizes after reviewing revision 01 screenshots; retained revision 01 locally, revision 02 is selected checkpoint evidence.
+- **Remaining manual UX:** screen-reader testing, text scaling/zoom, minimum native window, and native modal parenting/focus must be tested on Windows/Linux. Automated axe checks do not replace them.
+
+## Next action
+
+Finish stage 1 validation on a runner with the official pinned Rust and Linux/Windows prerequisites. Resolve/review Cargo.lock, run native tests/format/Clippy/license gates, build and smoke real desktop/installer, capture native screenshots and update Drive statuses. Only then mark the overall slice DONE. Do not silently skip this gate and begin provider/agent milestones.
+
+## UI revision 03 — empty initial center (2026-12-09)
+
+DONE for the requested frontend change: removed the entire central welcome/intro,
+large title, illustration, feature columns, action button and milestone card.
+The initial `.main-scroll` now contains no children. No replacement chatbox,
+onboarding or placeholder was added. Existing toolbar, preview safety notice,
+error reporting and footer remain outside this blank content area. Folder access
+is retained on the sidebar plus button; keyboard focus returns there on sample
+dialog cancel. Opening a project still enables the existing reader.
+
+Removed unused welcome-specific CSS/icons. Updated regression tests to use the
+sidebar folder action and assert the center is empty. Verification: lint,
+typecheck, production frontend build, **12/12 unit/contract tests** and **4/4
+browser tests** passed, including ID/EN axe checks. New actual browser captures
+are named `*_rev-03.png`; older evidence is retained. The ID/EN empty-state
+captures are the evidence for this change. Native validation remains pending;
+this change does not mark stage 1 or chat functionality complete.
+
+## UI revision 04 — reference-aligned shell (2026-12-09)
+
+**DONE for frontend layout; chat/agent functionality NOT DONE.** The user asked
+to follow the supplied reference first. Reopened the original
+`desktop-code-run.png` and UI direction before implementing. Replaced tall branding
+and workspace-onboarding styling with a 52px header, compact top navigation,
+232px project sidebar, empty central timeline and a bottom-anchored amber-border
+composer. Removed the sidebar marketing block. Files starts collapsed and opens
+after workspace activation; folder/read/filter/locale/error behavior remains.
+
+The draft is editable local React state only and not persisted or submitted.
+Enter inserts a newline. Send, attachments, model/agent selectors, Terminal and
+Settings are visibly disabled; localized agent-not-connected status is adjacent
+to send and programmatically describes the textarea. No fake conversation,
+sessions, working state, diff, token usage or backend/model identity is invented.
+Reference branding/text/assets are not shipped. The explicit web-preview notice
+is retained, so this is not a claim of pixel-identical or native reproduction.
+
+Updated: `src/App.tsx`, `src/styles.css`, locale dictionaries, unit/E2E tests,
+README, ADR, acceptance checklist and this progress log. No Rust/backend changes.
+
+Final checks: format, lint, typecheck and frontend build **passed**;
+**13/13 unit/contract tests** and **5/5 browser tests passed**. Browser coverage
+includes initial empty timeline, draft/newline behavior, locale switch preserving
+draft, disabled send and terminal, Files initially collapsed, keyboard folder
+cancel/focus, workspace browsing, binary errors, ID/EN axe scans, no external
+runtime requests, and composer bounds at 900×640. Visual review of actual
+1568×890 (reference-size) and 900×640 captures passed. Native checks remain pending.
+During adaptation, a test still used the removed reader-only folder button and
+TypeScript rejected a Playwright-only `exact` option in Testing Library; both
+were corrected to use the real sidebar action before the final passing runs.
+
+Actual revision 04 captures were generated for both languages, reader/error,
+collapsed navigation, the reference-size initial state and a compact draft.
+Selected checkpoint captures are uploaded to `trulek-ss`; older evidence is kept.
+The reference is only the visual direction; it does not justify claiming agent,
+provider, shell or native functionality has been completed. No commit/push/release.
+
+## Obsolete screenshot cleanup and backend clarification (2026-12-09)
+
+At the user's explicit request, removed 18 generated local captures from revisions
+01–03. Trashed (recoverably) all eight revision 02/03 PNGs previously uploaded to
+`trulek-ss`; retained its four current revision 04 PNGs and index document.
+The original supplied reference and all planning documents are untouched. This
+request supersedes the older retain-all-revisions statements in the historical
+entries above. Those old screenshot links are no longer active design evidence.
+The live Drive screenshot index was replaced with the four current links and
+cleanup/status information; no UI changes or new captures were needed.
+
+Clarification: workspace backend source already exists, but native compilation
+and test execution have not happened. `cargo` and `rustc` are still absent from
+PATH at this checkpoint. The provider/chat/agent backend has not been implemented.
+Missing native prerequisites block verification, not source development; they
+should not be presented as a reason that backend code cannot be written/reviewed.
+Prioritize backend completion/validation over further unsolicited visual changes;
+keep implemented, tested, and unverified statuses separate. No new test pass,
+native run, commit, push, merge or release is claimed in this cleanup-only turn.
+
+## Backend-first checkpoint B1 (2026-12-09)
+
+User authorized backend work first, including mock-based development. This
+supersedes the earlier strict sequencing statement preventing any stage 2–3 work
+before native stage 1 validation; it does NOT mark that native gate complete.
+
+**Implemented in Rust source, NOT yet compiled/tested natively:** session creation,
+scoped/paged lists and turn history; schema v2 transactional migration; preserving
+session project identity when trimming recents; provider/stream/control contract;
+bounded text runner with persistence-before-events, safe failures, cooperative
+cancel/deadline, partial response and context isolation. Three session-only IPC
+commands and a local main-window ACL were added. No provider send/stop IPC or UI
+changes. Default provider fails closed; no production mock/canned responses.
+
+**Actually passed:** 18 direct SQLite tests using the production migration/query
+SQL, plus the existing 13 frontend/contract tests; lint and typecheck. SQL tests
+are not Rust execution. Additional final gate results are recorded in tool output.
+**Written, unexecuted:** 18 Rust mock/provider/repository tests. The explicit Cargo
+attempt failed before execution (`cargo: command not found`). Rust sources were
+WASM-formatted, not cargo-fmt certified. No new runtime dependencies or fabricated
+Cargo.lock; Python is test-only. Native CI was updated to run SQL tests too, not run
+remotely. No commit/push/merge/release.
+
+Read [backend.md](backend.md) for exact scope, contract, byte/page bounds, what
+mocks cover and what cannot be claimed. Open gates include native compilation,
+secure credential store/provider config, actual HTTP/SSE adapter with local mock
+server, asynchronous send/stop supervisor, exclusive-owner crash recovery, and UI
+wiring. Existing stage 1 Windows/Linux/security/license gates remain pending.
+
+Source review corrected three important boundaries: completed context is loaded
+after claiming the unique active turn; project metadata referenced by sessions is
+not deleted by recent trimming; orphan recovery is explicit rather than run on
+every DB connection (which would cancel another live worker). SQL tests exercise
+migration rollback, future-schema refusal, byte limits, isolation, terminal-state
+guards and session-project retention. These do not replace native security review.
+
+No UI change, so no new screenshot/upload. Four current revision-04 Drive captures
+and eight local revision-04 scenario captures remain relevant; removed older
+screenshots were not regenerated. Documentation and the Drive backend addendum
+record implemented/tested/unverified separately. Overall backend and product:
+**NOT FINISHED**.
+
+B1 final verification: format/lint/typecheck/build frontend passed; direct SQL
+**18/18**, frontend/contract **13/13**, and browser regression **5/5** passed.
+License metadata/runtime-text gate passed (274 packages); npm audit reported zero
+vulnerabilities. Rust mock suite remains **18 written / 0 executed**, not green.
+Drive master body updated to version 3 and backend B1 addendum uploaded:
+https://docs.google.com/document/d/1usy8IEgbpc6A4u1z8Ne_75WAMVyMUvi7aSCe19cd8AQ/edit
+No screenshot capture was requested from the regression run; UI is unchanged.
+
+## Existing-document correction and Raffia test review (2026-12-09)
+
+User requested updates in existing documents only, with no new files. No new
+source/test/document files were created in this step, and no existing documents
+were deleted or re-uploaded as new Drive items. No UI changes/screenshots.
+
+Read Raffia's production test injection pattern at pinned commit
+`9308fecd79e843e28b2a6bbe1107defdf914e4b5`: real `runAgent` + injected async
+`streamFn`; real isolated SQLite; real ephemeral-port HTTP/SSE integration with
+mock inference; provider fakeFetch/routing tests; selected concurrency/stop/
+steering lifecycle tests. Detailed findings and pinned source links were added
+in place to [backend.md](backend.md). Reading source is not running that suite.
+
+Corrected testing plan: run the production Rust core and repository with injected
+provider and event sink, then the real send/stop service once implemented. Add
+missing concurrency/no-extra-message/stop-release cases to the existing Rust test
+file, not a duplicate backend. Backend mocks can be headless: `--no-default-features`
+does not require desktop GUI libraries, but still needs Rust/core dependencies.
+The actual blocker here is the absent Rust toolchain, not an inherent need to
+launch Tauri for mocks. Native IPC/platform tests remain separate.
+
+This turn is research/documentation only. Previous checkpoint results remain
+18 direct SQL tests passed, 18 Rust tests written/unexecuted, 13 frontend tests and
+5 browser tests previously passed. No new backend implementation or pass claimed.
+No commit/push/merge/release. Future progress updates must edit existing local and
+Drive documents in place unless the user explicitly requests another document.
+
+## Backend B2 — headless worker lifecycle source (2026-12-09)
+
+Continued backend using the reviewed Raffia pattern. Existing files only:
+`chat/runner.rs` (shared preparation + real headless ChatRuntime),
+`chat/repository.rs` (targeted ID-scoped interruption), `tests/chat.rs` (eight
+service-level channel-gated tests), `test_chat_sql.py` (two actual multi-connection/
+cleanup SQL tests), README and existing backend/progress/acceptance documents.
+No new files/documents, migrations, runtime dependencies, IPC grants or UI changes.
+
+Source implements start/ID-scoped stop/wait acknowledgment, up to four active
+provider turns per runtime, conflict rejection before appending input, separate
+worker SQLite connections, cooperative cancellation without premature release,
+stale-ticket protection, resource cleanup before terminal notification, and
+best-effort targeted interruption on worker errors. The core runner is reused.
+No new mock is registered in production; no HTTP server or fake successful reply.
+
+**Actually passed now:** direct SQL20/20, frontend/contract13/13, browser5/5,
+lint/typecheck/frontend build. **Rust26 tests written, NOT executed/compiled**;
+WASM syntax-formatting is not canonical cargo fmt or Rust type checking. Missing
+Rust toolchain remains the headless gate; desktop GUI is not required for mocks.
+
+Read backend.md B2 section for exact lifecycle/cleanup guarantees and limits.
+Native send/stop/event IPC, secure provider config/OS secrets, actual HTTP/SSE,
+exclusive-owner crash recovery, panic/diagnostic policy and Windows/Linux tests
+remain open. A non-cooperating provider or blocking event sink cannot be killed by
+this service; stop/wait timeout is not a false completion. No more screenshots
+were generated; four Drive revision04 captures stay current. Existing Drive
+backend document updated in place, no uploads/new documents. No commit/push/merge.
+
+## Backend B2.1 — explicit cleanup acknowledgment (2026-12-09)
+
+User requested continued backend work and a report after every work slice.
+Existing runner now surfaces accepted-worker cleanup failure as the safe code
+`backend_cleanup_failed`, attempts memory release even if DB interruption fails,
+and leaves the durable running guard intact. Normal terminal paths avoid an
+unnecessary second DB open. Drop remains an idempotent best-effort unwind
+fallback, not panic containment. No global panic hook is installed; privacy and
+concurrent-hook ownership remain real gates, not implicitly solved.
+
+Five more real-runtime Rust tests written in existing chat.rs: partial provider
+failure categories/next turn, provider-open failure, runtime-drop cancellation,
+DB cleanup fault injection/durable retry block, and provider-drop/persist-before-
+terminal observation. Current **Rust31 written, all uncompiled/unrun**. Explicit
+headless Cargo command retried, exit127 `cargo: command not found`.
+
+Added one direct production SQL fault test to the existing Python file; **21/21
+actually passed**. Frontend13/13, lint, typecheck, format and diff checks passed.
+No browser/build/license/audit rerun; their prior results are historical. SQL is
+not a Rust runtime test. No new files/docs/dependencies/migrations/IPC/UI changes,
+screenshots, commit/push/merge/deploy. Drive00/01/02 updated in place, same IDs.
+Backend still not done: Rust execution first, spawn/panic/diagnostic policy,
+exclusive process recovery, bounded native event transport, provider config/
+HTTP/SSE/OS secrets and platform tests before UI send. Detailed contract/limits
+are in backend.md B2.1; no live provider has been enabled.
+
+## Backend B2.2 — bounded event receiver and CI split (2026-12-09)
+
+User asked to finish backend with up to two PRs if large. Proposed boundary:
+Backend1 current session/repository/runner/lifecycle/buffered transport and actual
+headless verification; Backend2 live provider/config/OS secrets/HTTP-SSE/native
+send-stop/events/restart integration. Existing frontend work stays; no branch
+switch/new PR/commit/push. `gh pr view` reports no PR for this branch currently.
+
+Existing runner gains start_buffered: a64-entry try_send channel, no external sink
+callback on worker, ID-scoped cancellation on overflow/disconnect. Events can be
+lost including terminal; the handle result/history is authoritative. Disconnect
+is noticed at next emission, not during stuck I/O. Original callback API remains
+trusted-only. Three deterministic tests appended to existing chat.rs, total34
+written/uncompiled/unrun; fixed unnecessary mutable reader in a previous test.
+Existing CI has independent Windows/Linux no-default-feature backend-headless jobs,
+separate from desktop prerequisites; workflow source only, not executed on GitHub.
+
+Actually rerun: SQL21/21, format/diff checks. Other earlier passes not rerun here.
+Toolchain still absent; official Rust release metadata has no GitHub binary assets.
+No new files/documents/dependencies/migrations/IPC/UI/screenshot, no git publication.
+Do not accumulate claims of Rust success; next blocking step is compiler/CI with
+reviewed lock and core/platform gates. See backend.md B2.2 for PR acceptance and
+remaining security/ownership/panic limitations. Report after this slice as requested.
