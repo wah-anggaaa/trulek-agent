@@ -4,7 +4,7 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **Backend 1 draft — audit before merge.** Linux/Windows headless Rust tests, format and strict Clippy have passed in [CI](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843); native tests and dependency checks also passed. Packaging status is recorded in the run. Local Cargo remains unavailable. A reviewed, committed Cargo.lock and locked-only CI, audit and manual native smoke checks are still outstanding. [Draft PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) must not be merged yet. This is not a finished coding agent.
+> **Backend 1 draft — audit before merge.** Linux/Windows headless Rust tests, format and strict Clippy have passed in [CI](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48388527843); native tests and dependency checks also passed. Packaging status is recorded in the run. Local Cargo remains unavailable. Cargo.lock is now committed with hash-verified CI provenance and structural review; CI fetch/test/audit/package steps are locked-only. Final locked-only checks are tracked on the draft PR. Full audit and manual native smoke checks are still outstanding. [Draft PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) must not be merged yet. This is not a finished coding agent.
 
 TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
 

@@ -12,7 +12,7 @@ at dc6c2e8 supersedes historical unrun statuses below.
 - [x] Linux/Windows native-feature cargo tests and strict Clippy steps.
 - [x] Dependency gate passed after updating rusqlite0.43.0/rfd0.18.0; no waivers.
 - [x] Frontend pipeline, Linux deb/AppImage and Windows NSIS bundling passed.
-- [ ] Review/commit genuine CI-resolved Cargo.lock and switch to locked-only CI.
+- [x] Retrieve/hash-verify/structurally review and commit genuine Cargo.lock; switch CI to locked-only.
 - [ ] Manual native/install/restart smoke (NSIS/deb/AppImage builds passed).
 - [ ] Separate full audit and user review before any merge. Keep draft until gates met.
 
@@ -159,3 +159,17 @@ privacy is unsolved. Frontend/browser results do not clear these backend gates.
 No actual PR exists for this branch at this checkpoint. Two PRs are a scope plan,
 not two published PRs or permission to change this session's branch. Buffered
 terminal events are best effort, acknowledgment/history authoritative; no UI send.
+
+## Backend1 lock/reproducibility gate update
+
+- [x] Real Cargo.lock from bootstrap48391760203,13/13 chunks and SHA-256 verified.
+- [x] Structural review442 entries/checksums/sources/1335 edges; not full audit.
+- [x] Remove generate-lockfile and temporary snapshot from final workflow.
+- [x] Locked fetch/test/Clippy/deny/Tauri-Cargo build; pin cargo-deny0.22.3.
+- [x] Post-job check for app lockfile mutation; retain7-day desktop audit bundles.
+- [ ] Read latest locked-only PR1 checks and confirm all required jobs pass.
+- [ ] Full audit BEFORE MERGE; manual native smoke and artifact/license review.
+
+Ready for audit is not permission to merge, a smoke-tested installer or completed
+live inference. Public repository artifact access applies; do not claim private
+bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.

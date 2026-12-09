@@ -2,7 +2,7 @@
 
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Audit, lockfile reproducibility and manual desktop verification remain open. No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Full audit and manual desktop verification remain open. No UI changes.
 
 ## Scope and current status
 
@@ -501,3 +501,61 @@ Manual native launch/restart/folder-picker/installer and accessibility smoke tes
 are still not done. Headless/platform tests do not certify those interactions.
 Backend2 remains provider/config/OS secrets/HTTP-SSE/recovery/send-stop-event IPC.
 Notify user with exact pending status; keep PR draft, never merge automatically.
+
+## Backend1 committed lock and locked-only CI (2026-12-09)
+
+Supersedes the lock-retrieval blocker above. The user requested continuing Backend1
+on the same branch; no merge is authorized before a separate audit. Actual Cargo
+output was retrieved through bounded GitHub check annotations in bootstrap run
+48391760203, Linux headless check148617408654, source commit1db7401. No credentials,
+conversation/workspace contents or third-party instruction were sent; only this
+repository's generated dependency metadata. No write permission was added to CI.
+
+The complete13/13 zlib/base64 snapshot parts were decoded as data and the raw bytes
+verified against the runner's SHA-256 before the lock was written:
+`4d783660b926f1a81a10dff897bea7c64a76711e7c40910ce21d3438fcc39779`.
+Structural review: lock format4;442 package entries; only local trulek-agent lacks
+a source; every external source is crates.io and has a64hex checksum; no external
+Git/path sources; all1335 dependency edges resolve unambiguously; no duplicate
+(name,version,source) entries.22 names have multiple versions, not22 missing or
+ignored advisories. Root dependencies match Cargo.toml. This is provenance and
+structural review, not a claim to have read all dependency source or audited every
+license/unsafe implementation. Cargo fetch/tests/deny are additional CI gates.
+
+Committed exact versions include rusqlite0.43.0/libsqlite3-sys0.40.0,rfd0.18.0,
+Tauri2.13.0/tauri-build2.8.0,cap-std/cap-fs-ext4.0.3,serde1.0.230,uuid1.29.3,
+tempfile3.27.0. File is112581bytes; not a manually synthesized lock. Cargo.lock is
+a required new build input, not another progress/report document. No new module,
+mock implementation, UI, screenshots or runtime feature was added in this slice.
+
+Commitbc2be31 adds the real lock and removes bootstrap generation/snapshot transfer
+from the final workflow. Fetch uses --locked; tests and Clippy retain --locked;
+cargo-deny check uses --locked and the tool version is pinned0.22.3 with its own
+published --locked install. Tauri build forwards `-- --locked` to Cargo (CLI help
+verified locally). Post-job git diff checks reject a changed app lock. Bootstrap
+notices were temporary, removed from the active workflow after retrieval.
+
+Commitsb822c63/a57c1ed retain the generated deb/AppImage/NSIS files as7-day audit
+artifacts; access follows the repository's visibility (this repo is public), not
+a private-artifact guarantee. No release/tag/installer execution was performed.
+Do not publish user secrets/data or portray these unsigned bundles as a release.
+Existing lock artifacts now carry validated rather than resolved names.
+
+Locked-only source verification is tracked by
+https://github.com/wah-anggaaa/trulek-agent/actions/runs/48392729404 and subsequent
+PR1 checks. Local Cargo remains absent; local SQL21, format and diff checks passed.
+The previous all5-job green run48388527843 is evidence for the implementation,
+not a substitute for locked-only validation. Final current checks must be read
+before calling the automated Backend1 boundary ready for audit.
+
+### Completion vs audit/release boundary
+
+Backend1's deliverable is repository/runner/lifecycle/buffered transport, the
+committed dependency graph and passing automated platform gates. A green locked
+run makes this implementation boundary **ready for audit**, not automatically
+merge-ready, a finished coding agent or a release. Full independent diff/security/
+license/privacy/panic/ownership audit, manual native install/launch/restart/folder
+picker/accessibility smoke and review of full native notices remain open before
+merge/distribution as applicable. Backend2 remains secure provider/model config,
+OS secrets, bounded HTTP/SSE, owned restart recovery and send-stop-event IPC. UI
+send disabled. Never merge or mark real inference ready from these tests alone.

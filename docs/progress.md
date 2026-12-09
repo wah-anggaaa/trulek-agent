@@ -2,7 +2,7 @@
 
 Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`. Implementation is now committed/pushed with user approval; [draft PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) is open. **Audit before merge; no merge/release/deploy.**
 
-**Backend1 NOT FINISHED / NOT MERGE-READY:** automated Linux/Windows Rust tests/fmt/Clippy and native dependency checks now pass. Reviewed committed Cargo.lock/locked-only CI, audit and manual native gates remain. Earlier sections below are historical checkpoint logs, not current claims that Rust never ran.
+**Backend1 NOT FINISHED / NOT MERGE-READY:** automated Linux/Windows Rust tests/fmt/Clippy and native dependency checks now pass. Cargo.lock is now committed and CI locked-only; current checks determine audit readiness. Full audit and manual native gates remain. Earlier sections below are historical checkpoint logs, not current claims that Rust never ran.
 
 ## Status
 
@@ -322,3 +322,24 @@ Need real lock artifact retrieval/review/check-in and locked-only workflow, then
 rerun, plus audit before merge/manual native gates. Backend1 remains unfinished.
 No UI change, no new screenshots/docs. Existing docs updated with current evidence;
 old no-commit/unrun statements in historical log remain checkpoint history.
+
+## Backend1 lock bootstrap resolved; locked-only verification (2026-12-09)
+
+Retrieved actual Cargo output from bootstrap run48391760203 via GitHub annotations
+without extending CI permissions.13/13 compressed snapshot chunks,raw SHA-256
+4d783660b926f1a81a10dff897bea7c64a76711e7c40910ce21d3438fcc39779 matched.
+Reviewed442 entries/all registry checksums/crates.io-only sources/1335 resolvable
+edges/direct manifest versions. Not a full source/legal/security audit. Added the
+required112581-byte Cargo.lock in commitbc2be31; no new report/docs/module/UI files.
+
+Removed temporary snapshot and generate-lockfile steps. CI fetch/test/Clippy/deny/
+Tauri cargo packaging now use --locked; pinned cargo-deny0.22.3; reject app lock
+changes with git diff. Seven-day desktop bundle audit artifacts added; public repo
+visibility applies, not private storage. No releases or installers executed.
+
+Current evidence source is locked-only run48392729404 and following PR1 checks.
+Prior implementation run48388527843 all5 jobs passed; not a substitute for current
+locked checks. Local Cargo absent; SQL21/format/diff rerun passed. Backend1 code+
+automated scope becomes ready for audit only once locked checks pass. Separate
+full audit/manual native smoke/license-notice distribution gates still open;
+keep PR draft and DO NOT MERGE. Report actual final run result to user.
