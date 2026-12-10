@@ -455,6 +455,6 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Fixed HTTPS GET, no conversation, redirect/proxy/retry/decompression disabled; response/row/ID bounds and safe errors.
 - [x] Fixed pool/one admission/deadline/epoch/shutdown/retained ownership; tests cover stalled native operation and cooperative cancellation.
 - [x] Local unit57/browser29/SQL23/build/typecheck/lint/format/diff/licenses/npm audit pass; four labelled screenshots in Drive.
-- [ ] Follow-up exact-head Rust/native canonical fmt/tests/strict Clippy/audit/packages CI gate; consult follow-up PR evidence.
+- [x] Feature source f0e6f98 / CI48572573097 ALL5 SUCCESS, including canonical fmt/tests/strict Clippy and Windows catalog-read lifecycle; final label/docs head must pass its own CI (PR3 evidence).
 - [ ] Actual provider-key/catalog/installed-native manual validation remains unperformed (no real key/provider host access).
 - [ ] Linux catalog/key management, live inference/tools/terminal and release security/manual/notices/compliance gates remain incomplete.

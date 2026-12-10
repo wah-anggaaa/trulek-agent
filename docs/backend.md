@@ -1669,3 +1669,11 @@ Local evidence: unit57/browser29/SQL23, build/typecheck/lint/format/diff/license
 and npm audit (zero vulnerabilities) pass. Rust canonical fmt/tests/strict Clippy,
 isolated native catalog read, audit and packages await this follow-up's CI.
 Four R19 ID/EN screenshots uploaded to existing Drive trulek-ss (progress.md).
+
+R19 feature-source verification: **f0e6f98 / CI48572573097 ALL5 SUCCESS**.
+Exact SHA and required native tests, Windows catalog-read lifecycle with inference
+read still rejected, Linux isolated lifecycle, audits, packages/artifacts and
+lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
+strict Clippy pass. Final audit corrected one remaining Indonesian auth error
+label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
+requires its own exact-head CI before merge; PR3 records that final result.

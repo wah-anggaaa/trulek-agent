@@ -48,7 +48,7 @@ const id = {
   resumeTurn: 'Lanjutkan pemantauan',
   retryAck: 'Konfirmasi hasil lagi',
   sendAttempt: 'Kirim ke provider; koneksi belum diverifikasi',
-  error_provider_auth: 'Kredensial provider tidak tersedia atau ditolak.',
+  error_provider_auth: 'API key provider belum disimpan atau ditolak.',
   error_provider_rate_limit: 'Batas permintaan provider tercapai. Tidak dikirim ulang otomatis.',
   error_provider_io: 'Koneksi provider terputus. Periksa riwayat sebelum mengirim ulang.',
   error_provider_protocol: 'Respons provider tidak didukung atau tidak lengkap.',

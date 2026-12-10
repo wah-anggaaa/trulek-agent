@@ -1134,3 +1134,11 @@ IPC (real Chromium UI, no installed-native/live-provider claim, no key):
 - [Provider/API Key EN](https://drive.google.com/file/d/1x8xfib-W2-kwn4kcuQ929WbpV-9EpAVQ/view)
 - [Fetched model selection ID](https://drive.google.com/file/d/1OidQ1JHw_JTN97uAqkATMQa5cheUEjsU/view)
 - [Fetched model selection EN](https://drive.google.com/file/d/1NA4zgvU-VonwsMme7Fx24R_oGYNzd9Js/view)
+
+R19 feature-source verification: **f0e6f98 / CI48572573097 ALL5 SUCCESS**.
+Exact SHA and required native tests, Windows catalog-read lifecycle with inference
+read still rejected, Linux isolated lifecycle, audits, packages/artifacts and
+lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
+strict Clippy pass. Final audit corrected one remaining Indonesian auth error
+label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
+requires its own exact-head CI before merge; PR3 records that final result.
