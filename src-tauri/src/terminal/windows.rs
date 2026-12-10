@@ -9,10 +9,7 @@ use std::{
     path::Path,
     ptr::{null, null_mut},
 };
-use windows_sys::Win32::{
-    Foundation::HANDLE,
-    System::{Console::*, JobObjects::*, Pipes::*, Threading::*},
-};
+use windows_sys::Win32::System::{Console::*, JobObjects::*, Pipes::*, Threading::*};
 fn fail() -> AppError {
     std::io::Error::last_os_error().into()
 }
@@ -225,7 +222,7 @@ impl Pty {
         if !self.killed {
             // SAFETY: unique job ownership; never accepts caller-supplied PIDs.
             unsafe {
-                if TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) == 0 {
+                if TerminateJobObject(self.job.as_raw_handle(), 1) == 0 {
                     return Err(fail());
                 }
             }

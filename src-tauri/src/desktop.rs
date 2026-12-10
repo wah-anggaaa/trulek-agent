@@ -34,6 +34,7 @@ struct AppState {
     chat: Option<Arc<NativeChat>>,
     initial_error: Option<&'static str>,
     picking: AtomicBool,
+    previewing: AtomicBool,
     terminals: Mutex<crate::terminal::Terminals>,
 }
 struct PickerGuard<'a>(&'a AtomicBool);
@@ -179,6 +180,11 @@ async fn open_project_preview(app: tauri::AppHandle, project_id: String, port: u
         s.storage.project(&project_id).map(|_| ())
     })
     .await?;
+    let state = app.state::<AppState>();
+    if state.previewing.swap(true, Ordering::SeqCst) {
+        return Err(AppError::new("busy"));
+    }
+    let _guard = PickerGuard(&state.previewing);
     if app
         .webview_windows()
         .keys()
@@ -511,6 +517,7 @@ pub fn run() {
                 chat,
                 initial_error,
                 picking: AtomicBool::new(false),
+                previewing: AtomicBool::new(false),
                 terminals: Mutex::new(crate::terminal::Terminals::default()),
             });
             Ok(())

@@ -93,11 +93,38 @@ describe('IPC adapter contract (not native integration)', () => {
       ['set_shell_preferences', { preferences }],
     ])
   })
+  it('uses only scoped user-terminal and read-only inspection/preview commands', async () => {
+    mocked.native = true
+    const bridge = await createBridge()
+    await bridge.terminalStart('p1', null, 80, 24, true)
+    await bridge.terminalList()
+    await bridge.terminalPoll('pty1', 32)
+    await bridge.terminalInput('pty1', 'synthetic keystrokes')
+    await bridge.terminalResize('pty1', 100, 30)
+    await bridge.terminalClose('pty1')
+    await bridge.projectChanges('p1')
+    await bridge.openProjectPreview('p1', 5173)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['terminal_start', { projectId: 'p1', selection: null, cols: 80, rows: 24, confirmed: true }],
+      ['terminal_list'],
+      ['terminal_poll', { id: 'pty1', cursor: 32 }],
+      ['terminal_input', { id: 'pty1', data: 'synthetic keystrokes' }],
+      ['terminal_resize', { id: 'pty1', cols: 100, rows: 30 }],
+      ['terminal_close', { id: 'pty1' }],
+      ['project_changes', { projectId: 'p1' }],
+      ['open_project_preview', { projectId: 'p1', port: 5173 }],
+    ])
+  })
   it('fails closed in a production browser even when the fixture flag is set', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_ENABLE_PREVIEW_FIXTURES', '1')
     const bridge = await createBridge()
     expect(bridge.environment).toBe('unavailable')
+    await expect(bridge.terminalStart('p1', null, 80, 24, true)).rejects.toEqual({
+      code: 'unavailable',
+    })
+    await expect(bridge.projectChanges('p1')).rejects.toEqual({ code: 'unavailable' })
+    await expect(bridge.openProjectPreview('p1', 5173)).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.fetchModels('open_ai')).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.pickWorkspace()).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.readText('any', 'secret')).rejects.toEqual({ code: 'unavailable' })

@@ -1198,14 +1198,14 @@ mod tests {
         assert_eq!(result.unwrap_err(), Failure::Cancelled);
         assert!(at.duration_since(cancelled) < Duration::from_millis(900));
     }
-    fn context() -> Context {
+    pub(super) fn context() -> Context {
         Context {
             locale: "id".into(),
             history: vec![("prior-user".into(), "prior-answer".into())],
             user_text: "hello 世界".into(),
         }
     }
-    fn control() -> Control {
+    pub(super) fn control() -> Control {
         Control::new(Duration::from_secs(3)).unwrap()
     }
     fn text(value: &str) -> String {
@@ -1286,7 +1286,7 @@ mod tests {
         });
         (provider, worker)
     }
-    fn serve(
+    pub(super) fn serve(
         body: &str,
         status: u16,
         mime: &str,
@@ -1747,6 +1747,7 @@ mod tests {
 
 #[cfg(test)]
 mod additional_tests {
+    use super::tests::{context, control, serve};
     use super::*;
     use crate::chat::{
         credentials::{
