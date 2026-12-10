@@ -240,7 +240,7 @@ describe('workspace flow', () => {
     render(<App bridge={api} />)
     await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
     const modal = screen.getByRole('dialog'),
-      provider = within(modal).getByRole('combobox', { name: 'Provider', exact: true })
+      provider = within(modal).getByRole('combobox', { name: 'Provider' })
     await waitFor(() => expect(provider).toBeEnabled())
     expect(within(provider).getAllByRole('option')).toHaveLength(9)
     for (const id of ['anthropic', 'gemini', 'open_router', 'x_ai', 'groq', 'mistral']) {
