@@ -1,0 +1,794 @@
+//! Opt-in backend HTTP adapter;not selected by desktop startup or IPC.
+//! Tests alone can inject a loopback endpoint with a hard-coded synthetic key.
+use super::{
+    credentials::CredentialLease,
+    provider::{Chunk, Context, Control, Failure, Provider, TextStream},
+    MAX_CONTEXT_BYTES, MAX_INPUT_BYTES, MAX_OUTPUT_BYTES,
+};
+use reqwest::{
+    header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE},
+    Client, Response, Url,
+};
+use std::{future::Future, time::Duration};
+use zeroize::Zeroizing;
+
+const MAX_WIRE: usize = 1_048_576;
+const MAX_EVENT: usize = 65_536;
+const MAX_EVENTS: usize = 4096;
+const POLL: Duration = Duration::from_millis(25);
+
+pub struct HttpTextProvider {
+    client: Client,
+    endpoint: Url,
+    model: String,
+    authorization: HeaderValue,
+}
+impl std::fmt::Debug for HttpTextProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HttpTextProvider([REDACTED])")
+    }
+}
+impl HttpTextProvider {
+    pub fn new(lease: CredentialLease) -> Result<Self, Failure> {
+        let endpoint = Url::parse(lease.endpoint()).map_err(|_| Failure::Unavailable)?;
+        if endpoint.scheme() != "https"
+            || !endpoint.username().is_empty()
+            || endpoint.password().is_some()
+            || endpoint.query().is_some()
+            || endpoint.fragment().is_some()
+        {
+            return Err(Failure::Unavailable);
+        }
+        let origin = endpoint.origin().ascii_serialization();
+        let key = lease
+            .api_key_for_origin(&origin)
+            .map_err(|_| Failure::Auth)?;
+        let mut bytes = Zeroizing::new(b"Bearer ".to_vec());
+        bytes.extend_from_slice(key);
+        let mut authorization = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
+        authorization.set_sensitive(true);
+        Ok(Self {
+            client: Self::client(true)?,
+            endpoint,
+            model: lease.config().model().into(),
+            authorization,
+        })
+    }
+    fn client(https: bool) -> Result<Client, Failure> {
+        Client::builder()
+            .https_only(https)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .referer(false)
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(600))
+            .build()
+            .map_err(|_| Failure::Unavailable)
+    }
+    #[cfg(test)]
+    fn local_test(address: std::net::SocketAddr) -> Self {
+        assert!(address.ip().is_loopback());
+        let mut authorization = HeaderValue::from_static("Bearer synthetic-loopback-only");
+        authorization.set_sensitive(true);
+        Self {
+            client: Self::client(false).unwrap(),
+            endpoint: Url::parse(&format!("http://{address}/v1/chat/completions")).unwrap(),
+            model: "test-model".into(),
+            authorization,
+        }
+    }
+}
+fn wait<T>(
+    rt: &tokio::runtime::Runtime,
+    control: &Control,
+    future: impl Future<Output = Result<T, reqwest::Error>>,
+) -> Result<T, Failure> {
+    let mut future = Box::pin(future);
+    rt.block_on(async {
+        loop {
+            control.check()?;
+            let interval = POLL.min(control.remaining()?);
+            match tokio::time::timeout(interval, future.as_mut()).await {
+                Ok(result) => {
+                    control.check()?;
+                    return result.map_err(|e| {
+                        if e.is_timeout() {
+                            Failure::Timeout
+                        } else {
+                            Failure::Io
+                        }
+                    });
+                }
+                Err(_) => continue,
+            }
+        }
+    })
+}
+impl Provider for HttpTextProvider {
+    fn open(&self, context: &Context, control: &Control) -> Result<Box<dyn TextStream>, Failure> {
+        control.check()?;
+        if context.user_text.trim().is_empty()
+            || context.user_text.len() > MAX_INPUT_BYTES
+            || context.user_text.contains('\0')
+            || context.history.len() > 20
+            || !matches!(context.locale.as_str(), "id" | "en")
+        {
+            return Err(Failure::Protocol);
+        }
+        let mut bytes = context.user_text.len();
+        let mut messages = Vec::new();
+        for (user, assistant) in &context.history {
+            bytes = bytes
+                .checked_add(user.len())
+                .and_then(|b| b.checked_add(assistant.len()))
+                .ok_or(Failure::OutputLimit)?;
+            if bytes > MAX_CONTEXT_BYTES || user.contains('\0') || assistant.contains('\0') {
+                return Err(Failure::OutputLimit);
+            }
+            messages.push(serde_json::json!({"role":"user","content":user}));
+            messages.push(serde_json::json!({"role":"assistant","content":assistant}));
+        }
+        messages.push(serde_json::json!({"role":"user","content":context.user_text}));
+        // Locale is not converted into untrusted system authority. No tools,
+        // filesystem text,headers or caller-supplied URLs enter this request.
+        let body = serde_json::to_vec(
+            &serde_json::json!({"model":self.model,"stream":true,"messages":messages}),
+        )
+        .map_err(|_| Failure::Protocol)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| Failure::Unavailable)?;
+        let request = self
+            .client
+            .post(self.endpoint.clone())
+            .header(AUTHORIZATION, self.authorization.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .header("accept", "text/event-stream")
+            .timeout(control.remaining()?)
+            .body(body);
+        let response = wait(&rt, control, request.send())?;
+        match response.status().as_u16() {
+            200 => {}
+            401 | 403 => return Err(Failure::Auth),
+            429 => return Err(Failure::RateLimit),
+            300..=399 => return Err(Failure::Protocol),
+            _ => return Err(Failure::Io),
+        }
+        let mime = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !mime
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .eq_ignore_ascii_case("text/event-stream")
+        {
+            return Err(Failure::Protocol);
+        }
+        if response.headers().contains_key("content-encoding")
+            || response
+                .content_length()
+                .is_some_and(|n| n > MAX_WIRE as u64)
+        {
+            return Err(Failure::OutputLimit);
+        }
+        Ok(Box::new(HttpStream {
+            rt,
+            response,
+            parser: Sse::default(),
+            terminal: false,
+        }))
+    }
+}
+struct HttpStream {
+    rt: tokio::runtime::Runtime,
+    response: Response,
+    parser: Sse,
+    terminal: bool,
+}
+impl TextStream for HttpStream {
+    fn next(&mut self, control: &Control) -> Result<Chunk, Failure> {
+        if self.terminal {
+            return Err(Failure::Protocol);
+        }
+        let result = (|| loop {
+            control.check()?;
+            if let Some(chunk) = self.parser.next()? {
+                return Ok(chunk);
+            }
+            let bytes = wait(&self.rt, control, self.response.chunk())?.ok_or(Failure::Protocol)?;
+            self.parser.feed(&bytes)?;
+        })();
+        if result.is_err() || matches!(result, Ok(Chunk::Done)) {
+            self.terminal = true;
+        }
+        result
+    }
+}
+#[derive(Default)]
+struct Sse {
+    buffer: Vec<u8>,
+    data: Vec<u8>,
+    wire: usize,
+    output: usize,
+    events: usize,
+    saw_line: bool,
+    cr: bool,
+    finished: bool,
+}
+impl Sse {
+    fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
+        self.wire = self
+            .wire
+            .checked_add(bytes.len())
+            .ok_or(Failure::OutputLimit)?;
+        if self.wire > MAX_WIRE || self.buffer.len() + bytes.len() > MAX_WIRE {
+            return Err(Failure::OutputLimit);
+        }
+        self.buffer.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn next(&mut self) -> Result<Option<Chunk>, Failure> {
+        loop {
+            if self.cr {
+                if self.buffer.is_empty() {
+                    return Ok(None);
+                }
+                if self.buffer[0] == b'\n' {
+                    self.buffer.remove(0);
+                }
+                self.cr = false;
+            }
+            let Some(end) = self.buffer.iter().position(|b| matches!(b, b'\n' | b'\r')) else {
+                if self.buffer.len() + self.data.len() > MAX_EVENT {
+                    return Err(Failure::OutputLimit);
+                }
+                return Ok(None);
+            };
+            if end + self.data.len() > MAX_EVENT {
+                return Err(Failure::OutputLimit);
+            }
+            let mut line = self.buffer.drain(..=end).collect::<Vec<_>>();
+            self.cr = line.pop() == Some(b'\r');
+            if !self.saw_line {
+                self.saw_line = true;
+                if line.starts_with(&[0xef, 0xbb, 0xbf]) {
+                    line.drain(..3);
+                }
+            }
+            std::str::from_utf8(&line).map_err(|_| Failure::Protocol)?;
+            if line.is_empty() {
+                if self.data.is_empty() {
+                    continue;
+                }
+                self.events += 1;
+                if self.events > MAX_EVENTS {
+                    return Err(Failure::OutputLimit);
+                }
+                self.data.pop();
+                let data = std::mem::take(&mut self.data);
+                if data == b"[DONE]" {
+                    return Ok(Some(Chunk::Done));
+                }
+                let value: serde_json::Value =
+                    serde_json::from_slice(&data).map_err(|_| Failure::Protocol)?;
+                if value.get("error").is_some() || self.finished {
+                    return Err(Failure::Protocol);
+                }
+                let choices = value
+                    .get("choices")
+                    .and_then(|v| v.as_array())
+                    .ok_or(Failure::Protocol)?;
+                if choices.len() != 1 {
+                    return Err(Failure::Protocol);
+                }
+                let choice = &choices[0];
+                if choice.get("index").is_some_and(|v| v.as_u64() != Some(0)) {
+                    return Err(Failure::Protocol);
+                }
+                let delta = choice
+                    .get("delta")
+                    .and_then(|v| v.as_object())
+                    .ok_or(Failure::Protocol)?;
+                if delta.contains_key("tool_calls")
+                    || delta.contains_key("function_call")
+                    || delta.get("refusal").is_some_and(|v| !v.is_null())
+                {
+                    return Err(Failure::Protocol);
+                }
+                if let Some(role) = delta.get("role") {
+                    if role.as_str() != Some("assistant") {
+                        return Err(Failure::Protocol);
+                    }
+                }
+                if let Some(reason) = choice.get("finish_reason").filter(|v| !v.is_null()) {
+                    match reason.as_str() {
+                        Some("stop") => self.finished = true,
+                        Some("length") => return Err(Failure::OutputLimit),
+                        _ => return Err(Failure::Protocol),
+                    }
+                }
+                if let Some(content) = delta.get("content").filter(|v| !v.is_null()) {
+                    let text = content.as_str().ok_or(Failure::Protocol)?;
+                    if text.contains('\0') {
+                        return Err(Failure::Protocol);
+                    }
+                    self.output = self
+                        .output
+                        .checked_add(text.len())
+                        .ok_or(Failure::OutputLimit)?;
+                    if self.output > MAX_OUTPUT_BYTES {
+                        return Err(Failure::OutputLimit);
+                    }
+                    if !text.is_empty() {
+                        return Ok(Some(Chunk::Text(text.into())));
+                    }
+                }
+            } else if !line.starts_with(b":") {
+                let (field, value) = match line.iter().position(|b| *b == b':') {
+                    Some(i) => (&line[..i], &line[i + 1..]),
+                    None => (&line[..], &[][..]),
+                };
+                let value = value.strip_prefix(b" ").unwrap_or(value);
+                if field == b"data" {
+                    self.data.extend_from_slice(value);
+                    self.data.push(b'\n');
+                }
+                if field == b"event" && value != b"message" {
+                    return Err(Failure::Protocol);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::{SocketAddr, TcpListener},
+        thread,
+        time::Instant,
+    };
+    fn context() -> Context {
+        Context {
+            locale: "id".into(),
+            history: vec![("prior-user".into(), "prior-answer".into())],
+            user_text: "hello 世界".into(),
+        }
+    }
+    fn control() -> Control {
+        Control::new(Duration::from_secs(3)).unwrap()
+    }
+    fn text(value: &str) -> String {
+        format!(
+            "data: {}\n\n",
+            serde_json::json!({"choices":[{"index":0,"delta":{"content":value},"finish_reason":null}]})
+        )
+    }
+    fn done() -> &'static str {
+        "data: [DONE]\n\n"
+    }
+    fn parse(input: &[u8]) -> Result<Vec<String>, Failure> {
+        let mut p = Sse::default();
+        p.feed(input)?;
+        let mut out = Vec::new();
+        loop {
+            match p.next()? {
+                Some(Chunk::Text(t)) => out.push(t),
+                Some(Chunk::Done) => return Ok(out),
+                None => return Err(Failure::Protocol),
+            }
+        }
+    }
+    fn serve_raw(
+        response: Vec<u8>,
+        delay: Duration,
+    ) -> (HttpTextProvider, thread::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let provider = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        let worker = thread::spawn(move || {
+            listener.set_nonblocking(true).unwrap();
+            let started = Instant::now();
+            let mut socket = loop {
+                match listener.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::WouldBlock
+                            && started.elapsed() < Duration::from_secs(3) =>
+                    {
+                        thread::sleep(Duration::from_millis(5))
+                    }
+                    Err(_) => panic!("test listener did not receive connection"),
+                }
+            };
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0; 4096];
+            loop {
+                let n = socket.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+                assert!(request.len() < 1_048_576);
+                if let Some(i) = request.windows(4).position(|v| v == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&request[..i]);
+                    let len: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= i + 4 + len {
+                        break;
+                    }
+                }
+            }
+            thread::sleep(delay);
+            let _ = socket.write_all(&response);
+            request
+        });
+        (provider, worker)
+    }
+    fn serve(
+        body: &str,
+        status: u16,
+        mime: &str,
+    ) -> (HttpTextProvider, thread::JoinHandle<Vec<u8>>) {
+        serve_raw(format!("HTTP/1.1 {status} Test\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes(), Duration::ZERO)
+    }
+    #[test]
+    fn split_utf8_and_every_byte_boundary_yield_same_sse_result() {
+        let data = format!("{}{}", text("Halo 世界"), done()).into_bytes();
+        for at in 0..=data.len() {
+            let mut parser = Sse::default();
+            let mut out = Vec::new();
+            let mut completed = false;
+            for bytes in [&data[..at], &data[at..]] {
+                parser.feed(bytes).unwrap();
+                while let Some(chunk) = parser.next().unwrap() {
+                    match chunk {
+                        Chunk::Text(t) => out.push(t),
+                        Chunk::Done => {
+                            completed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            assert_eq!(out, vec!["Halo 世界"]);
+            assert!(completed);
+        }
+    }
+    #[test]
+    fn sse_bom_comments_crlf_cr_and_multiline_data() {
+        for ending in ["\n", "\r\n", "\r"] {
+            let body = format!("\u{feff}:comment\nid: one\nretry: 5\nevent: message\ndata: {{\ndata: \"choices\":[{{\"delta\":{{\"content\":\"x\"}}}}]}}\n\n{}", done()).replace('\n', ending);
+            assert_eq!(parse(body.as_bytes()).unwrap(), vec!["x"]);
+        }
+    }
+    #[test]
+    fn malformed_json_utf8_and_error_events_are_protocol_errors() {
+        for body in [
+            b"data: nope\n\n".to_vec(),
+            b"data: \xff\n\n".to_vec(),
+            b"event: error\ndata: {}\n\n".to_vec(),
+            b"data: {\"error\":\"sensitive-upstream-body\"}\n\n".to_vec(),
+        ] {
+            assert_eq!(parse(&body).unwrap_err(), Failure::Protocol);
+        }
+    }
+    #[test]
+    fn rejects_tools_refusals_wrong_role_and_choice_shape() {
+        for value in [
+            serde_json::json!({"choices":[]}),
+            serde_json::json!({"choices":[{},{}]}),
+            serde_json::json!({"choices":[{"delta":{"tool_calls":[]}}]}),
+            serde_json::json!({"choices":[{"delta":{"refusal":"no"}}]}),
+            serde_json::json!({"choices":[{"delta":{"role":"system"}}]}),
+            serde_json::json!({"choices":[{"index":1,"delta":{}}]}),
+            serde_json::json!({"choices":[{"delta":{"content":123}}]}),
+        ] {
+            assert_eq!(
+                parse(format!("data: {value}\n\n").as_bytes()).unwrap_err(),
+                Failure::Protocol
+            );
+        }
+    }
+    #[test]
+    fn finish_reason_does_not_replace_done_sentinel() {
+        let stop = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
+        assert_eq!(parse(stop.as_bytes()).unwrap_err(), Failure::Protocol);
+        assert!(parse(format!("{stop}{}", done()).as_bytes())
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            parse(format!("{stop}{}", text("after-stop")).as_bytes()).unwrap_err(),
+            Failure::Protocol
+        );
+        for (reason, failure) in [
+            ("length", Failure::OutputLimit),
+            ("tool_calls", Failure::Protocol),
+            ("content_filter", Failure::Protocol),
+        ] {
+            assert_eq!(parse(format!("data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"{reason}\"}}]}}\n\n").as_bytes()).unwrap_err(), failure);
+        }
+    }
+    #[test]
+    fn wire_event_count_event_size_and_output_have_independent_bounds() {
+        let mut p = Sse::default();
+        assert_eq!(
+            p.feed(&vec![b'x'; MAX_WIRE + 1]).unwrap_err(),
+            Failure::OutputLimit
+        );
+        assert_eq!(
+            parse(&vec![b'x'; MAX_EVENT + 1]).unwrap_err(),
+            Failure::OutputLimit
+        );
+        assert_eq!(
+            parse(
+                format!(
+                    "{}{}",
+                    "data: {\"choices\":[{\"delta\":{}}]}\n\n".repeat(MAX_EVENTS + 1),
+                    done()
+                )
+                .as_bytes()
+            )
+            .unwrap_err(),
+            Failure::OutputLimit
+        );
+        assert_eq!(
+            parse(format!("{}{}", text(&"x".repeat(40_000)).repeat(7), done()).as_bytes())
+                .unwrap_err(),
+            Failure::OutputLimit
+        );
+    }
+    #[test]
+    fn real_http_serializes_only_bounded_text_context_and_finishes() {
+        let (provider, worker) = serve(
+            &format!("{}{}", text("local 世界"), done()),
+            200,
+            "text/event-stream; charset=utf-8",
+        );
+        let c = control();
+        let mut stream = provider.open(&context(), &c).unwrap();
+        assert!(matches!(stream.next(&c).unwrap(), Chunk::Text(t) if t=="local 世界"));
+        assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+        assert_eq!(stream.next(&c).unwrap_err(), Failure::Protocol);
+        let request = worker.join().unwrap();
+        let split = request.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+        let headers = String::from_utf8_lossy(&request[..split]);
+        assert!(headers
+            .to_ascii_lowercase()
+            .contains("authorization: bearer synthetic-loopback-only"));
+        let value: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+        assert_eq!(value["model"], "test-model");
+        assert_eq!(value["stream"], true);
+        assert_eq!(value["messages"].as_array().unwrap().len(), 3);
+        assert_eq!(value["messages"][0]["role"], "user");
+        assert_eq!(value["messages"][1]["role"], "assistant");
+        assert_eq!(value["messages"][2]["content"], "hello 世界");
+        assert!(value.get("tools").is_none());
+        assert_eq!(format!("{provider:?}"), "HttpTextProvider([REDACTED])");
+    }
+    #[test]
+    fn http_statuses_and_content_types_map_to_safe_categories() {
+        for (status, mime, expected) in [
+            (401, "text/event-stream", Failure::Auth),
+            (403, "text/event-stream", Failure::Auth),
+            (429, "text/event-stream", Failure::RateLimit),
+            (500, "text/event-stream", Failure::Io),
+            (200, "application/json", Failure::Protocol),
+        ] {
+            let (p, w) = serve("sensitive-body-never-in-error", status, mime);
+            let err = p.open(&context(), &control()).err().unwrap();
+            assert_eq!(err, expected);
+            w.join().unwrap();
+        }
+    }
+    #[test]
+    fn redirect_is_not_followed_or_given_an_authorization_header() {
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let response = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{}/capture\r\nContent-Length: 0\r\n\r\n",
+            target.local_addr().unwrap()
+        );
+        let (p, w) = serve_raw(response.into_bytes(), Duration::ZERO);
+        assert_eq!(
+            p.open(&context(), &control()).err().unwrap(),
+            Failure::Protocol
+        );
+        w.join().unwrap();
+        assert_eq!(
+            target.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    #[test]
+    fn eof_after_partial_is_failure_not_completion() {
+        let (p, w) = serve(&text("partial"), 200, "text/event-stream");
+        let c = control();
+        let mut s = p.open(&context(), &c).unwrap();
+        assert!(matches!(s.next(&c).unwrap(),Chunk::Text(t) if t=="partial"));
+        assert_eq!(s.next(&c).unwrap_err(), Failure::Protocol);
+        w.join().unwrap();
+    }
+    #[test]
+    fn cancelled_before_open_never_connects() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        let c = control();
+        c.cancel();
+        assert_eq!(p.open(&context(), &c).err().unwrap(), Failure::Cancelled);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    #[test]
+    fn deadline_and_cancel_interrupt_header_wait_without_detached_io_workers() {
+        for cancelled in [false, true] {
+            let (p, w) = serve_raw(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
+                Duration::from_secs(1),
+            );
+            let c = Control::new(if cancelled {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_millis(100)
+            })
+            .unwrap();
+            let other = c.clone();
+            let canceller = thread::spawn(move || {
+                if cancelled {
+                    thread::sleep(Duration::from_millis(100));
+                    other.cancel();
+                }
+            });
+            let start = Instant::now();
+            let error = p.open(&context(), &c).err().unwrap();
+            assert_eq!(
+                error,
+                if cancelled {
+                    Failure::Cancelled
+                } else {
+                    Failure::Timeout
+                }
+            );
+            assert!(start.elapsed() < Duration::from_millis(900));
+            canceller.join().unwrap();
+            w.join().unwrap();
+        }
+    }
+    #[test]
+    fn deadline_interrupts_body_stall() {
+        // Advertise a body,then omit it. TCP remains open to ensure this is a
+        // deadline failure,not an EOF inferred as completion.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        let w = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut b = [0; 8192];
+            let _ = s.read(&mut b);
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 100\r\n\r\n").unwrap();
+            thread::sleep(Duration::from_secs(1));
+        });
+        let c = Control::new(Duration::from_millis(200)).unwrap();
+        let mut stream = p.open(&context(), &c).unwrap();
+        assert_eq!(stream.next(&c).unwrap_err(), Failure::Timeout);
+        w.join().unwrap();
+    }
+    #[test]
+    fn input_limit_is_checked_before_network_io() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        for ctx in [
+            Context {
+                user_text: "x".repeat(MAX_INPUT_BYTES + 1),
+                ..context()
+            },
+            Context {
+                history: vec![("x".repeat(MAX_CONTEXT_BYTES), "y".into())],
+                ..context()
+            },
+            Context {
+                locale: "invalid".into(),
+                ..context()
+            },
+        ] {
+            assert!(p.open(&ctx, &control()).is_err());
+        }
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+    #[test]
+    fn real_http_stream_uses_existing_persist_before_event_runner() {
+        use crate::{
+            chat::{runner::run_turn, AccessMode},
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP mock", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve(
+            &format!("{}{}", text("persist me"), done()),
+            200,
+            "text/event-stream",
+        );
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |_| {}).unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "persist me");
+        assert_eq!(db.turn(&turn.id).unwrap().assistant_text, "persist me");
+        w.join().unwrap();
+    }
+    #[test]
+    fn mock_constructor_is_loopback_only() {
+        let addr: SocketAddr = "192.0.2.1:80".parse().unwrap();
+        assert!(std::panic::catch_unwind(|| HttpTextProvider::local_test(addr)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod additional_tests {
+    use super::*;
+    use crate::chat::{
+        credentials::{
+            CredentialError, CredentialStore, CredentialTarget, CredentialVault, Secret,
+        },
+        provider::{ProviderConfig, ProviderPreset},
+    };
+    struct SyntheticStore;
+    impl CredentialStore for SyntheticStore {
+        fn read(&self, _: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+            Ok(Some(b"synthetic-production-constructor".to_vec()))
+        }
+        fn replace(&self, _: CredentialTarget, _: &Secret) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+        fn delete(&self, _: CredentialTarget) -> Result<(), CredentialError> {
+            unreachable!()
+        }
+    }
+    #[test]
+    fn production_constructor_uses_fixed_https_and_sensitive_header() {
+        for preset in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+            let lease = CredentialVault::new(SyntheticStore)
+                .resolve(ProviderConfig::new(preset, "model").unwrap())
+                .unwrap()
+                .unwrap();
+            let endpoint = lease.endpoint();
+            let provider = HttpTextProvider::new(lease).unwrap();
+            assert_eq!(provider.endpoint.as_str(), endpoint);
+            assert_eq!(provider.endpoint.scheme(), "https");
+            assert!(provider.authorization.is_sensitive());
+            assert!(!format!("{provider:?}").contains("synthetic-production-constructor"));
+        }
+    }
+    #[test]
+    fn a_zeroized_owned_buffer_is_no_longer_usable_as_a_secret() {
+        use zeroize::Zeroize;
+        let mut bytes = b"synthetic-zeroize".to_vec();
+        bytes.zeroize();
+        assert!(Secret::new(bytes).is_err());
+        // This tests the owned-buffer primitive,not every HTTP/OS/library copy.
+    }
+}

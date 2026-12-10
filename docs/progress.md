@@ -503,3 +503,32 @@ Boundary slice complete for stated scope,NOT OS credential implementation or
 Backend2 completion. Existing app remains unavailable/send disabled;no secret
 store is registered,zeroization/native stores/HTTP/lifecycle still open. PR2
 OPEN DRAFT,no merge/release. Existing documents updated,no new report file.
+
+## Backend2 larger batch — native credentials + bounded HTTP/SSE (CI pending)
+
+Implementation in progress:explicit Windows Credential Manager and Linux Secret
+Service DH-encrypted-session adapters (no startup/IPC registration);owned Secret
+buffers now use pinned zeroize;reqwest async transport behind existing synchronous
+Provider/TextStream with deadline/cancel polling,no proxy/redirect/automatic retry,
+fixed preset HTTPS destinations,bounded SSE/text/context and real loopback tests.
+Adds explicit ephemeral native credential roundtrip CI and Linux locked/missing-bus
+tests. No live credentials/external inference calls or UI activation.
+
+Local Cargo remains absent. Read-only temporary CI resolver generated a candidate
+in RUNNER_TEMP,without altering checkout or locked required gates. Candidate
+annotations initially hit GitHub10-notices/step and4096-character/message limits;
+reporting corrected,then gzip/base64 reconstruction checked against job SHA256.
+Resolver at92b1dc0/run48482238472 generated lock
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0:
+442→515packages,no removals/all prior checksums unchanged;new TLS/crypto/DBus
+features account for added graph. Earlier resolver-stage required jobs FAIL
+--locked intentionally while manifest/lock differed,NOT source/test success.
+Temporary resolver removed after obtaining candidate;normal locked gates remain.
+Actual new-source Cargo/fmt/Clippy/audit/package/native-store results PENDING CI.
+
+Linux library decodes DBus payload before app4096-byte check;strict preallocation
+bound remains a gate. Zeroize protects owned buffers,NOT all upstream HTTP/DBus/
+OS copies. Config leases still snapshots;no global revocation/exclusive-owner
+recovery/native send-stop-events integration yet. Batch not Backend2 completion;
+PR2 remains draft,no merge/release/deploy. Existing manual native smoke and native
+artifact notice/SBOM/compliance gates remain before release.

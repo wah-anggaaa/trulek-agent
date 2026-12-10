@@ -143,7 +143,7 @@ jobs:
           components: rustfmt, clippy
       - if: runner.os == 'Linux'
         name: Install Linux desktop build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf dbus-x11 gnome-keyring
       - run: npm ci
       - name: Fingerprint Rust and hosted runner image
         id: rust-fingerprint
@@ -218,6 +218,23 @@ jobs:
           fi
           exit "$result"
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Native credential lifecycle on ephemeral Windows runner
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
+      - name: Native Secret Service lifecycle in isolated ephemeral session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          test_home="$(mktemp -d "$RUNNER_TEMP/trulek-keychain.XXXXXX")"
+          chmod 700 "$test_home"
+          export XDG_DATA_HOME="$test_home/data"
+          export XDG_CONFIG_HOME="$test_home/config"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+          dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "synthetic-ci-keyring-password" | gnome-keyring-daemon --unlock --components=secrets
+            cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
+            cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::locked_test::native_locked_fails_closed -- --ignored --exact
+          '
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Install pinned cargo-deny on exact cache miss (with diagnostics)
         if: steps.audit-tool-cache.outputs.cache-hit != 'true'
@@ -307,54 +324,3 @@ jobs:
             src-tauri/target/release/build
             src-tauri/target/release/deps
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
-  dependency-candidate:
-    # Temporary read-only resolver,NOT a replacement for the locked required jobs.
-    # Removed once the candidate is reviewed/committed. Never edits the checkout.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
-        with:
-          toolchain: '1.100.1'
-      - name: Resolve candidate in disposable directory and report dependency data only
-        shell: bash
-        run: |
-          candidate="$RUNNER_TEMP/trulek-lock-candidate"
-          cp -R src-tauri "$candidate"
-          cargo update --manifest-path "$candidate/Cargo.toml" --workspace
-          python3 - "$candidate/Cargo.lock" <<'PYCODE'
-          import sys, pathlib, hashlib, gzip, base64
-          raw = pathlib.Path(sys.argv[1]).read_bytes()
-          data = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
-          print(f"::notice title=Candidate lock sha256::{hashlib.sha256(raw).hexdigest()}")
-          assert len(data) <= 72000
-          pathlib.Path(sys.argv[1] + '.encoded').write_text(data)
-          PYCODE
-      - name: Report candidate dependency data 0
-        shell: bash
-        run: |
-          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
-          import sys, pathlib
-          data = pathlib.Path(sys.argv[1]).read_text()
-          for offset in range(0, min(len(data), 24000), 3000):
-              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
-          PYCODE
-      - name: Report candidate dependency data 24000
-        shell: bash
-        run: |
-          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
-          import sys, pathlib
-          data = pathlib.Path(sys.argv[1]).read_text()
-          for offset in range(24000, min(len(data), 48000), 3000):
-              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
-          PYCODE
-      - name: Report candidate dependency data 48000
-        shell: bash
-        run: |
-          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
-          import sys, pathlib
-          data = pathlib.Path(sys.argv[1]).read_text()
-          for offset in range(48000, min(len(data), 72000), 3000):
-              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
-          PYCODE

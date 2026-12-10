@@ -2,6 +2,7 @@
 //! registered here. Injected stores are trusted backend code, never user input.
 use super::provider::{ProviderConfig, ProviderPreset};
 use std::fmt;
+use zeroize::Zeroizing;
 
 pub const MAX_CREDENTIAL_BYTES: usize = 4096;
 
@@ -39,7 +40,8 @@ impl std::error::Error for CredentialError {}
 type Result<T> = std::result::Result<T, CredentialError>;
 
 /// Non-Clone, non-serializable owned key. Debug never reveals bytes or length.
-/// This is redaction/ownership, NOT guaranteed zeroization or protected memory.
+/// Owned buffers are zeroized on drop,including rejected inputs. This is NOT
+/// protected memory or a guarantee about copies inside OS/HTTP libraries.
 /// Native adapters must bound buffers before allocation and scrub native copies.
 ///
 /// ```compile_fail
@@ -52,9 +54,10 @@ type Result<T> = std::result::Result<T, CredentialError>;
 /// fn requires_serialize<T: serde::Serialize>() {}
 /// requires_serialize::<Secret>();
 /// ```
-pub struct Secret(Vec<u8>);
+pub struct Secret(Zeroizing<Vec<u8>>);
 impl Secret {
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
+        let bytes = Zeroizing::new(bytes);
         // Do not trim, normalize, infer prefixes or permit header control bytes.
         // Visible ASCII only: no whitespace, NUL, CR/LF, DEL or Unicode.
         if bytes.is_empty()
