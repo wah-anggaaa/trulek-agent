@@ -4,10 +4,128 @@ Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
 has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on draft PR2;the earlier PR1 evidence below is historical. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
-## Current Backend2 large batch — owned recovery / scoped revocation
+## Current Backend2 batch — owned desktop coordinator / bounded native polling
 
-This current section supersedes earlier snapshot-only lease/no-owned-recovery/
-uncaught-worker-panic descriptions below. Historical results remain evidence only.
+Source **5e271ddd2cb91f71bfe5ab2a5a1f0f43507dffa0 / CI48513368760 ALL5 SUCCESS**,
+API exact-head/required native credential,Clippy,audit,package/artifact/lock steps
+verified,watcher exit0.87chat integrations (14new coordinator tests),32HTTP/worker/
+zeroize,4compile-fail doctests;startup path unit tests1Windows/2Linux added.
+SQL23/frontend13/browser5 and full locked native Windows/Linux test/build/audit
+lanes PASS. Rust evidence is remote CI,not local Cargo. Final docs-only head is
+revalidated on PR2. Backend2 INCOMPLETE,PR2 OPEN DRAFT,no merge/release/deploy.
+
+### Startup now owns before storage / recovery
+
+Desktop initializes private app-data path,then Coordinator::open(open_owned),THEN
+its workspace Storage connection. No app connection can migrate/recover before
+cooperative lock acquisition. Initialization failure retains a safe code (including
+busy for second instance),not fallback DB/reset. Single local main-window ACL only.
+ExitRequested/Exit requests coordinator shutdown without joining providers.
+
+Final app-data symlink/reparse/non-directory rejected. Unix creation uses0700,
+existing app-owned directory tightened0700 after UID check. This is ONLY app-data,
+never the user-selected workspace. Windows inherited app-data ACL,ancestor/local-FS
+policy and adversarial filesystem races remain review gates. Cooperative sidecar
+is not raw SQLite/hardlink/hostile replacement/network-FS protection. Actual
+installed two-instance/restart/dialog behavior is NOT certified by CI packaging.
+
+### One owner/config/key lifecycle coordinator
+
+Coordinator privately holds runtime,vault,transport factory,management gate and
+pending tickets. No renderer can inject a factory/store/path/endpoint/activation
+flag. Config read/write/clear revalidate existing metadata;key mutation methods
+remain trusted Rust ONLY,not native IPC accepting secret strings.
+
+Management uses a separate try-lock from workspace Service;provider/native I/O
+never holds the workspace-wide mutex. Before config/key mutation:mark blocked,
+revoke epoch,cancel active controls,then revoke vault generations and attempt one
+operation. Failure/uncertain write leaves admission blocked;status/reads do NOT
+retry or unblock. Only a subsequent explicit successful mutation does. Config
+writes retain existing transaction/rollback semantics;key deletion does not clear
+metadata/history. This is NOT an atomic keychain+SQLite transaction.
+
+Start gate checks closed/blocked/fixed backend policy and ticket quota BEFORE key
+read/history insertion. Fresh validated config+lease resolved inside serialized
+admission;factory build must be local/bounded,provider I/O stays on worker. Wrapped
+provider/stream retains epoch+shared shutdown token with Control/file ownership.
+Shutdown closes admission and revokes even detached completed-turn Controls without
+management-mutex acquisition. Stop/poll/ack also bypass that native-operation gate;
+SQLite/runtime mutex latency is not universally zero. Native blocked work may live
+on;no forced wire abort,thread kill or complete upstream-copy scrubbing claim.
+
+**Production is deliberately Coordinator<UnavailableCredentialStore,
+DisabledTransport>.** Native start returns provider_unavailable BEFORE native key
+read,user-input append or ticket allocation. Valid config is NOT readiness/live
+permission. No environment/config/model switch enables real credentials/HTTP.
+Separate vaults/external keychain/raw SQLite edits still bypass coordinator;this
+is an app-mediated boundary,not a sandbox. Native key/preallocation/prompt-latency/
+copy/secret-safe diagnostics gates remain before installing live adapters.
+
+### Native command contract — polling,not forwarding threads
+
+Build manifest,generated command registration,workspace.toml chat-turn-control
+permission and main capability updated together for:
+
+- provider_status:validated config+policy/blocked/closed/recovery/ticket counts,
+  NOT keychain presence or credential readiness.
+- set_provider_config/clear_provider_config:validated fixed preset+model metadata,
+  no URL/key/secret;all mutations use coordinator revocation boundary.
+- start_turn(sessionId,text):fixed backend120s budget,no caller timeout/provider/
+  access escalation. Disabled production rejects as above.
+- stop_turn(sessionId,turnId):ID-scoped cooperative stop,never reservation release.
+- poll_turn(sessionId,turnId):at most32events and cached optional actual result.
+- acknowledge_turn(sessionId,turnId):only after actual worker result;early ack busy,
+  mismatch/stale ID not_found. Explicitly discards unread events on successful ack.
+
+No frontend bridge/composer change or UI activation. No renderer key/URL/provider/
+path/activation argument,remote origins,generic filesystem or tools permission.
+Native commands run in spawn_blocking using an Arc coordinator,not the workspace
+Service mutex and not the UI thread. Native handler compilation/ACL tests are NOT
+Tauri invocation E2E or a manual installed-app pass.
+
+At most4tickets INCLUDING completed-unacknowledged,64frames/ticket,32events/poll.
+No per-turn forwarding threads/unbounded webview PUSH queue. Ordinary invoke
+concurrency/framework JSON preallocation is not newly certified. Forgetting ack
+exhausts quota/fails busy instead of silently recycling live work. Queue overflow/
+disconnect requests cancel without blocking;persisted history/actual result remain
+authoritative,terminal events may be lost. Result can accompany a partial event
+batch;drain further or reload history before ack. Actual outcome cached until ack;
+no false inference from terminal-event receipt/silence. Turn/transport Control
+clones continue retaining OS ownership through actual exit/last clone drop.
+
+### Tests and observed initial failure
+
+14new real coordinator/runtime/SQLite tests inject synthetic store/factory ONLY:
+disabled preflight(no key/input/ticket),owned recovery/cross-process exclusion,
+ordered persisted events/cached outcome,4completed ticket cap,early/ID-scoped ack,
+metadata/key cancellation+failed mutation blockade/no retry,atomic config rollback,
+absent/corrupt metadata/key,bounded inputs,poll32/queue overflow,stop/shutdown while
+native mutation blocked,detached epoch/shutdown/file lease,scoped key deletion,
+static native manifest/ACL consistency.1Windows/2Linux native startup path tests
+validate private path/non-directory and Unix symlink/permission behavior.
+
+Initial4fc657d/CI48512418951:Linux/frontend PASS,both Windows FAIL one NEW overflow
+fixture(expected cancelled,got failed;86/87pass). Available annotations omit exact
+error category;do not claim proven fsync root cause. New fixture had5s for64durable
+commits;existing overflow test already documents Windows fsync and uses90s/120s.
+5e271dd aligns ONLY this write-heavy queue fixture to that established budget,
+adds error-code diagnostic,and independently fixes detached shutdown revocation.
+Expectations/capacity/product120s budget/storage durability/existing cancellation
+latency tests unchanged;no ignored test,retry or production timeout relaxation.
+Source5e271dd all5 PASS includes actual Windows reruns. Initial failure retained.
+
+No dependency/manifest/schema/Cargo.lock/CI-workflow/frontend/new module/report
+file in this batch. Existing build manifest/ACL/source/tests/docs changed.
+Lock SHA2565d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+Manual installed-app IPC/Windows ACL/native read/preallocation/latency/copy/OS fault/
+secret-safe panic-abort-spawn gates remain. Full native notices/SBOM/compliance and
+installed-app manual smoke mandatory before release,NOT passed. Send disabled.
+
+## Earlier verified batch — owned recovery / scoped revocation
+
+This earlier checkpoint superseded snapshot-only lease/no-owned-recovery/
+uncaught-worker-panic descriptions below;the current section above supersedes its
+not-yet-wired startup/coordinator/IPC status. Historical results remain evidence only.
 Backend1 PR1 merged192ceb5. PR2 OPEN DRAFT,no merge/release/deploy authorization.
 No desktop startup/IPC/provider/UI send activation in this batch.
 

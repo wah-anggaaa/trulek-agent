@@ -722,3 +722,23 @@ Review also adds shared shutdown token to all coordinator guarded Controls. This
 revokes detached completed-turn work even when active_count0 or management mutex
 is occupied,without acquiring that mutex. Existing detached epoch/owner regression
 now exercises BOTH config mutation and shutdown. New source needs fresh CI.
+
+### Coordinator/native polling source verified
+
+5e271ddd2cb91f71bfe5ab2a5a1f0f43507dffa0/run48513368760 ALL5 SUCCESS,
+API exact-head+required native credential/audit/Clippy/packages/artifacts/lock steps
+verified;watcher exit0.87chat(14new coordinator tests),32HTTP/worker/zeroize,
+4doctests;1Windows/2Linux new startup path unit cases. Actual native stores,
+SQL23/frontend13/browser5 and locked fresh audit/packaging all PASS. Local Cargo
+still absent;Rust evidence is remote. New fixture budget alignment passed on both
+Windows lanes;initial error code/root cause not proven beyond recorded state fail.
+No product timeout/assertion/storage-durability/queue gate bypass.
+
+Startup owner/coordinator/native metadata/start-stop-poll-ack now IMPLEMENTED,
+not live-activated. Production DisabledTransport/UnavailableCredentialStore,UI send
+still disabled. Current README banner/backend/acceptance updated to remove stale
+metadata-only/no-IPC claims;historical checkpoints retained and labelled. Existing
+reports only,no new module/dependency/schema/lock/workflow/frontend files.
+Actual installed IPC/platform smoke/Windows ACL/native-memory-latency-copy/OS fault/
+panic diagnostics and release notices/SBOM gates remain. PR2 OPEN DRAFT,no merge/
+release/deploy. Final docs-only head will be revalidated separately.

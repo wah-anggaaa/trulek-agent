@@ -4,7 +4,20 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
-### Current owned recovery / scoped revocation batch
+### Current desktop coordinator / native polling batch
+
+- [x] Desktop takes owned coordinator BEFORE any app Storage connection/migration/recovery;safe initialization error/no fallback;ExitRequested/Exit cancellation hook.
+- [x] Unix private app-owned data path0700;final symlink/reparse/non-directory rejection;native path tests1Windows/2Linux. Windows inherited ACL/ancestor/local-FS review remains below.
+- [x] Serialized config/key admission,pre-mutation epoch/vault revocation+cancel,failed mutation blocks until explicit success;stop/poll/shutdown bypass native-operation gate;detached shutdown token tested.
+- [x] Register provider metadata/start/stop/poll/ack native handlers+build manifest+local-main ACL. No secret/URL/path/provider/timeout/activation IPC argument.
+- [x] Production fixed DisabledTransport+UnavailableCredentialStore rejects start BEFORE key/input/ticket;UI unchanged/send disabled.
+- [x] Bound tickets4 including completed-unacked,queue64,poll32;actual result cached/ID-scoped ack;overflow cancels,no per-turn forwarder threads.
+- [x] Source5e271dd/CI48513368760 ALL5 SUCCESS,API exact-head/required native steps+watcher0:87chat(14new),32HTTP/worker/zeroize,4doctests,native tests/Clippy/audit/packages/artifacts/lock guards.
+- [x] Initial Windows overflow fixture failure recorded;align NEW write-heavy fixture with existing90s/120s budget,retain cancelled/completed assertions,queue/product deadlines/existing latency tests;not ignored or retried.
+- [ ] Actual installed-app IPC/two-instance/startup-recovery/exit/platform smoke and Windows ACL/ancestor/local-FS policy review. Native compile/static ACL checks are not invocation E2E.
+- [ ] Install live OS-key/HTTP only AFTER native allocation/latency/copy/diagnostic gates;no config/flag bypass. UI send remains disabled.
+
+### Earlier verified owned recovery / scoped revocation batch
 
 - [x] Implement exclusive open_owned before migration/recovery,shared non-recovering legacy open;real process-lock conflict and abrupt child-exit recovery tested.
 - [x] Keep ownership through actual turn/transport Control lifetime,including noncooperating workers,shutdown and runtime Drop;no early release on acknowledgment.
@@ -12,9 +25,10 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 - [x] Close admission on shutdown without join;ordinary provider/stream/drop/sink panics return fixed acknowledgment with targeted cleanup,no false completion.
 - [x] Same-vault mutation invalidates old lease/HTTP generation before native attempt,even failures;explicit revoke_all supports future config orchestration. Fresh reads observe native state,no retry.
 - [x] Source fe81e4d/run48495004091 ALL5 SUCCESS,API exact-head/required native steps+watcher0:73chat,32HTTP/worker/zeroize,4doctests,native stores/audit/Clippy/packages/artifacts/lock guards.17new tests.
-- [ ] Wire protected app-data ownership at desktop startup and central config/key/revocation coordinator;cooperative sidecar is not raw SQLite/hostile-filesystem/network-FS/hardlink protection or global cross-vault revocation.
+- [x] Startup/coordinator wiring implemented and tested above;cooperative local ownership still not raw SQLite/hostile-filesystem/network-FS/hardlink protection or global cross-vault revocation.
 - [ ] Certify secret-safe panic hook,abort/double-panic/spawn faults,native latency/copy/OS fault/drain gates. Ordinary catch_unwind is NOT that certification.
-- [ ] Native send/stop/events and UI integration/platform tests;send stays disabled.
+- [x] Native start/stop/poll/ack implementation+ACL compile/static checks above,with disabled transport.
+- [ ] Actual invocation/platform E2E and UI/live-provider integration;send stays disabled.
 
 ### Previously verified transport worker follow-up
 

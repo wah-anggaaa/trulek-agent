@@ -4,7 +4,7 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **Backend 1 merged; Backend 2 metadata slice under verification.** [PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) was squash-merged as `192ceb5`; its final five-job CI and the main push validation passed. [Draft PR #2](https://github.com/wah-anggaaa/trulek-agent/pull/2) adds bounded provider/model metadata and transactional persistence. Its **42-test Rust chat suite, canonical format and strict Clippy passed in both headless Windows/Linux jobs** of [CI48469939056](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48469939056); read the draft PR's latest checks for final native/build status. The user authorized commit/push, main synchronization into the same branch and a draft Backend2 PR; this does not authorize merging that PR. No OS credential store, HTTP/SSE adapter or new native IPC is implemented in this slice. UI send remains disabled. Manual native smoke and complete native distribution notices remain mandatory **before release**, as explicitly chosen by the user. No release/deploy is authorized.
+> **Backend 1 merged; Backend 2 integration remains gated.** [PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) merged as `192ceb5`. [Draft PR #2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now includes owned desktop startup/recovery, a guarded config/key coordinator and bounded native turn polling. Source `5e271dd` passed **all five jobs** in [CI48513368760](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48513368760), including Windows/Linux native compilation, tests, audit and packaging. Production installs **DisabledTransport**,not live OS-key/HTTP adapters: start fails closed before key access or input persistence. UI send stays disabled. Actual installed-app IPC/manual smoke and full native notices/SBOM remain required before release. No PR2 merge/release/deploy authorized.
 
 TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
 
@@ -13,7 +13,7 @@ TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservat
 - Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
 - Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
 - Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v3 (workspace metadata plus local chat sessions/turns).
-- Backend-only session/history, bounded text runner, real OS credential and fixed-origin HTTP/SSE adapters are implemented. **73 Rust chat integration tests and 32 HTTP/worker/zeroize unit tests pass in Windows/Linux CI**, alongside SQL23 and platform-native credential tests. Cooperative owned restart recovery, scoped vault revocation, bounded event transport and panic acknowledgment are tested. These adapters are **not startup/IPC activated**;no native send/stop wiring or live inference UI. Send remains disabled. See [backend checkpoint and limits](docs/backend.md).
+- Backend-only session/history, bounded text runner, real OS credential and fixed-origin HTTP/SSE adapters are implemented. **87 Rust chat integration tests and 32 HTTP/worker/zeroize unit tests pass in Windows/Linux CI**, alongside SQL23 and platform-native credential tests. Cooperative owned restart recovery, scoped vault revocation, bounded event transport and panic acknowledgment are tested. Native metadata/start/stop/poll/ack handlers are registered behind a narrow local-main-window ACL;real OS-key/HTTP adapters remain **not activated**,and no live inference UI is wired. Send remains disabled. See [backend checkpoint and limits](docs/backend.md).
 - Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
 - App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
 - Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
@@ -106,15 +106,26 @@ transport Control clones retain the lock through actual exit,even after runtime
 Drop;shutdown closes admission and requests cancellation without joining. Only
 trusted local app-data paths are supported,not hostile sidecar replacement,
 hardlink aliases,network filesystems or bypassing raw SQLite writers. Desktop
-startup ownership still needs integration.
+startup now acquires this ownership BEFORE any app Storage connection. Unix
+app-owned data-directory permissions are tightened to0700;final symlink/reparse/
+non-directory rejected. Windows inherited ACL/ancestor/local-FS policy and actual
+installed-app behavior still require review.
 
 Replace/delete through the SAME vault revoke prior leases and already-built HTTP
-transports before the native attempt,including failed/uncertain writes. Explicit
-`revoke_all` supports future config mutation orchestration. This is NOT global
+transports before the native attempt,including failed/uncertain writes. The app-owned
+coordinator serializes config/key mutations,revokes epoch+cancels before mutation,
+and blocks admission after failure until a subsequent explicit successful mutation.
+A shared shutdown token also revokes detached completed-turn Controls without
+waiting for the management/native-operation mutex. This is NOT global
 cross-vault/external revocation,an atomic config/key transaction,forced wire abort
 or memory erasure of upstream copies. Fresh resolve reads actual native state.
 Worker panic acknowledgment/targeted cleanup is tested;panic-hook redaction,
-abort/double-panic containment and native send/stop/events remain open. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
+abort/double-panic containment and live native IPC/platform smoke remain open.
+Native event delivery is pull-based:4tickets including completed-unacknowledged,
+64frames/ticket,32events/poll,explicit ID-scoped acknowledgment after actual worker
+result. No per-turn forwarding threads or unbounded webview push queue. Overflow
+requests cancellation;history/result is authoritative,not missing terminal events.
+Production start stays provider_unavailable;no secret/URL/activation IPC exists. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
 and draft PR2 for exact latest-head evidence and remaining release gates.
 
 ## Checks
