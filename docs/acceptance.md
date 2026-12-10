@@ -4,6 +4,14 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
+### Current transport worker follow-up
+
+- [x] Push-first check:origin already at be01290 before continuing,same branch retained.
+- [x] Implement fixed4-slot transport pool,no waiting queue/replacement workers;caller owns no runtime/join handle,bounded4-frame backpressure.
+- [x] Add10 regressions including actual runtime teardown blocked on native-like work,deadline/cancel/drop/saturation/async-caller/panic semantics.
+- [x] b7dcab2/run48491255701 ALL5 SUCCESS:28HTTP/worker/zeroize,60chat+4doctests,native stores/audit/Clippy/packages/artifacts/lock guards.
+- [ ] Certify app shutdown/drain,real OS DNS/TLS fault paths/native primitive latency and upstream-copy hygiene;fixed caller isolation is NOT forced OS termination.
+
 ### Larger batch — adapter source exists,activation still blocked
 
 - [x] Implement explicit Windows credential APIs/Linux DH Secret Service adapter and owned-buffer zeroization;not startup registered.
@@ -12,7 +20,8 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 - [x] New-source headless Windows/Linux+frontend pass at1614f6f/run48482878851 after fixing runtime-init failure,not skipping tests.
 - [x] Source d94c514/run48485497781 ALL5 SUCCESS:actual native Windows credential roundtrip,Linux DH Secret Service roundtrip+locked test,18HTTP/zeroize tests,60chat+4doctests,fmts/strictClippy/locked audit/packages/artifacts/lock guards. Activation gates below remain unchecked.
 - [ ] Strict Linux DBus preallocation bound,native prompt/error/latency and all upstream-copy hygiene review before activation.
-- [ ] Hard cancellation/concurrency/shutdown bounds for DNS/TLS,not just tested loopback header/body polling.
+- [x] Caller deadline/drop and resource admission isolated from DNS/TLS/runtime stalls;actual blocked-runtime regression b7dcab2 PASS.
+- [ ] Remaining real OS/native shutdown/drain/copy/latency review and recovery/IPC gates before activation.
 
 ### Earlier credential boundary checkpoint
 
@@ -43,7 +52,7 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
 - [x] Implement explicit Windows/Linux OS-store adapters,no app plaintext fallback;ephemeral native roundtrip/locked CI verified d94c514. Production registration and strict native-read/prompt/hygiene gates remain open above.
 - [x] Implement HTTP/SSE byte/event/context limits and real loopback fault/header-body deadline/cancel tests;d94c514 all5 CI PASS.
-- [ ] Certify all DNS/TLS/shutdown cancellation and native-store allocation/latency before treating adapter as production-ready.
+- [ ] Certify remaining OS shutdown/drain/native-store allocation/latency and upstream-copy gates before production;caller worker isolation is verified separately above.
 - [ ] Owned restart recovery,panic/diagnostic/resource-lifecycle secret-safe gates.
 - [ ] Native send/stop/events integration,then UI enablement/platform tests.
 

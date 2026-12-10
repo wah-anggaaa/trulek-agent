@@ -1109,3 +1109,69 @@ DNS/TLS cancellation/teardown,upstream-copy hygiene,prompt/latency/uncertain wri
 review and owned recovery/revocation/IPC gates ABOVE REMAIN OPEN.
 PR2 stays OPEN DRAFT,send disabled,manual installed-native smoke not passed.
 Evidence follow-up edits only existing docs/README,not tested source/lock/workflow.
+
+## Caller cancellation/teardown follow-up — fixed worker isolation
+
+This section supersedes the earlier per-stream runtime ownership description.
+Push first confirmed be01290 already on origin,then source b7dcab2 refactors HTTP
+transport;no new dependency/manifest/lock/workflow/IPC/UI change.
+
+- Production has ONE process-wide pool initialized once:4fixed worker slots.
+  Atomic admission only to an idle slot,one bounded handoff,no waiting-job queue
+  behind busy workers. All slots busy/stuck→provider_unavailable,not a new thread,
+  silent retry,fallback request or early capacity recycle. Failed initialization
+  is cached fail-closed,not repeatedly spawning workers.
+- Client/TLS initialization now occurs on worker too,not new()/caller. Request
+  runtime,system DNS/platform work,body streaming and Runtime::drop remain inside
+  that worker. Tokio blocking helpers capped2per runtime. A stuck operation or
+  destructor HOLDS its slot until actual return;no replacement workers are spawned.
+- Caller stream owns ONLY bounded4-frame receiver and abandon flag,not a runtime,
+  socket or JoinHandle. recv_timeout checks original Control before/after every
+  ≤25ms wait. Drop is an atomic abandon signal+receiver drop,never a worker join.
+  Producer backpressure also checks original deadline and per-producer abandon.
+- Success/drop MUST NOT cancel shared turn Control:normal Done stays completed.
+  Cancellation only abandons this producer;disconnect/panic/error/out-of-order
+  readiness cannot be interpreted as Done. Request parsing/origin binding,
+  TLS verification,no proxy/redirect/retry/decompression and wire limits retained.
+- The sync Provider API still blocks its invoking thread while awaiting frames;
+  future native IPC must invoke it on appropriate workers,not stall the UI loop.
+  It can now be called/dropped inside a Tokio context without nested-runtime-drop
+  panic,but that is not a claim that the API became asynchronous.
+
+Adds10 real Rust regressions:fixed saturation/no queued retry,blocked client/TLS-
+like initialization,actual Tokio teardown awaiting a blocked spawn_blocking task,
+caller deadline/cancel/nonjoining Drop,backpressure,shared-Control success,
+panic/reuse of SAME worker thread,disconnect/frame order and actual HTTP invoked/
+dropped in async caller. Blocking gates are deterministic fault injection,not
+claims of an external DNS/TLS-server fault test. Private test-only isolated pools
+avoid parallel test interference;production pool sizing/routing is not configurable
+from IPC,environment,model or persisted config.
+
+Result:source b7dcab225cc2a13f7490f15a6377f28ae1b62568/run48491255701 ALL5 SUCCESS,
+API verified+watcher exit0. Real Windows/Linux headless/native cargo tests include
+28HTTP/worker/zeroize unit tests (18earlier+10new),60chat,4compile-fail doctests,
+plus Linux missing-bus and explicit native-store roundtrip/locked tests. Canonical
+fmt,strict Clippy,locked fetch/versioned cargo-deny+fresh audit,SQL23/frontend13/
+browser5,new deb/AppImage/NSIS packages/artifacts/lock guards all PASS.
+Local SQL23/frontend13/lint/typecheck/format/diff also PASS,not local Cargo.
+Observed job times (not guaranteed future performance):
+
+- native (windows-2022, nsis): 5m16s
+- Rust backend (no desktop libraries) (ubuntu-24.04): 0m46s
+- frontend: 0m47s
+- Rust backend (no desktop libraries) (windows-2022): 2m10s
+- native (ubuntu-24.04, deb,appimage): 4m57s
+
+Scope closure:USER-VISIBLE wait/drop and process-level worker admission are now
+bounded even while a simulated native operation/actual runtime shutdown cannot
+progress. This does NOT forcibly kill an OS resolver/TLS primitive,undo an already
+sent remote request,guarantee immediate wire abort or revoke old keys. Native work
+and its secret-bearing copies may outlive the caller IN A RETAINED FIXED SLOT.
+Saturation deliberately reduces availability until those operations finish.
+Real OS DNS/TLS fault coverage,app shutdown/drain policy and upstream library/native
+thread/copy hygiene still need review. Linux DBus preallocation/native store
+prompt/latency,exclusive application ownership/recovery/revocation and native
+send/stop/events remain activation gates. No startup registration/send activation,
+merge/release/deploy or installed-app smoke pass. PR2 stays OPEN DRAFT.
+Cargo.lock SHA256 unchanged:
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.

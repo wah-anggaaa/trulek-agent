@@ -94,9 +94,11 @@ HTTP uses system certificate verification,no proxy/redirect/automatic retry or
 auto-decompression,deadline/cancel polling,context/output/event/wire limits,and
 requires SSE `[DONE]` rather than treating EOF as success. Real loopback mock HTTP
 and ephemeral native-store CI tests are separate from manual installed-app smoke.
-Test-only loopback injection is not exposed in production. Hard cancellation/
-shutdown bounds during OS DNS/TLS are not yet certified;live registration stays
-blocked. Deleting/rotating a key
+Test-only loopback injection is not exposed in production. Caller deadlines/drop
+now use a fixed4-worker pool and bounded4-frame channel,not caller-owned runtime
+teardown. A stuck OS DNS/TLS call retains its slot;no replacement-worker storm or
+unbounded queue. This is not forced OS termination or immediate wire abort;app
+shutdown/drain and real platform fault coverage remain gates. Deleting/rotating a key
 does not revoke an existing lease;owner/recovery/revocation and native send/stop/
 events integration are still pending. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
 and draft PR2 for exact latest-head evidence and remaining release gates.

@@ -584,3 +584,16 @@ slot until it returns;capacity is deliberately not recycled early. Native key
 store preallocation/prompt/latency,upstream-copy hygiene,exclusive ownership/
 recovery/revocation/IPC-events remain gates. No live provider registration/send,
 Backend2 not complete. Native installed-app smoke/notices/SBOM still before release.
+
+### Fixed-worker source CI result
+
+b7dcab2/run48491255701 ALL5 SUCCESS,API verified+watcher0.10new regressions pass
+(28HTTP/worker/zeroize tests now),60chat/4doctests,Windows+Linux native credentials,
+locked audit/fmt/Clippy/frontend checks/packages/artifacts/lock guards all pass.
+No dependency/lock/workflow/frontend/native IPC change;new source only transport
+worker isolation plus tests. Caller no longer joins TLS/DNS/runtime destruction;
+4fixed slots fail unavailable under saturation,2blocking helpers per runtime,
+4frames bounded. Stuck native work HOLDS slot;no claim of forced OS termination,
+immediate wire abort,global revocation or unrestricted async-safe UI invocation.
+App shutdown/native memory/owner-recovery/IPC gates remain;send disabled,PR2 draft.
+Evidence follow-up is existing docs/README only,not a new report/source change.
