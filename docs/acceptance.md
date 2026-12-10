@@ -4,6 +4,12 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
+- [x] Implement injected credential boundary and fixed provider-origin identities,without fallback/adapter registration.
+- [x] Add18 regression tests (60chat total) and4 compile-fail doctests for secret/lease non-Clone/non-Serialize;execution pending CI.
+- [x] Local SQL23/frontend13/lint/typecheck/format/diff pass;not local Rust execution.
+- [ ] Verify this credential-boundary source with real Rust tests/doctests/fmt/Clippy and full native CI.
+- [ ] Native OS-store adapters+buffer zeroization+bounded native reads+atomic update guarantees and native-store tests (mock boundary is NOT completion).
+
 - [x] User selects option1:continue using actual CI while official local downloads are blocked.
 - [x] Add bounded OS/image/compiler/lock/lane caches and exact-version isolated audit-tool cache;keep all mandatory checks.
 - [x] Locally parse YAML/check all Bash syntax,compare mandatory gates and test version/failure guards with synthetic executables (NOT Rust execution).
@@ -21,14 +27,16 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] Existing SQL23/frontend13/lint/typecheck/format/diff plus actual embedded config SQL smoke pass locally.
 - [x] New-source CI48469939056 at f8f73bb headless Linux+Windows:42chat,canonical fmt,strict Clippy and lock guard PASS (local Cargo still absent).
 - [x] Draft PR2 published after ancestry-only main synchronization;8existing-file delta after CI install diagnostics (initially7).
-- [ ] Read final native/packaging results at latest PR2 HEAD;1727de1 Windows tool install failed before app audit/build,not all5 green. Diagnostic wrapper preserves fail status;root cause not yet known.
+- [x] Historical metadata/cache validation reached ALL5 SUCCESS at a4f6d64/run48477022128. Earlier1727de1 tool-install root cause remains unknown;new credential-boundary source requires its own CI evidence above.
 - [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
 - [ ] Implement/test actual Windows/Linux OS credential store,no plaintext fallback.
 - [ ] Bounded HTTP/SSE + real local mock HTTP server,faults/deadline/cancel tests.
 - [ ] Owned restart recovery,panic/diagnostic/resource-lifecycle secret-safe gates.
 - [ ] Native send/stop/events integration,then UI enablement/platform tests.
 
-This metadata slice does not accept/store a credential or grant network I/O.
+The earlier metadata slice did not accept/store credentials or grant network I/O.
+The new credential boundary accepts owned secret bytes in trusted Rust only;no native
+adapter/startup/IPC/network integration exists yet. See current checkpoint above.
 Fixed presets only;custom-origin support not yet implemented. Model metadata is
 plaintext local data,not an encrypted vault. No new IPC/dependency/schema/lock/UI.
 Draft PR2 is OPEN after authorized publication. Its headless new-code tests and frontend passed in CI48469939056;native/latest docs HEAD follow live checks. Backend2 remains INCOMPLETE;no PR2 merge/release permission.

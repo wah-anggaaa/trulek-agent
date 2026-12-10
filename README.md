@@ -80,6 +80,18 @@ Cold/warm verification and current results are tracked on draft PR2;do not assum
 a cache hit or guaranteed speedup. See backend.md for cache boundaries and setup
 evidence. No provider/send/secret integration is enabled by this workflow change.
 
+## Backend2 credential boundary (incomplete)
+
+The backend now has an injectable credential-store boundary with bounded,redacted,
+non-serializable keys and immutable provider/origin-bound config snapshots.
+Tests use synthetic in-memory fault injection only;**no Windows/Linux OS-store
+adapter is registered yet**,and there is no environment/file/SQLite fallback.
+Metadata clearing and credential deletion are distinct;existing leases are not
+revoked by deletion. Guaranteed memory zeroization and actual HTTP/TLS/redirect/
+cancellation handling remain gates,not claims. No new IPC or provider activation;
+send remains disabled. See [backend details](docs/backend.md) for exact boundaries
+and [acceptance](docs/acceptance.md) for actual checks,not inferred readiness.
+
 ## Checks
 
 ```sh

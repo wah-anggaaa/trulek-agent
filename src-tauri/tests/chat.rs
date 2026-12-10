@@ -1390,3 +1390,535 @@ fn saved_provider_metadata_does_not_enable_or_change_the_fail_closed_adapter() {
     assert_eq!(t.error_code.as_deref(), Some("provider_unavailable"));
     assert!(t.assistant_text.is_empty());
 }
+
+// In-memory fault injection only. This mock is NOT an OS credential backend and
+// must never be selected by application startup,IPC,environment or config flags.
+mod credential_boundary {
+    use super::{control, run_turn, store, AccessMode, UnavailableProvider};
+    use std::{
+        collections::BTreeMap,
+        sync::{Arc, Mutex},
+    };
+    use trulek_core::chat::{
+        credentials::{
+            CredentialError, CredentialStore, CredentialTarget, CredentialVault, Secret,
+            UnavailableCredentialStore, MAX_CREDENTIAL_BYTES,
+        },
+        provider::{ProviderConfig, ProviderPreset},
+    };
+
+    #[derive(Debug, Default)]
+    struct State {
+        values: BTreeMap<(&'static str, &'static str), Vec<u8>>,
+        calls: Vec<(&'static str, CredentialTarget)>,
+        read_error: Option<CredentialError>,
+        write_error: Option<CredentialError>,
+        delete_error: Option<CredentialError>,
+    }
+    #[derive(Clone, Debug, Default)]
+    struct MockStore(Arc<Mutex<State>>);
+    impl MockStore {
+        fn seed(&self, preset: ProviderPreset, bytes: &[u8]) {
+            let target = CredentialTarget::for_preset(preset);
+            self.0
+                .lock()
+                .unwrap()
+                .values
+                .insert((target.service(), target.account()), bytes.to_vec());
+        }
+    }
+    impl CredentialStore for MockStore {
+        fn read(&self, target: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+            let mut state = self.0.lock().unwrap();
+            state.calls.push(("read", target));
+            if let Some(error) = state.read_error {
+                return Err(error);
+            }
+            Ok(state
+                .values
+                .get(&(target.service(), target.account()))
+                .cloned())
+        }
+        fn replace(
+            &self,
+            target: CredentialTarget,
+            secret: &Secret,
+        ) -> Result<(), CredentialError> {
+            let mut state = self.0.lock().unwrap();
+            state.calls.push(("replace", target));
+            if let Some(error) = state.write_error {
+                return Err(error);
+            }
+            state.values.insert(
+                (target.service(), target.account()),
+                secret.expose_for_adapter().to_vec(),
+            );
+            Ok(())
+        }
+        fn delete(&self, target: CredentialTarget) -> Result<(), CredentialError> {
+            let mut state = self.0.lock().unwrap();
+            state.calls.push(("delete", target));
+            if let Some(error) = state.delete_error {
+                return Err(error);
+            }
+            state.values.remove(&(target.service(), target.account()));
+            Ok(())
+        }
+    }
+    fn config(preset: ProviderPreset) -> ProviderConfig {
+        ProviderConfig::new(preset, "test-model").unwrap()
+    }
+    fn secret(value: &str) -> Secret {
+        Secret::new(value.as_bytes().to_vec()).unwrap()
+    }
+    fn read_key(vault: &CredentialVault<MockStore>, preset: ProviderPreset) -> Option<Vec<u8>> {
+        vault
+            .resolve(config(preset))
+            .unwrap()
+            .map(|lease| lease.api_key_for_origin(preset.origin()).unwrap().to_vec())
+    }
+
+    #[test]
+    fn secret_validates_every_byte_without_trimming_or_header_injection() {
+        for b in 0..=u8::MAX {
+            let result = Secret::new(vec![b]);
+            if (0x21..=0x7e).contains(&b) {
+                assert_eq!(result.unwrap().expose_for_adapter(), &[b]);
+            } else {
+                assert_eq!(result.unwrap_err(), CredentialError::InvalidSecret);
+            }
+        }
+        for bad in [
+            "",
+            " padded",
+            "padded ",
+            "a\r\nb",
+            "Bearer token",
+            "a\0b",
+            "鍵",
+        ] {
+            assert_eq!(
+                Secret::new(bad.as_bytes().to_vec()).unwrap_err(),
+                CredentialError::InvalidSecret
+            );
+        }
+        assert_eq!(secret("sk-._~+/=123").expose_for_adapter(), b"sk-._~+/=123");
+    }
+
+    #[test]
+    fn secret_is_byte_bounded_and_diagnostics_hide_content_and_length() {
+        let small = secret("sensitive-marker");
+        let large = Secret::new(vec![b'X'; MAX_CREDENTIAL_BYTES]).unwrap();
+        assert_eq!(format!("{small:?}"), "Secret([REDACTED])");
+        assert_eq!(format!("{small:?}"), format!("{large:?}"));
+        assert_eq!(
+            Secret::new(vec![b'X'; MAX_CREDENTIAL_BYTES + 1]).unwrap_err(),
+            CredentialError::InvalidSecret
+        );
+    }
+
+    #[test]
+    fn targets_have_fixed_origin_specific_identity_not_model_or_project() {
+        let openai = CredentialTarget::for_preset(ProviderPreset::OpenAi);
+        let deepseek = CredentialTarget::for_preset(ProviderPreset::DeepSeek);
+        assert_eq!(openai.service(), "ai.trulek.provider.v1");
+        assert_eq!(deepseek.service(), openai.service());
+        assert_eq!(openai.account(), "open_ai:https://api.openai.com:443");
+        assert_eq!(deepseek.account(), "deep_seek:https://api.deepseek.com:443");
+        assert_ne!(openai, deepseek);
+        assert_ne!(openai.origin(), deepseek.origin());
+        for preset in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+            assert_eq!(config(preset).base_url(), format!("{}/v1", preset.origin()));
+            assert_eq!(
+                CredentialTarget::for_preset(preset).origin(),
+                preset.origin()
+            );
+        }
+    }
+
+    #[test]
+    fn missing_is_not_an_error_or_inferred_provider_fallback() {
+        let backend = MockStore::default();
+        backend.seed(ProviderPreset::OpenAi, b"other-provider-only");
+        let vault = CredentialVault::new(backend.clone());
+        assert!(vault
+            .resolve(config(ProviderPreset::DeepSeek))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            backend.0.lock().unwrap().calls,
+            vec![(
+                "read",
+                CredentialTarget::for_preset(ProviderPreset::DeepSeek)
+            )]
+        );
+    }
+
+    #[test]
+    fn writes_and_reads_are_separate_for_each_origin() {
+        let vault = CredentialVault::new(MockStore::default());
+        vault
+            .replace(ProviderPreset::OpenAi, secret("openai-synthetic"))
+            .unwrap();
+        vault
+            .replace(ProviderPreset::DeepSeek, secret("deepseek-synthetic"))
+            .unwrap();
+        assert_eq!(
+            read_key(&vault, ProviderPreset::OpenAi).unwrap(),
+            b"openai-synthetic"
+        );
+        assert_eq!(
+            read_key(&vault, ProviderPreset::DeepSeek).unwrap(),
+            b"deepseek-synthetic"
+        );
+    }
+
+    #[test]
+    fn successful_rotation_changes_future_reads_only() {
+        let vault = CredentialVault::new(MockStore::default());
+        vault
+            .replace(ProviderPreset::OpenAi, secret("before"))
+            .unwrap();
+        let existing = vault
+            .resolve(config(ProviderPreset::OpenAi))
+            .unwrap()
+            .unwrap();
+        vault
+            .replace(ProviderPreset::OpenAi, secret("after"))
+            .unwrap();
+        assert_eq!(read_key(&vault, ProviderPreset::OpenAi).unwrap(), b"after");
+        // In-flight leases are snapshots,not a revocation mechanism.
+        assert_eq!(
+            existing
+                .api_key_for_origin(ProviderPreset::OpenAi.origin())
+                .unwrap(),
+            b"before"
+        );
+    }
+
+    #[test]
+    fn failed_mock_rotation_preserves_old_value_and_is_not_retried() {
+        let backend = MockStore::default();
+        backend.seed(ProviderPreset::OpenAi, b"retained");
+        backend.0.lock().unwrap().write_error = Some(CredentialError::Denied);
+        let vault = CredentialVault::new(backend.clone());
+        assert_eq!(
+            vault
+                .replace(ProviderPreset::OpenAi, secret("rejected"))
+                .unwrap_err(),
+            CredentialError::Denied
+        );
+        assert_eq!(
+            read_key(&vault, ProviderPreset::OpenAi).unwrap(),
+            b"retained"
+        );
+        assert_eq!(
+            backend
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .filter(|(op, _)| *op == "replace")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn delete_is_scoped_and_idempotent() {
+        let vault = CredentialVault::new(MockStore::default());
+        vault
+            .replace(ProviderPreset::OpenAi, secret("delete-me"))
+            .unwrap();
+        vault
+            .replace(ProviderPreset::DeepSeek, secret("keep-me"))
+            .unwrap();
+        vault.delete(ProviderPreset::OpenAi).unwrap();
+        vault.delete(ProviderPreset::OpenAi).unwrap();
+        assert!(read_key(&vault, ProviderPreset::OpenAi).is_none());
+        assert_eq!(
+            read_key(&vault, ProviderPreset::DeepSeek).unwrap(),
+            b"keep-me"
+        );
+    }
+
+    #[test]
+    fn failed_delete_does_not_claim_absence_or_retry() {
+        let backend = MockStore::default();
+        backend.seed(ProviderPreset::DeepSeek, b"still-present");
+        backend.0.lock().unwrap().delete_error = Some(CredentialError::Locked);
+        let vault = CredentialVault::new(backend.clone());
+        assert_eq!(
+            vault.delete(ProviderPreset::DeepSeek).unwrap_err(),
+            CredentialError::Locked
+        );
+        assert_eq!(
+            read_key(&vault, ProviderPreset::DeepSeek).unwrap(),
+            b"still-present"
+        );
+        assert_eq!(
+            backend
+                .0
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .filter(|(op, _)| *op == "delete")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn all_store_failures_propagate_for_each_operation_without_fallback() {
+        for error in [
+            CredentialError::Unavailable,
+            CredentialError::Locked,
+            CredentialError::Denied,
+            CredentialError::Storage,
+            CredentialError::Corrupt,
+        ] {
+            let backend = MockStore::default();
+            backend.seed(ProviderPreset::OpenAi, b"must-not-return");
+            {
+                let mut state = backend.0.lock().unwrap();
+                state.read_error = Some(error);
+                state.write_error = Some(error);
+                state.delete_error = Some(error);
+            }
+            let vault = CredentialVault::new(backend.clone());
+            assert_eq!(
+                vault.resolve(config(ProviderPreset::OpenAi)).unwrap_err(),
+                error
+            );
+            assert_eq!(
+                vault
+                    .replace(ProviderPreset::OpenAi, secret("new"))
+                    .unwrap_err(),
+                error
+            );
+            assert_eq!(vault.delete(ProviderPreset::OpenAi).unwrap_err(), error);
+            assert_eq!(backend.0.lock().unwrap().calls.len(), 3);
+        }
+    }
+
+    #[test]
+    fn reads_revalidate_corrupt_or_oversized_store_values() {
+        for bytes in [
+            vec![],
+            b"line\r\ninjection".to_vec(),
+            vec![0xff],
+            vec![b'k'; MAX_CREDENTIAL_BYTES + 1],
+        ] {
+            let backend = MockStore::default();
+            backend.seed(ProviderPreset::OpenAi, &bytes);
+            let vault = CredentialVault::new(backend.clone());
+            assert_eq!(
+                vault.resolve(config(ProviderPreset::OpenAi)).unwrap_err(),
+                CredentialError::Corrupt
+            );
+            assert_eq!(backend.0.lock().unwrap().calls.len(), 1);
+        }
+    }
+
+    #[test]
+    fn absence_values_and_errors_are_not_cached() {
+        let backend = MockStore::default();
+        let vault = CredentialVault::new(backend.clone());
+        assert!(vault
+            .resolve(config(ProviderPreset::OpenAi))
+            .unwrap()
+            .is_none());
+        backend.seed(ProviderPreset::OpenAi, b"fresh");
+        assert_eq!(read_key(&vault, ProviderPreset::OpenAi).unwrap(), b"fresh");
+        backend.0.lock().unwrap().read_error = Some(CredentialError::Locked);
+        assert_eq!(
+            vault.resolve(config(ProviderPreset::OpenAi)).unwrap_err(),
+            CredentialError::Locked
+        );
+        backend.0.lock().unwrap().read_error = None;
+        backend.seed(ProviderPreset::OpenAi, b"unlocked-and-rotated");
+        assert_eq!(
+            read_key(&vault, ProviderPreset::OpenAi).unwrap(),
+            b"unlocked-and-rotated"
+        );
+        assert_eq!(backend.0.lock().unwrap().calls.len(), 4);
+    }
+
+    #[test]
+    fn lease_refuses_other_origin_or_noncanonical_authorization() {
+        let vault = CredentialVault::new(MockStore::default());
+        vault
+            .replace(ProviderPreset::OpenAi, secret("origin-bound"))
+            .unwrap();
+        let lease = vault
+            .resolve(config(ProviderPreset::OpenAi))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            lease.api_key_for_origin("https://api.openai.com").unwrap(),
+            b"origin-bound"
+        );
+        for origin in [
+            "",
+            "https://api.deepseek.com",
+            "http://api.openai.com",
+            "https://api.openai.com:443",
+            "https://api.openai.com:444",
+            "https://API.OPENAI.COM",
+            "https://api.openai.com/",
+            "https://api.openai.com/v1",
+            "https://api.openai.com.evil.test",
+            "https://api.openai.com@evil.test",
+            "https://evil.test@api.openai.com",
+            "https://api.openai.com\r\n",
+        ] {
+            assert_eq!(
+                lease.api_key_for_origin(origin).unwrap_err(),
+                CredentialError::OriginMismatch
+            );
+        }
+    }
+
+    #[test]
+    fn both_leases_bind_model_and_fixed_endpoint_without_cross_provider_reuse() {
+        let vault = CredentialVault::new(MockStore::default());
+        for preset in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+            vault.replace(preset, secret("synthetic-key")).unwrap();
+            let config = config(preset);
+            let expected_endpoint = format!("{}/chat/completions", config.base_url());
+            let lease = vault.resolve(config.clone()).unwrap().unwrap();
+            assert_eq!(lease.config(), &config);
+            assert_eq!(lease.endpoint(), expected_endpoint);
+            assert_eq!(
+                lease.api_key_for_origin(preset.origin()).unwrap(),
+                b"synthetic-key"
+            );
+            let other = if preset == ProviderPreset::OpenAi {
+                ProviderPreset::DeepSeek
+            } else {
+                ProviderPreset::OpenAi
+            };
+            assert_eq!(
+                lease.api_key_for_origin(other.origin()).unwrap_err(),
+                CredentialError::OriginMismatch
+            );
+        }
+    }
+
+    #[test]
+    fn debug_never_formats_adapter_state_key_or_pasted_model() {
+        let backend = MockStore::default();
+        backend.seed(ProviderPreset::OpenAi, b"unique-sensitive-key-marker");
+        let vault = CredentialVault::new(backend);
+        let config = ProviderConfig::new(ProviderPreset::OpenAi, "sensitive-model-marker").unwrap();
+        let lease = vault.resolve(config).unwrap().unwrap();
+        let debug = format!("{vault:?} {lease:?}");
+        assert!(!debug.contains("unique-sensitive-key-marker"));
+        assert!(!debug.contains("sensitive-model-marker"));
+        assert!(!debug.contains("values"));
+        assert!(debug.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn diagnostic_codes_are_fixed_and_do_not_attach_native_details() {
+        for (error, code) in [
+            (CredentialError::InvalidSecret, "credential_invalid"),
+            (CredentialError::Unavailable, "credential_unavailable"),
+            (CredentialError::Locked, "credential_locked"),
+            (CredentialError::Denied, "credential_denied"),
+            (CredentialError::Storage, "credential_storage"),
+            (CredentialError::Corrupt, "credential_corrupt"),
+            (
+                CredentialError::OriginMismatch,
+                "credential_origin_mismatch",
+            ),
+        ] {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.to_string(), code);
+            assert!(std::error::Error::source(&error).is_none());
+        }
+    }
+
+    #[test]
+    fn unavailable_backend_fails_closed_for_all_operations() {
+        let vault = CredentialVault::new(UnavailableCredentialStore);
+        for preset in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+            assert_eq!(
+                vault.resolve(config(preset)).unwrap_err(),
+                CredentialError::Unavailable
+            );
+            assert_eq!(
+                vault.replace(preset, secret("never-persist")).unwrap_err(),
+                CredentialError::Unavailable
+            );
+            assert_eq!(
+                vault.delete(preset).unwrap_err(),
+                CredentialError::Unavailable
+            );
+        }
+    }
+
+    #[test]
+    fn credential_lifecycle_does_not_write_sqlite_or_enable_provider() {
+        let (temp, mut db) = store();
+        let original = config(ProviderPreset::OpenAi);
+        db.set_provider_config(&original).unwrap();
+        let backend = MockStore::default();
+        let vault = CredentialVault::new(backend);
+        let marker = "synthetic-secret-never-in-sqlite";
+        vault
+            .replace(ProviderPreset::OpenAi, secret(marker))
+            .unwrap();
+        let lease = vault
+            .resolve(db.provider_config().unwrap().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            lease
+                .api_key_for_origin(ProviderPreset::OpenAi.origin())
+                .unwrap(),
+            marker.as_bytes()
+        );
+        let changed = config(ProviderPreset::DeepSeek);
+        db.set_provider_config(&changed).unwrap();
+        assert_eq!(lease.config(), &original);
+        assert_eq!(
+            lease
+                .api_key_for_origin(ProviderPreset::DeepSeek.origin())
+                .unwrap_err(),
+            CredentialError::OriginMismatch
+        );
+        assert!(vault
+            .resolve(db.provider_config().unwrap().unwrap())
+            .unwrap()
+            .is_none());
+        db.clear_provider_config().unwrap();
+        assert_eq!(
+            read_key(&vault, ProviderPreset::OpenAi).unwrap(),
+            marker.as_bytes()
+        );
+        vault.delete(ProviderPreset::OpenAi).unwrap();
+        assert!(read_key(&vault, ProviderPreset::OpenAi).is_none());
+        assert!(db.provider_config().unwrap().is_none());
+        let session = db
+            .create_session(None, "Still unavailable", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let turn = run_turn(
+            &mut db,
+            &session.id,
+            "hello",
+            &UnavailableProvider,
+            &control(),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(turn.error_code.as_deref(), Some("provider_unavailable"));
+        drop(db);
+        for entry in std::fs::read_dir(temp.path()).unwrap() {
+            let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+            assert!(!bytes.windows(marker.len()).any(|w| w == marker.as_bytes()));
+        }
+    }
+}

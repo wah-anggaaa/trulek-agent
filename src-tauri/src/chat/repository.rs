@@ -233,7 +233,7 @@ impl Storage {
         Ok(())
     }
     /// Idempotently remove only these two metadata keys. This does not delete
-    /// credentials (no credential backend exists yet) or erase chat/history.
+    /// credentials (handled separately by the credential boundary) or chat/history.
     pub fn clear_provider_config(&mut self) -> Result<()> {
         self.conn.execute(
             "DELETE FROM preferences WHERE key IN ('chat.provider_preset','chat.provider_model')",

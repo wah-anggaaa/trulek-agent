@@ -470,3 +470,24 @@ Linux headless52→35s;frontend53→64s. Cache tradeoffs/size documented in back
 All mandatory gates remain. Local Cargo absent;Backend2 still incomplete;
 PR2 draft/no merge/release/manual smoke claim. Docs follow-up does not modify
 the workflow/application inputs tested at3e99c1c;latest-head CI tracked on PR2.
+
+## Backend2 — credential boundary continuation
+
+Implemented trusted injected CredentialStore/Vault,redacted non-Clone/non-Serde
+Secret and origin-bound immutable config/secret lease,with separate fixed
+OpenAI/DeepSeek account identities. No raw OS errors,no plaintext fallback,no
+startup/native-store/HTTP adapter registration.18 new Rust tests in chat.rs
+(60total) plus4 compile-fail doctests cover bounded/header-safe input,redaction,
+rotation/delete failures,missing vs locked/denied/corrupt,uncached reads,strict
+origin mismatch and config-edit/SQLite-no-secret integration.
+
+Local SQL23/frontend13/lint/typecheck/format/diff PASS;WASM source formatting only.
+Real Rust60+4doctests/fmt/strict Clippy/locked audit/native packages need actual CI
+on this change. Dependency/lock/schema/IPC/UI/workflow unchanged. Existing latest
+baseline a4f6d64/run48477022128 ALL5 SUCCESS predates these new source changes.
+
+Still NOT done:actual Windows/Linux OS stores/native smoke,secret zeroization and
+native-buffer hygiene,HTTP-SSE/mockHTTP+deadline/cancel,active-lease revocation,
+exclusive-owner recovery and native send/stop/events. An immutable lease is a
+snapshot,NOT deletion-triggered cancellation. Backend2 stays incomplete;PR2 draft,
+no merge/release/provider activation. No model/key secrets used in testing.

@@ -882,3 +882,59 @@ and image churn remain tradeoffs;no promise to retain archives forever. No
 application source,manifest or lock changes in this optimization. Cargo.lock
 SHA256 remains4d783660b926f1a81a10dff897bea7c64a76711e7c40910ce21d3438fcc39779.
 PR2 remains OPEN DRAFT,no merge/release/deploy/manual native smoke passed.
+
+## Backend2 continuation — injected credential boundary (not native storage)
+
+Implemented next backend slice in chat/credentials.rs,with production-type tests
+in existing tests/chat.rs. No new report document. This is NOT completed OS
+credential integration:Windows Credential Manager and Linux Secret Service
+adapters,dependency/source/license review and native-store smoke/fault tests
+remain TODO. No plaintext fallback or live/mocked adapter registered in startup.
+
+Boundary design:
+
+- Secret owns a bounded1..4096-byte visible-ASCII buffer;reject empty/whitespace,
+  control/NUL/CR/LF/DEL/non-ASCII and oversized bytes,without trimming or inferring
+  token prefixes. No Clone/Serialize;constant redacted Debug hides value/length.
+  This does NOT guarantee memory zeroization,page locking or absence of explicit
+  backend copies;zeroization/native buffer cleanup remains a pre-activation gate.
+- CredentialStore is trusted injected backend code (Send+Sync),with read/replace/
+  idempotent scoped delete and fixed enum errors only. Adapter contract requires
+  OS-only storage,bounded native reads,atomic replacement without delete-first,
+  and no raw error propagation. Mock tests establish boundary behavior,NOT those
+  native guarantees. No env/file/SQLite/subprocess fallback,no hidden retries.
+- Targets are backend fixed preset+canonical HTTPS origin accounts in namespace
+  ai.trulek.provider.v1,not arbitrary user-controlled service/account/path/model.
+  Separate OpenAI and DeepSeek entries;changing models shares that provider entry.
+- Vault holds no SQLite handle,does not mutate config or cache reads/absence/errors.
+  Missing is Option::None;locked/denied/unavailable/storage/corrupt are failures.
+  Returned bytes are revalidated,invalid stored values become credential_corrupt.
+- Resolve consumes a validated config snapshot and returns an immutable,non-Clone,
+  non-Serialize lease. Fixed chat-completions endpoint and exact canonical origin
+  guard prevent changing that lease's provider identity via metadata edits.
+  Backend adapter access is intentionally explicit;not an IPC secret response.
+  The future HTTP adapter MUST parse the ACTUAL destination,derive canonical
+  origin,disable redirects/proxy credential leaks and enforce TLS/timeouts. A
+  caller-supplied matching string is NOT proof of a safe HTTP request.
+- Configuration clearing and secret deletion remain separate. Rotation/deletion
+  affect future reads,NOT existing leases;active-request cancellation/revocation
+  coordination is still required before production. Do not claim global atomic
+  config+OS-store transaction,immediate revocation or OS keychain readiness.
+
+Added18 Rust regression tests (60chat total),covering all256 byte values,bounds,
+redaction,fixed target identity,separate presets/missing/no fallback,rotation,
+scoped/idempotent deletion,failure propagation/non-retry,malformed stored values,
+uncached reads/failures,origin mismatch/spoof strings,both fixed endpoints,
+config snapshot behavior,code-only errors and unavailable-store fail-closed.
+Actual SQLite test verifies the synthetic key is absent from all created DB
+files,config edits cannot rebind a lease,metadata clear does not delete the key,
+and UnavailableProvider remains unavailable. This uses in-memory fault injection,
+not a native store. Four compile-fail doctests prohibit Clone/Serialize on Secret
+and CredentialLease;must be executed by real Cargo in CI,not inferred from source.
+
+Local SQL23/frontend13/lint/typecheck/Prettier/diff pass. Rust source parsed and
+formatted with existing ignored WASM formatter,NOT cargo fmt/test/Clippy. Local
+Cargo remains unavailable as previously recorded. New Rust60+4 doctest/canonical
+fmt/strict Clippy/native packaging/audit results are pending actual latest-head
+CI. No dependency/manifest/lock/schema/network/IPC/frontend changes. PR2 remains
+OPEN DRAFT,no merge/release/deploy;Backend2 INCOMPLETE and send disabled.

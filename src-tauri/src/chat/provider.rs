@@ -93,7 +93,7 @@ impl Provider for UnavailableProvider {
 }
 
 /// Backend-owned, fixed origins only. Custom URLs, HTTP, proxies, headers and
-/// credential input are deliberately not part of this first configuration slice.
+/// credential input are deliberately not part of this metadata type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderPreset {
@@ -101,6 +101,14 @@ pub enum ProviderPreset {
     DeepSeek,
 }
 impl ProviderPreset {
+    /// Canonical HTTPS origin used by backend-owned credential targets only.
+    /// Never take a caller-provided origin as transport authorization.
+    pub fn origin(self) -> &'static str {
+        match self {
+            Self::OpenAi => "https://api.openai.com",
+            Self::DeepSeek => "https://api.deepseek.com",
+        }
+    }
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::OpenAi => "open_ai",
