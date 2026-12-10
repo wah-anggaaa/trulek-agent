@@ -4,6 +4,13 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
+- [x] User selects option1:continue using actual CI while official local downloads are blocked.
+- [x] Add bounded OS/image/compiler/lock/lane caches and exact-version isolated audit-tool cache;keep all mandatory checks.
+- [x] Locally parse YAML/check all Bash syntax,compare mandatory gates and test version/failure guards with synthetic executables (NOT Rust execution).
+- [ ] Observe cold cache population plus same-commit warm cache hits and full required CI;report measured results without speed guarantee.
+
+- [ ] Install pinned Rust/Cargo locally and run local core/fmt/Clippy: official download hosts currently fail curl35 SSL_ERROR_SYSCALL;no offline apt package available. This does not invalidate passed remote CI or certify local execution. See backend.md setup evidence.
+
 Backend1 PR1 merged192ceb5;final PR CI48401213491 and main pushCI48403561616 passed.
 The historical audit checklists below remain evidence,not a statement that PR1 is
 still open. User decision keeps manual native smoke mandatory before release.

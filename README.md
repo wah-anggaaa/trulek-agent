@@ -67,6 +67,19 @@ npm run tauri -- build --bundles deb,appimage -- --locked
 
 These installer formats are **targets for validation, not verified release formats**. No macOS target, release workflow, release upload or signing configuration is included in this slice. Native compilation and packaging have passed in GitHub CI; build success does not prove installation, launch, native dialog interaction or accessibility.
 
+## CI-first development in this sandbox
+
+The user selected CI-first work while official Rust download hosts are unreachable
+from the local sandbox. Cargo is a development prerequisite,not a late product
+stage;local Rust is still **not installed**. Windows/Linux CI remains the actual
+compiler/test evidence. CI now caches bounded registry/build outputs and the
+exact-version audit tool,with OS/image/compiler/lock/lane isolation;all tests,
+Clippy,advisory/license checks,locked packaging and lockfile guards still run.
+No credentials/config/advisory database/user data or final bundle is cached.
+Cold/warm verification and current results are tracked on draft PR2;do not assume
+a cache hit or guaranteed speedup. See backend.md for cache boundaries and setup
+evidence. No provider/send/secret integration is enabled by this workflow change.
+
 ## Checks
 
 ```sh

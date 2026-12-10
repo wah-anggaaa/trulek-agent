@@ -761,3 +761,89 @@ annotations,preserving its actual exit code. No retry,version/advisory waiver,
 continue-on-error or skipped test/audit. PR2 now8changed existing files rather
 than7;the eighth is existing CI workflow diagnostics,not another module/report.
 Fresh diagnostic/final PR2 checks remain authoritative;backend stage incomplete.
+
+## Local Rust/Cargo setup attempt — verified environment blocker
+
+User correctly requested a local toolchain before continuing Rust development.
+Cargo is a prerequisite,not a final product stage. No app code/dependency/toolchain
+pin was changed in this setup attempt. This note is saved locally; publishing a
+docs-only CI rebuild is not needed to prove a failed network preflight.
+
+Observed checks:
+
+- Linux x86_64;Rust/Cargo/rustup absent from PATH;no existing toolchain/archive
+  found in inspected standard locations. C/C++ compilers and make are present.
+- sudo is available,but apt has no local Rust/Cargo/rustup candidates and no cached
+  .deb packages,so an offline apt install is not available. This is NOT evidence
+  that the packages do not exist in upstream distribution repositories.
+- Official manifest preflight for
+  `https://static.rust-lang.org/dist/channel-rust-1.100.1.toml` and installer host
+  `https://sh.rustup.rs` both failed with curl exit35:
+  `SSL_ERROR_SYSCALL`. These hosts are not reachable from this sandbox under its
+  current egress setup. No installer script was downloaded/executed.
+- Official GitHub Rust1.100.1 release exists but has no uploaded binary assets;
+  a source archive alone is not a bootstrap compiler/Cargo installation.
+
+Result: **local Cargo/Rust installation NOT completed**. No TLS verification was
+disabled,no random binary mirror used,no pin downgrade,source bootstrap,system
+package change or Cargo.lock regeneration. Do not claim installation or local
+Rust test success. Backend2 exact-head CI48471493248 remains ALL5 SUCCESS at
+108c1cb;that compiler evidence is still remote,not local.
+
+To unblock: make the official Rust distribution host reachable,or provide official
+Linux x86_64 Rust1.100.1 toolchain/component archives with verifiable provenance/
+checksums (rustc,cargo,std,rustfmt,clippy). Then install the pinned toolchain and
+run core tests `cargo test --manifest-path src-tauri/Cargo.toml
+--no-default-features --locked`,canonical fmt and strict headless Clippy. Native
+WebKitGTK/display/install checks and Windows verification remain separate;local
+Cargo alone does not certify them. Existing PR2 stays draft,no merge/release.
+
+## Option1 selected — CI-first development with bounded caches
+
+User explicitly chose option1:continue through working CI rather than block all
+Rust work on sandbox egress. This is NOT a local Cargo installation or permission
+to skip platform checks. Existing local-setup evidence above is published with
+this workflow change;old 'saved locally only' wording records the earlier check.
+PR2 stays draft,no merge/release/deploy/provider/send activation.
+
+Workflow cache design:
+
+- Official actions/cache6.1.0 restore/save pinned to commit
+  55cc8345863c7cc4c66a329aec7e433d2d1c52a9,manifest/runtime/outputs reviewed via
+  GitHub API. Node24 action on hosted runners,no new application dependency.
+- Registry index/archive/source cache plus only target debug/release .fingerprint,
+  build and deps directories. No whole CARGO_HOME/rustup cache,credentials/config,
+  git auth/advisory DB,user DB/workspaces,incremental directories,final executable
+  or bundle cache. Bundles are rebuilt and uploaded every native run.
+- Keys separate OS image label,architecture,headless/native lane,Rust/Cargo verbose
+  fingerprint and hosted ImageOS/ImageVersion,toolchain/manifest/lock/workflow hash,
+  plus app/test/migration/frontend/build-input hash. Missing image metadata uses
+  per-run/attempt identity rather than cross-run reuse. Restore fallback stays in
+  the SAME image/compiler/lane/lock graph;no cross-OS/lock/toolchain fallback.
+- CARGO_INCREMENTAL=0 avoids generating unpersisted incremental state;compiler
+  artifacts are an optimization only. Cargo fetch/tests/Clippy remain --locked,
+  fmt/tests/audit/packaging/lock guard always execute,never conditional on cache.
+- cargo-deny0.22.3 is installed --locked to an isolated RUNNER_TEMP root on an exact
+  tool-cache miss. Only its bin directory is cached;no global Cargo install
+  metadata or other binaries. Key includes OS/arch/compiler/image/version/graph;
+  no partial fallback. Exact executable --version is checked EVERY run,including
+  cache hits;wrong/missing binary fails. Direct selected executable performs the
+  same locked check (upstream CLI parsing reviewed),not an arbitrary PATH binary.
+- Tool cache saves only after successful version check;build cache saves only
+  after successful checks. Advisory DB is NOT cached;no --offline/disable-fetch or
+  advisory/license waiver. GitHub's ref/base cache visibility remains in force;
+  caches are not a secret vault,signature,security attestation or privileged
+  trust channel. No token permission increase,force-push,new branch or secret.
+- Cold/warm exact-hit state is reported as short check notices. Cache misses and
+  eviction must lead to normal builds,not skipped tests;space/speed are not
+  guaranteed. Bump cache epoch/pin to discard an invalid archive,not bypass checks.
+
+Local checks:Prettier/YAML parse/all Bash syntax PASS;static comparison proves same
+five jobs,matrices,timeouts,read-only permissions and unconditional mandatory
+fetch/fmt/test/Clippy/package commands. Shell guard tests with synthetic binaries
+cover correct/wrong/missing tool version and nonzero install/audit exit propagation.
+These are workflow harness tests,NOT local Rust execution. PyYAML6.0.3 installed
+only under ignored .cache/ci-yaml for validation,no app dependency/lock changes.
+Cold population and same-commit warm rerun still require actual CI observation;
+latest PR2 checks/notes are authoritative. Do not claim speedup or cache hits
+from YAML alone. This slice changes CI/docs only,not credential/network/runtime.

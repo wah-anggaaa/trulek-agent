@@ -424,3 +424,34 @@ Only exit annotation available,root cause not yet known. Do not call all5 green.
 6a0dda8 adds bounded25line escaped diagnostics to the existing pinned/locked tool
 install,no bypass/retry/version change/continue-on-error. PR2 now8existing-file
 delta (workflow added),not7. Await diagnostic/latest checks;no PR2 merge/release.
+
+## Local toolchain setup check after user correction
+
+Cargo belongs at development setup,not the final stage. Actual installation
+preflight now performed:Rust/Cargo/rustup absent;C/C++/make present;no apt candidates
+in local metadata or cached Debian archives. Official static.rust-lang.org pinned
+manifest and sh.rustup.rs both failed curl35 SSL_ERROR_SYSCALL. Official GitHub
+Rust1.100.1 release has no binary assets. Therefore local installation is BLOCKED,
+NOT completed;no installer executed,TLS bypass,unverified mirror,pin/dependency/
+lock/system-package change. Need official download access or verified official
+Linux x86_64 toolchain archives,then run local --locked core tests/fmt/Clippy.
+Details in backend.md. Existing Backend2 CI48471493248 at108c1cb ALL5PASS remains
+remote evidence,not a local pass;PR2 draft unchanged. Setup note saved locally,
+not committed/pushed just to trigger another native rebuild.
+
+## Option1 — CI-first and cache validation
+
+User selected CI-first continuation. Publish earlier official-host setup blocker
+notes with current cache work,not as a claimed local install. Existing workflow
+adds pinned official cache6.1.0 restore/save,OS/image/compiler/lock/lane isolation,
+bounded registry/target directories and exact-version isolated cargo-deny binary
+cache. No credentials/config/advisory/user-data/final-bundle cache,no broader
+permissions. All five jobs/tests/fmt/Clippy/locked audit/package/lock guards remain;
+only pinned tool compilation can be skipped on exact cache hit after which its
+version and actual audit still run. Build cache save only on success.
+
+Local YAML/Bash/static gate preservation and synthetic tool-version/failure-exit
+tests PASS,format/diff PASS;no local Rust pass. Next observe cold run then same
+commit successful warm rerun/cache notices and timings;no unmeasured speed claim.
+PR2 remains draft,Backend2 incomplete. Next functional work is OS secret store,
+origin binding/no plaintext fallback,then HTTP-SSE/recovery/native event wiring.
