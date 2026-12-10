@@ -80,17 +80,26 @@ Cold/warm verification and current results are tracked on draft PR2;do not assum
 a cache hit or guaranteed speedup. See backend.md for cache boundaries and setup
 evidence. No provider/send/secret integration is enabled by this workflow change.
 
-## Backend2 credential boundary (incomplete)
+## Backend2 adapters (not activated)
 
-The backend now has an injectable credential-store boundary with bounded,redacted,
-non-serializable keys and immutable provider/origin-bound config snapshots.
-Tests use synthetic in-memory fault injection only;**no Windows/Linux OS-store
-adapter is registered yet**,and there is no environment/file/SQLite fallback.
-Metadata clearing and credential deletion are distinct;existing leases are not
-revoked by deletion. Guaranteed memory zeroization and actual HTTP/TLS/redirect/
-cancellation handling remain gates,not claims. No new IPC or provider activation;
-send remains disabled. See [backend details](docs/backend.md) for exact boundaries
-and [acceptance](docs/acceptance.md) for actual checks,not inferred readiness.
+Backend-only adapters now implement Windows Credential Manager and Linux Secret
+Service (DH-encrypted session),plus fixed-origin HTTPS chat-completions streaming.
+They are **not registered in desktop startup/IPC**;send remains disabled. There is
+no environment/file/SQLite key fallback. Owned Secret buffers zeroize on drop;
+that is not a guarantee about every HTTP/DBus/OS copy or protected process memory.
+Linux Secret Service currently bounds returned keys after upstream DBus decoding;
+strict preallocation bounds remain a pre-activation gate.
+
+HTTP uses system certificate verification,no proxy/redirect/automatic retry or
+auto-decompression,deadline/cancel polling,context/output/event/wire limits,and
+requires SSE `[DONE]` rather than treating EOF as success. Real loopback mock HTTP
+and ephemeral native-store CI tests are separate from manual installed-app smoke.
+Test-only loopback injection is not exposed in production. Hard cancellation/
+shutdown bounds during OS DNS/TLS are not yet certified;live registration stays
+blocked. Deleting/rotating a key
+does not revoke an existing lease;owner/recovery/revocation and native send/stop/
+events integration are still pending. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
+and draft PR2 for exact latest-head evidence and remaining release gates.
 
 ## Checks
 

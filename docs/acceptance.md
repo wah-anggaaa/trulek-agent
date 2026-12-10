@@ -4,6 +4,18 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
+### Larger batch — adapter source exists,activation still blocked
+
+- [x] Implement explicit Windows credential APIs/Linux DH Secret Service adapter and owned-buffer zeroization;not startup registered.
+- [x] Implement fixed-origin bounded HTTP/SSE with no proxy/redirect/retry/decompression and real loopback fault/deadline/cancel tests.
+- [x] Recover genuine isolated-CI Cargo.lock candidate by checked SHA;remove temporary resolver;required gates stay locked/read-only.
+- [x] New-source headless Windows/Linux+frontend pass at1614f6f/run48482878851 after fixing runtime-init failure,not skipping tests.
+- [x] Source d94c514/run48485497781 ALL5 SUCCESS:actual native Windows credential roundtrip,Linux DH Secret Service roundtrip+locked test,18HTTP/zeroize tests,60chat+4doctests,fmts/strictClippy/locked audit/packages/artifacts/lock guards. Activation gates below remain unchecked.
+- [ ] Strict Linux DBus preallocation bound,native prompt/error/latency and all upstream-copy hygiene review before activation.
+- [ ] Hard cancellation/concurrency/shutdown bounds for DNS/TLS,not just tested loopback header/body polling.
+
+### Earlier credential boundary checkpoint
+
 - [x] Implement injected credential boundary and fixed provider-origin identities,without fallback/adapter registration.
 - [x] Add18 regression tests (60chat total) and4 compile-fail doctests for secret/lease non-Clone/non-Serialize;real Windows/Linux headless/native CI48479753028 at d5d0936 PASS.
 - [x] Local SQL23/frontend13/lint/typecheck/format/diff pass;not local Rust execution.
@@ -29,16 +41,19 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] Draft PR2 published after ancestry-only main synchronization;8existing-file delta after CI install diagnostics (initially7).
 - [x] Historical metadata/cache validation reached ALL5 SUCCESS at a4f6d64/run48477022128. Earlier1727de1 tool-install root cause remains unknown;new credential-boundary source requires its own CI evidence above.
 - [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
-- [ ] Implement/test actual Windows/Linux OS credential store,no plaintext fallback.
-- [ ] Bounded HTTP/SSE + real local mock HTTP server,faults/deadline/cancel tests.
+- [x] Implement explicit Windows/Linux OS-store adapters,no app plaintext fallback;ephemeral native roundtrip/locked CI verified d94c514. Production registration and strict native-read/prompt/hygiene gates remain open above.
+- [x] Implement HTTP/SSE byte/event/context limits and real loopback fault/header-body deadline/cancel tests;d94c514 all5 CI PASS.
+- [ ] Certify all DNS/TLS/shutdown cancellation and native-store allocation/latency before treating adapter as production-ready.
 - [ ] Owned restart recovery,panic/diagnostic/resource-lifecycle secret-safe gates.
 - [ ] Native send/stop/events integration,then UI enablement/platform tests.
 
 The earlier metadata slice did not accept/store credentials or grant network I/O.
 The new credential boundary accepts owned secret bytes in trusted Rust only;no native
-adapter/startup/IPC/network integration exists yet. See current checkpoint above.
+adapter startup/IPC registration exists yet. Explicit native+HTTP adapter source now
+exists;see larger-batch status above,not the historical checkpoint.
 Fixed presets only;custom-origin support not yet implemented. Model metadata is
-plaintext local data,not an encrypted vault. No new IPC/dependency/schema/lock/UI.
+plaintext local data,not an encrypted vault. No new IPC/schema/UI;larger batch
+adds pinned dependencies and reviewed Cargo.lock as recorded in backend.md.
 Draft PR2 is OPEN after authorized publication. Its headless new-code tests and frontend passed in CI48469939056;native/latest docs HEAD follow live checks. Backend2 remains INCOMPLETE;no PR2 merge/release permission.
 
 ## Current publication / audit gate

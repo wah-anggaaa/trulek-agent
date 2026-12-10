@@ -958,3 +958,154 @@ actual OS secure stores and all previously listed memory/HTTP/lifecycle gates
 No live provider,IPC,key input UI,network,dependency/schema/lock changes. PR2
 still OPEN DRAFT,no merge/release/deploy/manual native smoke pass. Follow-up docs
 only update evidence;they do not change tested source/workflow/build inputs.
+
+## Backend2 larger batch — explicit OS adapters and HTTP/SSE
+
+New chat/native_credentials.rs and chat/http.rs are opt-in backend modules,not
+startup/IPC registration. Default UnavailableProvider and disabled send remain.
+No real provider is contacted by tests,no user key is required. Earlier boundary
+checkpoints above are historical;actual adapter code now exists but activation/
+release gates below remain open. This batch does NOT declare Backend2 complete.
+
+### Native credential operations
+
+- Windows uses pinned windows-sys0.61.2 Win32 Credentials APIs directly. Fixed
+  service+origin target;CredRead blob null/length validation before copy;RAII
+  zeroizes bounded native blob before CredFree. CredWrite replaces one generic
+  current-user/local-machine-persistent item,never delete-before-write. Owned
+  write copy zeroizes on drop. Not-found read→None/delete→success;access denied/
+  no-logon-session/other failures map to fixed categories,never native strings.
+- Linux uses pinned secret-service6.0.0 with rt-tokio+crypto-rust,no plain-session
+  feature/fallback. DH encrypted session and default collection only;check locked
+  collection/item without calling unlock;duplicate matches fail corrupt. Update
+  existing item in place;create only when absent;delete one matching entry. No
+  collection auto-creation,other-store search,CLI/env-key/file fallback or retry.
+- Linux async operation has5s deadline on a joined dedicated runtime thread;no
+  detached per-operation worker. Native operations serialize per process;this
+  does NOT provide cross-process exclusive ownership. Timeouts may have uncertain
+  write completion;there is no automatic retry or atomic config+key transaction.
+- IMPORTANT:secret-service/zbus allocates/decodes before our4096-byte validation.
+  This is an application post-decode cap,NOT strict native-message preallocation
+  protection. Upstream session/crypto/HTTP/native copies are not all proven wiped.
+  Windows synchronous OS-call latency and unexpected Linux create/delete prompts
+  are not certified by async timeout alone. These remain activation review gates.
+- Secret now owns zeroize1.9.2 Zeroizing<Vec<u8>>:normal and rejected input buffers
+  zeroize on drop. Temporary Bearer construction buffer also zeroizes;HeaderValue
+  is sensitive-marked. No claim of locked memory,crash dump/swap protection or
+  complete request-header/library-copy zeroization. Old leases remain snapshots.
+
+### HTTP and SSE policy
+
+- reqwest0.13.5 with explicit rustls feature/default-features=false;system trust
+  verification,backend fixed HTTPS endpoint,parsed ACTUAL origin compared to lease
+  before constructing authorization. No arbitrary URL/header/proxy/config input.
+- Explicit no_proxy,redirect none,retry never,referer false,and no gzip/brotli/
+  deflate/zstd,including defense against Cargo feature unification. No cookie jar,
+  file attachments,tools,system prompts or automatic workspace content ingestion.
+- Owned current-thread Tokio runtime per stream. Future creation AND polling run
+  under that runtime;25ms deadline/cancel polling preserves the same in-flight
+  future (no retry/restart).5s connect timeout and bounded total deadline. Caller
+  must use synchronous worker context,not nest in an already-running async task.
+- Raw context ≤262144bytes,input ≤65536,≤20completed history pairs;only alternating
+  user/assistant messages and model/stream JSON fields. Locale validated,not
+  turned into system authority. HTTP401/403→auth,429→rate_limit,3xx→protocol,
+  other non200→io;body/native/URL diagnostics never become error codes. MIME must
+  be text/event-stream;encoded/oversized declared body rejected.
+- Decoded body wire ≤1MiB,event/unterminated line ≤65536bytes,≤4096events,text
+  ≤262144bytes. SSE handles BOM,comments,CRLF/LF/CR,multiline data and fragmented
+  UTF8. Exact [DONE] required;EOF or finish_reason alone never implies success.
+  Reject malformed JSON/UTF8,wrong role/choice/index,tools/function calls/refusal,
+  NUL,text after stop. Length finish_reason→output_limit;other non-stop reasons
+  fail protocol. Strict provider-dialect subset,not arbitrary SSE compatibility.
+- Request factory for tests is private cfg(test),loopback-IP-only,hard-coded fake
+  key. It cannot accept a live lease/secret or become a production HTTP override.
+  Real mock server tests cover request/header/body shape,UTF8/framing/status/MIME,
+  redirects not followed,EOF/partial/deadline/header cancellation/body stall,
+  limits and actual existing SQLite runner persistence. No external inference.
+  TLS handshake/root validation on real supported desktops is still untested;
+  HTTPS client configuration plus HTTP mock success is NOT that certification.
+
+### Build/dependency evidence and remaining tests
+
+Reviewed tagged upstream manifests/APIs for reqwest0.13.5,zeroize1.9.2,
+secret-service6.0.0 and Windows credential wrapper APIs;keyring-core/windows/zbus
+store crates reviewed but NOT added. Exact new direct pins in Cargo.toml;no random
+binary installer/mirror,no dependency downgrade or advisory/license waiver.
+Temporary read-only CI candidate resolver at92b1dc0/run48482238472 used cargo
+update --workspace in a disposable copy (required checkout jobs stayed --locked).
+Recovered gzip/base64 from bounded check annotations and verified SHA256
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0;
+131440-byte lock,515packages versus442,no removals,all previous registry checksums
+unchanged.73new graph entries are TLS/crypto/DBus/platform prerequisites,not all
+runtime-loaded on both platforms. Temporary resolver removed;no extra job or
+write permission remains. Required normal jobs/matrices/timeouts/lock guards kept.
+
+Adds18 HTTP/zeroize library tests plus Linux missing-bus subprocess test,and
+explicit ignored-by-default native roundtrip/locked tests. Native jobs MUST
+execute roundtrip using --ignored --exact on ephemeral Windows and a dedicated
+Linux dbus-run-session/Gnome-keyring with isolated XDG data/config and synthetic
+stdin password;Linux then verifies locked-store failure. They are not waived or
+silently treated as passing because ignored by default. No implicit developer
+keychain mutation;roundtrip refuses to overwrite existing items and cleans its
+synthetic entry. Frontend unit/SQL checks remain unchanged.
+
+First source run48482430208 atf0ea49d correctly FAILED tests:Reqwest initialized
+reactor-dependent send work before runtime entry. Fixed1614f6f by constructing the
+future inside owned runtime,not by ignoring tests/retrying or changing pins. New
+run48482878851 headless Windows/Linux and frontend PASS at time of writing;native
+credential/full build/audit/package result still PENDING. This is remote Rust,
+not local Cargo (still absent). Full latest-head CI/PR2 result is authoritative.
+
+Next activation gates:strict Linux allocation/native-error/prompt review,
+owned buffers versus upstream-copy hygiene,exclusive application ownership and
+orphan recovery,panic/resource cleanup and active-lease revocation coordination,
+then native IPC send/stop/events and UI. Installed-app smoke,SBOM/full native
+notices/compliance remain mandatory before release. PR2 OPEN DRAFT,no merge,
+release/deploy or real credentials/provider/send activation authorized here.
+
+Native Windows diagnostic follow-up:run48483948159 at759feba identified a real
+cross-platform MOCK server bug,not provider timeout logic:accepted Windows socket
+inherited nonblocking mode,read failed WouldBlock10035,server closed and client
+correctly reported Io before deadline. Fix explicitly sets the accepted fixture
+socket blocking before bounded reads. No timeout expectation/retry/ignore/pin
+change. Linux run completed full native tests+Secret Service roundtrip/locked,
+audit,deb/AppImage/artifacts/lock guards successfully. Windows native credential
+step had not run because earlier tests failed;do not mark it passed yet.
+
+Additional pre-activation transport limit:request/header/body polling deadlines
+are exercised by loopback tests,NOT proof that every OS DNS/TLS/shutdown phase is
+hard-cancellable. Reqwest default DNS may use blocking resolver work;dropping the
+owned Tokio runtime can wait for blocking tasks. Bounded resolver concurrency and
+bounded shutdown/cancellation during DNS/TLS MUST be resolved/tested before live
+registration. Do not describe current adapter as a universal end-to-end hard
+real-time deadline guarantee. No live provider is wired while these gates remain.
+
+### Larger-batch verified source outcome — d94c514/run48485497781
+
+GitHub API verifies ALL5 SUCCESS at source d94c514cbeb0e0cf1ff465ee656face3f937143b;
+watcher exited0. Headless and native Windows/Linux compile/test/doctest/fmt/strict
+Clippy,locked fetch,exact cargo-deny0.22.3 version+online audit,frontend SQL23/unit13/
+browser5,deb/AppImage/NSIS builds,new bundle artifacts and lock guards all PASS.
+Native Windows roundtrip actually ran (not just an ignored default test). Linux
+explicit isolated Secret Service roundtrip AND locked-store tests also ran and
+passed;Linux default missing-bus subprocess test passed.18 HTTP/zeroize library
+tests plus existing60chat and4compile-fail doctests run under real Cargo. Tests
+use synthetic credentials and local HTTP only,not external inference.
+
+Observed job times (not a performance guarantee):
+
+- frontend: 1m16s
+- native (windows-2022, nsis): 15m05s
+- native (ubuntu-24.04, deb,appimage): 4m37s
+- Rust backend (no desktop libraries) (windows-2022): 3m11s
+- Rust backend (no desktop libraries) (ubuntu-24.04): 0m51s
+
+Identified failures were fixed,not ignored:Tokio send-future creation placement,
+then Windows mock accepted-socket nonblocking inheritance. All assertions/timeout
+expectations retained. Temporary resolver is gone;native-test diagnostic wrapper
+preserves original exit code with bounded escaped failure text. No release or
+activation entitlement follows from these passing tests. Linux preallocation,
+DNS/TLS cancellation/teardown,upstream-copy hygiene,prompt/latency/uncertain write
+review and owned recovery/revocation/IPC gates ABOVE REMAIN OPEN.
+PR2 stays OPEN DRAFT,send disabled,manual installed-native smoke not passed.
+Evidence follow-up edits only existing docs/README,not tested source/lock/workflow.

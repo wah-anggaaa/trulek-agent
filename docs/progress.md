@@ -532,3 +532,26 @@ OS copies. Config leases still snapshots;no global revocation/exclusive-owner
 recovery/native send-stop-events integration yet. Batch not Backend2 completion;
 PR2 remains draft,no merge/release/deploy. Existing manual native smoke and native
 artifact notice/SBOM/compliance gates remain before release.
+
+### Larger-batch source CI verified
+
+Source d94c514/run48485497781 ALL5 SUCCESS,API verified+watcher0. Windows actual
+Credential Manager save/read/rotate/delete test PASS;Linux isolated DH Secret
+Service roundtrip and locked-store tests PASS,missing-bus child PASS.18new HTTP/
+zeroize unit tests plus60chat/4doctests,canonical fmt,strict Clippy,locked audit,
+frontend SQL23/unit13/browser5 and native deb/AppImage/NSIS/artifact/lock guards PASS.
+Local Cargo remains absent;these are real REMOTE tests,not local compilation.
+
+Debugged actual failures:send() initialized reactor outside runtime (fixed1614f6f);
+Windows accepted mock sockets inherited nonblocking mode,WouldBlock closed the
+fixture and yielded Io (diagnosed759feba,fixed d94c514). No skipped assertion,
+retry,timeout relaxation,dependency downgrade or audit waiver. Resolver diagnostics
+and native test diagnostics preserve failure statuses;temporary resolver removed.
+
+Batch implements native credentials and an HTTP/SSE candidate with real local
+fault tests;Backend2 is STILL INCOMPLETE/live registration blocked. Known gates:
+Linux DBus preallocation,DNS/TLS/teardown hard cancellation and bounded blocking
+resolver resources,upstream-copy/native-prompt/latency review,exclusive owner/
+recovery/active-key revocation/native send-stop-events. Installed-app smoke and
+native notice/SBOM/compliance still required before release. PR2 draft,no merge/
+release/deploy,UI/send unchanged. Follow-up evidence commit docs-only.
