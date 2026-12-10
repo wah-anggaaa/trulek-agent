@@ -847,3 +847,29 @@ checks pass. Fixed a test race by waiting for the existing React viewport clamp
 before recording a resize baseline (no product resize assertions removed).
 R09 screenshots and an actual UI GIF were captured outside Git with readable names.
 No backend/IPC/dependency changes; native/manual/live-provider gates unchanged.
+
+## UI revision 10 — remove footer dividers, floating Settings, supplied logo
+
+Removed the actual internal separator borders above both panel footers and above
+the sidebar language/folder region (the remaining R09 issue identified in the
+user's crops). Outer panel frames, footer icon placement, shared composer baseline
+and reserved-space/resizable panel animation remain unchanged.
+
+Settings now opens as a native top-layer modal over chat without reflow. It has a
+persisted ID/EN preference, safe in-dialog save errors, Tab/Shift+Tab wrapping,
+background inertness, Escape/close/outside-click dismissal and trigger focus
+restoration. Closing preserves the chat draft and panel state. Reduced motion is
+respected. Agent/model settings remain explicitly unavailable, not fake controls.
+
+Replaced the hand-drawn mark with the owner-supplied silhouette from
+`trulek-logo/trulek-bird-mark.svg`; geometry retained, sage palette applied.
+Sidebar and favicon share the SVG; configured desktop PNG/ICO assets were rebuilt
+with the Tauri icon tool and palette framing. Notices no longer claim original
+artwork or an unverified MIT grant; artwork redistribution terms remain a release
+check.
+
+Build/typecheck/lint, unit15 and browser15 pass. Browser coverage includes actual
+zero-width footer borders, overlay/no-reflow, focus/inert/draft, dismissal, language,
+reduced motion and ID/EN Axe at 900/1568px, plus prior overlap/resize/reversal tests.
+R10 screenshots captured from Chromium outside Git. No backend/IPC/dependency
+changes; native installed-app/manual/live-provider gates remain outstanding.

@@ -16,6 +16,8 @@ const screenshotTitles: Record<string, string> = {
   'panel_mid-close': 'Panel Mengecil',
   footer_unified_compact: 'Panel Menyatu Compact',
   footer_unified_reader: 'Panel Menyatu dan Berkas',
+  settings_id: 'Pengaturan Floating ID',
+  settings_en: 'Pengaturan Floating EN',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
@@ -23,7 +25,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R09 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R10 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -250,7 +252,7 @@ test('headerless navigation, sidebar branding/language and smooth icon-anchored 
   await expect(page.locator('main > nav')).toBeVisible()
   await page.locator('.left-toggle').click()
   await expect(page.locator('.sidebar .brand')).toBeVisible()
-  await expect(page.locator('.sidebar .brand svg')).toHaveCount(1)
+  await expect(page.locator('.sidebar .brand-mark')).toHaveCount(1)
   await expect(page.locator('.sidebar select')).toBeVisible()
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
   await page.evaluate(() => {
@@ -449,6 +451,16 @@ for (const width of [900, 1568]) {
         ).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none'])
       }
     }
+    for (const selector of ['.sidebar-bottom', '.panel-footer']) {
+      for (const element of await page.locator(selector).all()) {
+        expect(
+          await element.evaluate((el) => {
+            const s = getComputedStyle(el)
+            return [s.borderTopWidth, s.borderBottomWidth, s.backgroundColor, s.boxShadow]
+          }),
+        ).toEqual(['0px', '0px', 'rgba(0, 0, 0, 0)', 'none'])
+      }
+    }
     await openSample(page)
     await page.getByRole('button', { name: 'README.md', exact: true }).click()
     for (const selector of [
@@ -465,5 +477,77 @@ for (const width of [900, 1568]) {
       ).toEqual(['rgba(0, 0, 0, 0)', '0px', '0px'])
     }
     await evidence(page, width === 900 ? 'footer_unified_compact' : 'footer_unified_reader')
+  })
+}
+
+for (const width of [900, 1568]) {
+  test(`settings floats above chat, traps focus, saves language and closes safely at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf tidak boleh hilang')
+    await page.locator('.left-toggle').click()
+    await page.locator('.right-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    expect(
+      await page.locator('.brand-mark').evaluate((el) => getComputedStyle(el).maskImage),
+    ).toContain('/trulek-mark.svg')
+    const logo = await page.request.get('/trulek-mark.svg')
+    expect(await logo.text()).toContain('M 493 28 L 463 27')
+    const before = await page.locator('main').boundingBox()
+    const trigger = page.locator('[aria-controls="settings-dialog"]')
+    await trigger.click()
+    const modal = page.getByRole('dialog', { name: 'Pengaturan' })
+    await expect(modal).toBeVisible()
+    expect(await modal.evaluate((el) => el.matches(':modal'))).toBe(true)
+    expect(await page.locator('main').boundingBox()).toEqual(before)
+    await expect(modal.getByRole('button', { name: 'Tutup pengaturan' })).toBeFocused()
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
+        true,
+      )
+    }
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(modal.getByRole('combobox')).toBeFocused()
+    await page.locator('.left-toggle').evaluate((el: HTMLButtonElement) => el.focus())
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
+      true,
+    )
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 900) await evidence(page, 'settings_id')
+    await modal.getByRole('combobox').selectOption('en')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 1568) await evidence(page, 'settings_en')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await expect(trigger).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
+      'Draf tidak boleh hilang',
+    )
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    await trigger.click()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(trigger).toBeFocused()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await trigger.click()
+    expect(
+      await page.locator('#settings-dialog').evaluate((el) => getComputedStyle(el).animationName),
+    ).toBe('none')
+    await page.mouse.click(5, 5)
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await expect(trigger).toBeFocused()
   })
 }

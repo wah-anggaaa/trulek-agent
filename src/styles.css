@@ -85,9 +85,13 @@ select {
   font-weight: 750;
   gap: 8px;
 }
-.brand svg {
-  width: 25px;
-  height: 30px;
+.brand-mark {
+  display: block;
+  flex-shrink: 0;
+  width: 29px;
+  height: 38px;
+  background: currentColor;
+  mask: url('/trulek-mark.svg') center / contain no-repeat;
 }
 .main-navigation {
   display: flex;
@@ -458,7 +462,7 @@ select {
   gap: 10px;
   margin-top: auto;
   padding: 12px;
-  border-top: 1px solid var(--border);
+  border: 0;
 }
 .sidebar-folder-action {
   display: flex;
@@ -782,8 +786,10 @@ select {
   display: flex;
   align-items: center;
   gap: 6px;
-  border-top: 1px solid var(--border);
-  padding: 0 52px 0 14px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 1px 52px 0 14px;
   color: #aaba99;
   font-size: 9px;
 }
@@ -1017,5 +1023,89 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Settings is intentionally a top-layer overlay: it never reserves chat columns. */
+.settings-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(680px, calc(100vw - 48px));
+  max-height: calc(100dvh - 64px);
+  padding: 28px;
+  overflow: auto;
+  border: 1px solid #4c4439;
+  border-radius: 20px;
+  background: #211f1b;
+  color: #e7e1d8;
+  box-shadow: 0 24px 100px #0009;
+}
+.settings-dialog[open] {
+  animation: settings-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.settings-dialog::backdrop {
+  background: #08070699;
+  backdrop-filter: blur(3px);
+}
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.settings-heading h2 {
+  font-size: 24px;
+  font-weight: 600;
+  margin: 6px 0 0;
+}
+.settings-dialog p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.9;
+}
+.settings-section {
+  margin-top: 26px;
+}
+.settings-section h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.settings-language {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.settings-language > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-language select {
+  border: 0;
+  border-bottom: 1px solid #625b4f;
+  border-radius: 0;
+  background: transparent;
+  color: #e7e1d8;
+  padding: 8px 0;
+}
+.settings-language option {
+  background: #211f1b;
+}
+.settings-dialog .settings-error {
+  color: #f1b4a1;
+}
+@keyframes settings-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }

@@ -337,3 +337,14 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Retain outer panel borders, focus/resize, smooth reversal and no composer overlap.
 - [x] Build/lint, unit14/browser13 pass; aligned/flush/unboxed states at 900/1568px verified.
 - [ ] Native/manual desktop and live-provider verification remain outstanding.
+
+## Floating Settings and supplied logo — revision 10
+
+- [x] Remove the R09 footer and sidebar-bottom internal separator borders; keep outer frames.
+- [x] Settings overlays chat without reserving layout space or discarding the draft.
+- [x] Persist ID/EN before changing UI; safe errors remain visible inside the dialog.
+- [x] Keyboard focus wrapping/inert background; Escape, close and outside-click dismissal restore focus.
+- [x] Supplied bird geometry replaces hand-drawn sidebar/favicon/desktop icon artwork.
+- [x] Build/lint, unit15/browser15 pass, including ID/EN Axe, 900/1568px and reduced motion.
+- [ ] Confirm supplied artwork redistribution terms before release.
+- [ ] Native installed-app/manual and live-provider verification remain outstanding.

@@ -1,6 +1,8 @@
 # Third-party notices
 
-TRULEK's original code and original bird mark are MIT licensed. This does **not** relicense dependencies, fonts, reference screenshots, runtimes, or external services.
+TRULEK's original code is MIT licensed. This does **not** relicense supplied artwork, dependencies, fonts, reference screenshots, runtimes, or external services.
+
+The bird silhouette in `public/trulek-mark.svg` and the derived desktop icons was supplied by the project owner from `trulek-logo/trulek-bird-mark.svg`. Path geometry is retained; only palette color and icon framing were adapted. No separate artwork license declaration accompanied the SVG, so its inclusion is not an assertion of original authorship or an MIT grant. Confirm redistribution terms before release.
 
 ## Frontend runtime
 

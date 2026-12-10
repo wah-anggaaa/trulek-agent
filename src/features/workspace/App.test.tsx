@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
@@ -47,7 +47,7 @@ describe('workspace flow', () => {
     await user.type(input, 'Tinjau kode ini{Enter}tanpa mengubahnya')
     expect(input).toHaveValue('Tinjau kode ini\ntanpa mengubahnya')
     expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
-    expect(screen.getByText('Agent belum terhubung')).toBeVisible()
+    expect(container.querySelector('#chat-availability')).toHaveTextContent('Agent belum terhubung')
     expect(api.readText).not.toHaveBeenCalled()
     expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
@@ -149,5 +149,50 @@ describe('workspace flow', () => {
     expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
     expect(screen.getByRole('tab', { name: /Preview/ })).toBeDisabled()
     expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeDisabled()
+  })
+  it('opens settings and saves locale only after success, with safe in-dialog failure feedback', async () => {
+    // jsdom lacks native dialog methods; modal focus/inert behavior is tested in Chromium.
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value() {
+        this.setAttribute('open', '')
+      },
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value() {
+        this.removeAttribute('open')
+      },
+    })
+    try {
+      const api = bridge()
+      const user = userEvent.setup()
+      render(<App bridge={api} />)
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
+      )
+      const trigger = screen.getByRole('button', { name: 'Pengaturan' })
+      await user.click(trigger)
+      const modal = screen.getByRole('dialog', { name: 'Pengaturan' })
+      await user.selectOptions(within(modal).getByRole('combobox'), 'en')
+      await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
+      await waitFor(() => expect(document.documentElement.lang).toBe('en'))
+      vi.mocked(api.setLocale).mockRejectedValue({
+        code: 'storage',
+        message: 'never-show-this-secret',
+      })
+      await user.selectOptions(within(modal).getByRole('combobox'), 'id')
+      expect(await within(modal).findByRole('alert')).toHaveTextContent(
+        'Local preferences could not be saved',
+      )
+      expect(document.documentElement.lang).toBe('en')
+      expect(screen.queryByText(/never-show-this-secret/)).not.toBeInTheDocument()
+      await user.click(within(modal).getByRole('button', { name: 'Close settings' }))
+      expect(trigger).toHaveFocus()
+      expect(modal).not.toHaveAttribute('open')
+    } finally {
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+    }
   })
 })

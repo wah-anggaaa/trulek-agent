@@ -66,6 +66,9 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   }
   const [draft, setDraft] = useState('')
   const [sampleDialog, setSampleDialog] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsDialog = useRef<HTMLDialogElement>(null)
+  const settingsButton = useRef<HTMLButtonElement>(null)
   const [panelWidths, setPanelWidths] = useState({ left: 272, right: 300 })
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
   const [resizing, setResizing] = useState(false)
@@ -186,6 +189,21 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     else if (dialog.current?.open) dialog.current.close()
   }, [sampleDialog])
 
+  useEffect(() => {
+    if (settingsOpen) settingsDialog.current?.showModal()
+    else if (settingsDialog.current?.open) settingsDialog.current.close()
+  }, [settingsOpen])
+  function closeSettings() {
+    setSettingsOpen(false)
+    settingsButton.current?.focus()
+  }
+  function changeLocale(value: Locale) {
+    void operate(async () => {
+      await bridge.setLocale(value)
+      setLocale(value)
+    })
+  }
+
   async function operate(action: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -298,7 +316,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           />
           <div className="sidebar-brand">
             <a className="brand" href="#main" aria-label="TRULEK">
-              <BirdMark />
+              <span className="brand-mark" aria-hidden="true" />
               <span>TRULEK</span>
             </a>
           </div>
@@ -352,11 +370,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 value={locale}
                 disabled={busy}
                 onChange={(event) => {
-                  const value = event.target.value as Locale
-                  void operate(async () => {
-                    await bridge.setLocale(value)
-                    setLocale(value)
-                  })
+                  changeLocale(event.target.value as Locale)
                 }}
               >
                 <option value="id">ID</option>
@@ -384,7 +398,14 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           <button className="navigation-tab" disabled title={t.notAvailable}>
             {t.terminal}
           </button>
-          <button className="navigation-tab" disabled title={t.notAvailable}>
+          <button
+            ref={settingsButton}
+            className={`navigation-tab ${settingsOpen ? 'selected' : ''}`}
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            aria-controls="settings-dialog"
+            onClick={() => setSettingsOpen(true)}
+          >
             {t.settings}
           </button>
         </nav>
@@ -759,6 +780,90 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         {filesPanel ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
       </button>
       <dialog
+        ref={settingsDialog}
+        id="settings-dialog"
+        className="settings-dialog"
+        aria-labelledby="settings-title"
+        aria-describedby="settings-description"
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), select:not(:disabled)',
+            ),
+          )
+          const first = controls[0]
+          const last = controls.at(-1)
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault()
+            last?.focus()
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault()
+            first?.focus()
+          }
+        }}
+        onCancel={(event) => {
+          event.preventDefault()
+          closeSettings()
+        }}
+        onClose={closeSettings}
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          if (
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom
+          )
+            closeSettings()
+        }}
+      >
+        <div className="settings-heading">
+          <div>
+            <span className="eyebrow">TRULEK</span>
+            <h2 id="settings-title">{t.settings}</h2>
+          </div>
+          <button
+            className="icon-button"
+            aria-label={t.closeSettings}
+            onClick={closeSettings}
+            autoFocus
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <p id="settings-description">{t.settingsIntro}</p>
+        <section className="settings-section" aria-labelledby="appearance-title">
+          <h3 id="appearance-title">{t.interfacePreferences}</h3>
+          <label className="settings-language">
+            <span>
+              <Globe2 size={16} />
+              {t.language}
+            </span>
+            <select
+              aria-label={t.language}
+              value={locale}
+              disabled={busy}
+              onChange={(event) => changeLocale(event.target.value as Locale)}
+            >
+              <option value="id">Bahasa Indonesia</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <p>{t.languageNote}</p>
+        </section>
+        <section className="settings-section" aria-labelledby="agent-settings-title">
+          <h3 id="agent-settings-title">{t.chatUnavailable}</h3>
+          <p>{t.settingsScope}</p>
+        </section>
+        {error && (
+          <p className="settings-error" role="alert">
+            {t[`error_${error}`]}
+          </p>
+        )}
+      </dialog>
+      <dialog
         ref={dialog}
         className="sample-dialog"
         onCancel={() => setSampleDialog(false)}
@@ -786,25 +891,5 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         </div>
       </dialog>
     </div>
-  )
-}
-function BirdMark() {
-  return (
-    <svg viewBox="0 0 44 44" fill="none" aria-hidden="true">
-      <path
-        d="M7 31c7-1 10-4 13-11l4-10 4 6 9 2-8 4c-1 8-6 13-16 12"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m17 27 9-7-3 11M21 34l-2 6m8-9-1 8M25 10l1-5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <circle cx="28" cy="16" r="1" fill="currentColor" />
-    </svg>
   )
 }
