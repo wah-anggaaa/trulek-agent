@@ -118,7 +118,22 @@ jobs:
           exit "$result"
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - name: Install pinned cargo-deny with failure diagnostics
+        shell: bash
+        run: |
+          set +e
+          export CARGO_TERM_COLOR=never
+          cargo install cargo-deny --version 0.22.3 --locked > "$RUNNER_TEMP/backend-install.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/backend-install.log"
+          if [ "$result" -ne 0 ]; then
+            details="$(tail -25 "$RUNNER_TEMP/backend-install.log")"
+            details="${details//'%'/'%25'}"
+            details="${details//$'\r'/'%0D'}"
+            details="${details//$'\n'/'%0A'}"
+            printf '::error title=Cargo deny installation detail::%s\n' "$details"
+          fi
+          exit "$result"
       - name: Dependency audit with failure annotations
         shell: bash
         run: |
