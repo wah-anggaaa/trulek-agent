@@ -974,3 +974,19 @@ jobs and Windows headless pass; Linux headless fails at chat.rs:2088 in
 unexpected `busy` (86 pass, 1 fail). Annotation inspected; cause not established.
 Do not mark native/backend CI complete or weaken its assertions. Follow-up diagnosis
 and current-head CI remain outstanding. No merge/release/deploy or live activation.
+
+## R15 — investigate intermittent ownership busy and retain worker safety
+
+R14 CI48548215514 headless Linux/Windows and frontend pass (native packaging was
+still running when inspected). This does not erase the R13 intermittent failure.
+Reproduced a matching close-only inherited-descriptor lock lifetime on Linux;
+explicit unlock permits immediate reacquisition while the duplicate stays open.
+Original CI scheduling is not proven. See backend.md for the mechanism and limits.
+
+Implemented an Arc-owned explicit-unlock guard at the existing runtime/Control
+lease boundary. Unlock occurs only on the final lease drop, including failure
+paths before runtime construction; active/detached worker Controls retain their
+locks. No timeout/retry policy change or weakened assertions. Added two
+synchronization-free duplicate-descriptor/control-clone regressions and retained
+existing real-child and stuck-worker tests. Rust CI verification is pending;
+local Cargo remains absent. No live provider/secret IPC, merge/release/deploy.

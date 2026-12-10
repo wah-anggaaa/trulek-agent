@@ -393,3 +393,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Draft/disabled Send preserved; unit29/browser23/build/lint/format/SQL23/licenses pass locally.
 - [ ] Previous R13 Linux headless CI has an unexpected busy failure (chat.rs:2088); unresolved, not a pass.
 - [ ] Current-head CI and previously outstanding installed-native/live/release gates remain required.
+
+## Ownership lease release — R15
+
+- [x] Inspect R13 failure annotations; record R14 headless Linux/Windows pass without treating it as a fix.
+- [x] Reproduce matching inherited-descriptor close-only BUSY mechanism on local Linux.
+- [x] Implement last-Arc explicit unlock, including failed storage/recovery construction paths.
+- [x] Add deterministic duplicate-descriptor/shared-exclusive and retained-Control regressions.
+- [x] Keep acquisition fail-closed, stuck-worker retention and existing process tests unchanged.
+- [ ] Rust regression execution, canonical Cargo fmt/strict Clippy and native Windows/Linux checks on changed source: CI pending; no local Cargo.
+- [ ] Exact original CI interleaving unproven; installed-native/live credential/transport/release gates unchanged.

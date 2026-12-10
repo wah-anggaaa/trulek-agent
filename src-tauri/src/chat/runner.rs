@@ -1,6 +1,6 @@
 use super::{
     provider::{Chunk, Context, Control, Failure, Provider},
-    Turn, MAX_OUTPUT_BYTES,
+    OwnershipLock, Turn, MAX_OUTPUT_BYTES,
 };
 use crate::{
     error::{AppError, Result},
@@ -150,7 +150,7 @@ fn run_prepared(
 // backend, no second HTTP server, and no new frontend/native command in this slice.
 use std::{
     collections::HashMap,
-    fs::{File, OpenOptions},
+    fs::OpenOptions,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -171,7 +171,7 @@ struct RuntimeInner {
     closed: AtomicBool,
     recovered: usize,
     // Held by every worker's Arc,not just the public handle. Never unlink this file.
-    ownership: Arc<File>,
+    ownership: Arc<OwnershipLock>,
 }
 
 /// One headless runtime, bounded to four active provider turns. Multiple runtime/process instances
@@ -322,6 +322,7 @@ impl ChatRuntime {
             std::fs::TryLockError::WouldBlock => AppError::new("busy"),
             _ => AppError::new("io"),
         })?;
+        let ownership = OwnershipLock::from_locked_file(ownership);
         let store = Storage::open(&path)?;
         let recovered = if exclusive {
             store.interrupt_orphaned_turns()?

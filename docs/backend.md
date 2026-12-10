@@ -1424,3 +1424,40 @@ Tests use IPC-contract mocks plus explicitly labelled in-memory development
 fixtures and existing production SQL tests. They do not certify installed-app
 IPC/keychain/persistence/network operation. The UI/integration slice is complete;
 secure credential activation and live Send/stream/Stop integration are not.
+
+## R15 — explicit ownership lease release, pending Rust CI
+
+Investigated CI48546438641 Linux headless failure at chat.rs:2088: immediate
+reopen after dropping an idle exclusive runtime returned `busy`. The unchanged
+R14 source passes headless Linux/Windows in CI48548215514, so a fresh pass alone
+is not evidence the intermittent issue is fixed.
+
+Locally reproduced one matching OS mechanism on Linux: a forked child inherits
+an open-file description until exec; close-only release in the parent can leave
+its flock alive until that inherited descriptor closes. CLOEXEC does not eliminate
+the pre-exec interval. A controlled child waiting on a pipe yielded BUSY after
+parent close, but immediate reacquisition after explicit unlock. This confirms
+the mechanism, not the exact scheduling/process responsible in the earlier run.
+
+Replaced Arc<File> ownership with an independent Arc<OwnershipLock>. Only the
+last process-local lease explicitly unlocks, then closes the file. RuntimeInner,
+worker Controls, retained handles and detached native/HTTP Controls keep the same
+lease lifetime; shutdown/cancel never unlock early. The wrapper is installed
+immediately after acquisition, before storage open/migration/recovery, so error
+paths also explicitly release. Unlock failure still falls back to descriptor
+close; no claim of infallible release or forced termination. The sidecar is never
+unlinked/recreated and acquisition remains nonblocking/fail-closed. These are
+cooperative locks in a trusted local directory, not a hostile-filesystem sandbox.
+Raw post-fork Rust execution/destructors in child processes are not supported.
+
+Added two deterministic Rust unit regressions (no sleeps, retry or raw fork):
+keep a try_clone descriptor open to model the shared file description; verify
+exclusive reacquisition after last lease drop for shared/exclusive owners, and
+verify cancellation/public owner drop does not unlock while a cloned Control
+still retains the lease. Existing real-child exclusion/crash recovery and
+noncooperating-worker tests remain unchanged. Local Cargo is absent; WASM rustfmt
+is only preparatory formatting, not canonical Cargo/test/Clippy validation.
+Windows/Linux headless and native CI must validate the Rust change before marking
+this slice verified. Credential entry, transport activation, streaming UI and
+installed-native/manual/compliance release gates remain unfinished. No new IPC,
+activation, dependency, schema, merge, release or deploy.

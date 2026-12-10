@@ -38,7 +38,7 @@ pub struct Control {
     deadline: Instant,
     revocations: Vec<Arc<AtomicBool>>,
     // Independent lease,not RuntimeInner:avoids an active-Control ownership cycle.
-    _owner: Option<Arc<std::fs::File>>,
+    _owner: Option<Arc<super::OwnershipLock>>,
 }
 impl Control {
     pub fn new(timeout: Duration) -> Option<Self> {
@@ -52,7 +52,7 @@ impl Control {
             _owner: None,
         })
     }
-    pub(crate) fn retain_owner(mut self, owner: Arc<std::fs::File>) -> Self {
+    pub(crate) fn retain_owner(mut self, owner: Arc<super::OwnershipLock>) -> Self {
         self._owner = Some(owner);
         self
     }
