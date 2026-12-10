@@ -435,3 +435,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Feature source 354e22f / CI48560580922 ALL5 SUCCESS: canonical Rust fmt/tests/Clippy, isolated Windows management wrapper lifecycle, frontend and native Linux/Windows audit/packages/artifacts/lock guards. Later CSS/docs follow-up CI is separate.
 - [ ] Framework/JS/native copies, JSON preallocation and synchronous OS-call latency are not certified solved.
 - [ ] Linux DBus/prompt/read gates, Windows ACL, installed-native/manual/live/release checks remain required.
+
+## R18 — pre-merge audit
+
+- [x] Whole-PR code/config/CI/notices review; Windows write/delete-only and Linux/read/live gates preserved.
+- [x] Invalid credential input can be discarded without IPC; regression added.
+- [x] Remove HTTP fixture's connect-before-100ms assumption; synchronize real-request cancellation/revocation and cover pre-connect expiry; product deadlines unchanged.
+- [x] Local unit51/browser29/SQL23, build/typecheck/lint/format/diff/licenses pass.
+- [x] Three R18 screenshots uploaded to existing Drive trulek-ss; synthetic credential captures explicitly labelled (links in progress.md).
+- [ ] Final-head canonical Rust/native/CI gate: consult PR2 exact-head checks before merge; failed e078479/CI48561837486 is not accepted evidence.
+- [ ] Installed-native/manual/live/security/compliance release checks remain deferred, not passed; no release/deploy approval.

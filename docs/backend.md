@@ -1607,3 +1607,21 @@ correction (shared model-input styling) and documentation update have separate C
 After that styling correction, build/format/diff and the four credential browser
 contracts pass locally; the full 29 browser tests already passed on feature source.
 Native/Rust functionality is unchanged by the CSS/docs follow-up.
+
+### R18 pre-merge audit remediation
+
+The whole-PR review retains the fail-closed production policy and outstanding
+activation/release limitations above. Exact-head e078479/CI48561837486 failed
+Ubuntu native in a test listener requiring acceptance before a 100ms timeout;
+frontend, both headless lanes and Windows native passed. The test-only correction
+permits expiry before connection, explicitly covers that case, and synchronizes
+cancellation/revocation after full request receipt. Listener/reads/coordination
+remain bounded; <900ms checks and product transport/deadlines are unchanged.
+Body-stall timing excludes header setup. No ignored test/retry/bypass.
+
+Credential discard now handles invalid nonempty input with a frontend regression.
+Local unit51/browser29/SQL23/build/typecheck/lint/format/diff/licenses pass;
+canonical Rust fmt/tests/Clippy/native evidence must come from final-head CI.
+PR2 records the final checks/merge result. Screenshots and honest synthetic labels
+are linked in progress.md. Merge authorization is not live activation or release
+authorization; installed-native smoke remains mandatory before release.

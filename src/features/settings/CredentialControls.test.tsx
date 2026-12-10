@@ -145,4 +145,15 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     await act(async () => pending.resolve(policy))
     expect(p.bridge.replaceProviderKey).not.toHaveBeenCalled()
   })
+  it('allows invalid or whitespace-only input to be discarded without sending it', async () => {
+    const p = props(),
+      user = userEvent.setup()
+    render(<CredentialControls {...p} />)
+    const input = await field()
+    fireEvent.change(input, { target: { value: '  invalid secret  ' } })
+    expect(screen.getByRole('button', { name: 'Simpan API key ke OS' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Kosongkan isian' }))
+    expect(input).toHaveValue('')
+    expect(p.bridge.replaceProviderKey).not.toHaveBeenCalled()
+  })
 })

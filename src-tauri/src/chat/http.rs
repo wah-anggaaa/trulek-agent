@@ -683,13 +683,90 @@ mod tests {
             std::io::ErrorKind::WouldBlock
         );
     }
+    // A short deadline may expire before the HTTP worker connects on a loaded
+    // runner. Stop the fixture when the call returns; never require a connection
+    // in that valid timeout path. Cancellation/revocation wait for request bytes
+    // so those paths still prove interruption of an actual header wait.
+    fn stalled_headers() -> (
+        HttpTextProvider,
+        std::sync::mpsc::Receiver<()>,
+        std::sync::mpsc::Sender<()>,
+        thread::JoinHandle<bool>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            let start = Instant::now();
+            let mut socket = loop {
+                if done_rx.try_recv().is_ok() {
+                    return false;
+                }
+                match listener.accept() {
+                    Ok((s, _)) => break s,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            start.elapsed() < Duration::from_secs(5),
+                            "stalled fixture accept exceeded setup bound"
+                        );
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("stalled fixture accept failed: {e:?}"),
+                }
+            };
+            socket.set_nonblocking(false).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut bytes = [0; 4096];
+            let mut request = Vec::new();
+            loop {
+                let n = match socket.read(&mut bytes) {
+                    Ok(0) | Err(_) => return false,
+                    Ok(n) => n,
+                };
+                request.extend_from_slice(&bytes[..n]);
+                assert!(request.len() < 1_048_576);
+                if let Some(i) = request.windows(4).position(|v| v == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&request[..i]);
+                    let len: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= i + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let _ = ready_tx.send(());
+            // Hold the TCP connection with NO response headers until the caller
+            // has observed timeout/cancellation. No wall-clock sleep race.
+            done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            true
+        });
+        (p, ready_rx, done_tx, worker)
+    }
+    #[test]
+    fn expired_before_connect_stops_stalled_fixture_without_accepting() {
+        let (p, _ready, finished, worker) = stalled_headers();
+        let c = Control::new(Duration::from_nanos(1)).unwrap();
+        while c.check().is_ok() {
+            thread::yield_now();
+        }
+        assert_eq!(p.open(&context(), &c).err().unwrap(), Failure::Timeout);
+        finished.send(()).unwrap();
+        assert!(!worker.join().unwrap());
+    }
     #[test]
     fn deadline_and_cancel_interrupt_header_wait_without_detached_io_workers() {
         for cancelled in [false, true] {
-            let (p, w) = serve_raw(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
-                Duration::from_secs(1),
-            );
+            let (p, ready, finished, worker) = stalled_headers();
             let c = Control::new(if cancelled {
                 Duration::from_secs(3)
             } else {
@@ -699,12 +776,20 @@ mod tests {
             let other = c.clone();
             let canceller = thread::spawn(move || {
                 if cancelled {
-                    thread::sleep(Duration::from_millis(100));
+                    ready.recv_timeout(Duration::from_secs(5)).unwrap();
+                    let at = Instant::now();
                     other.cancel();
+                    Some(at)
+                } else {
+                    None
                 }
             });
             let start = Instant::now();
             let error = p.open(&context(), &c).err().unwrap();
+            let returned = Instant::now();
+            let _ = finished.send(());
+            let cancelled_at = canceller.join().unwrap();
+            let connected = worker.join().unwrap();
             assert_eq!(
                 error,
                 if cancelled {
@@ -713,9 +798,14 @@ mod tests {
                     Failure::Timeout
                 }
             );
-            assert!(start.elapsed() < Duration::from_millis(900));
-            canceller.join().unwrap();
-            w.join().unwrap();
+            let measured_from = cancelled_at.unwrap_or(start);
+            assert!(returned.duration_since(measured_from) < Duration::from_millis(900));
+            if cancelled {
+                assert!(
+                    connected,
+                    "cancellation must interrupt actual request header wait"
+                );
+            }
         }
     }
     #[test]
@@ -732,9 +822,14 @@ mod tests {
             s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 100\r\n\r\n").unwrap();
             thread::sleep(Duration::from_secs(1));
         });
+        // Start the body deadline only after headers are ready, not during
+        // worker/client setup. Keep the body deadline itself at 200 ms.
+        let setup = control();
+        let mut stream = p.open(&context(), &setup).unwrap();
         let c = Control::new(Duration::from_millis(200)).unwrap();
-        let mut stream = p.open(&context(), &c).unwrap();
+        let started = Instant::now();
         assert_eq!(stream.next(&c).unwrap_err(), Failure::Timeout);
+        assert!(started.elapsed() < Duration::from_millis(900));
         w.join().unwrap();
     }
     #[test]
@@ -792,22 +887,26 @@ mod tests {
     }
     #[test]
     fn revocation_interrupts_real_header_wait_without_cancelling_unrelated_control() {
-        let (p, w) = serve_raw(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
-            Duration::from_secs(1),
-        );
+        let (p, ready, finished, worker) = stalled_headers();
         let revoked = p.revoked.clone();
         let revoker = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
+            ready.recv_timeout(Duration::from_secs(5)).unwrap();
+            let at = Instant::now();
             revoked.store(true, std::sync::atomic::Ordering::Release);
+            at
         });
         let c = control();
-        let start = Instant::now();
-        assert_eq!(p.open(&context(), &c).err().unwrap(), Failure::Cancelled);
-        assert!(start.elapsed() < Duration::from_millis(900));
+        let error = p.open(&context(), &c).err().unwrap();
+        let returned = Instant::now();
+        let _ = finished.send(());
+        let revoked_at = revoker.join().unwrap();
+        assert!(
+            worker.join().unwrap(),
+            "revocation requires an actual HTTP request"
+        );
+        assert_eq!(error, Failure::Cancelled);
+        assert!(returned.duration_since(revoked_at) < Duration::from_millis(900));
         assert!(c.check().is_ok());
-        revoker.join().unwrap();
-        w.join().unwrap();
     }
     #[test]
     fn revocation_preempts_even_already_buffered_real_http_text_and_done() {

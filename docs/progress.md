@@ -1071,3 +1071,36 @@ existing model-field styling and passed build/format/diff plus four focused
 ID/EN/size credential browser contracts. This CSS/docs follow-up has separate CI;
 no backend Rust changed after the verified source. Local source evidence remains
 unit50/browser29/SQL23/licenses; no actual user key was used in any test.
+
+## R18 — pre-merge audit and evidence
+
+Reviewed the whole PR boundary: desktop startup/ownership and ACL/command manifest,
+coordinator/runtime revocation and bounded HTTP workers, credential adapters and
+Settings mutation lifecycle, session/turn IPC reconciliation, CI and notices.
+Production remains ManagementCredentialStore + DisabledTransport: Windows key
+write/delete only, no reads/inference; Linux management stays gated. This is a
+mergeable foundation, not completed live chat or release approval.
+
+Audit remediations: discard now clears any nonempty credential field, including
+invalid/whitespace input, with a regression test and no IPC. Exact-head e078479
+CI48561837486 failed Ubuntu native because the 100ms header-timeout fixture
+required a TCP connection even when the deadline expired before connect; the
+other four jobs passed. Replaced that assumption with a stoppable bounded fixture,
+synchronized cancellation/revocation after actual request receipt, and an explicit
+expired-before-connect regression. Kept product deadlines and <900ms assertions;
+body timeout starts after headers. No product transport change, ignored test,
+CI retry or gate bypass. Canonical Rust fmt/tests/Clippy require the new-head CI.
+
+Local audit validation: **51 unit / 29 browser / 23 SQL**, build/typecheck/lint/
+Prettier/diff and 274-package license inventory PASS. No local Cargo available.
+Final exact-head CI and merge status are recorded in PR2, not inferred from R17.
+
+R18 screenshots saved to existing Drive `trulek-ss`:
+
+- [Blank-session web preview](https://drive.google.com/file/d/1f0phnqnJHBYORLYVmAVfq0WIuIMVYGvS/view).
+- [Windows credential synthetic IPC](https://drive.google.com/file/d/1Vt-i2Un_7MADPoyBD4rhNv3Rkj1rQ6TT/view).
+- [Linux gated synthetic IPC](https://drive.google.com/file/d/1iCnZvZ7yv68zAoUmtroYTzqf4TdXGx75/view).
+
+Credential screenshots are visibly watermarked synthetic, not installed-native
+evidence; no actual key used. User authorizes merge after completed audit and
+passing exact-head CI. No release/deploy/tag/branch deletion authorized.

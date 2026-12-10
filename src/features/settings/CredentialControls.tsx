@@ -38,6 +38,7 @@ export function CredentialControls({
   const [policy, setPolicy] = useState<CredentialPolicy | null>(null)
   const [pending, setPending] = useState(open)
   const [valid, setValid] = useState(false)
+  const [hasInput, setHasInput] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<ErrorCode | null>(null)
   const [notice, setNotice] = useState<'written' | 'deleted' | null>(null)
@@ -51,6 +52,7 @@ export function CredentialControls({
   function clearInput() {
     if (input.current) input.current.value = ''
     setValid(false)
+    setHasInput(false)
   }
   useEffect(() => {
     mounted.current = true
@@ -163,6 +165,7 @@ export function CredentialControls({
           aria-describedby="credential-hint"
           disabled={!open || disabled || pending || !supported(policy)}
           onChange={(e) => {
+            setHasInput(e.target.value.length > 0)
             setValid(validCredential(e.target.value, policy?.maxBytes))
             setNotice(null)
             setConfirming(false)
@@ -179,7 +182,7 @@ export function CredentialControls({
           <button
             type="button"
             className="text-action"
-            disabled={pending || !valid}
+            disabled={pending || !hasInput}
             onClick={clearInput}
           >
             {t.credentialDiscard}
