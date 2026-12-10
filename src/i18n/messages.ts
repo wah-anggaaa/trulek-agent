@@ -1,4 +1,30 @@
 const id = {
+  shellSettings: 'Terminal & Shell',
+  shellIntro: 'Atur default terpisah untuk terminal interaktif dan perintah AI.',
+  shellTerminal: 'Terminal pengguna',
+  shellAgent: 'Eksekusi perintah AI',
+  shellAuto: 'Otomatis (deteksi perangkat)',
+  shellCustom: 'Custom — path manual',
+  shellUnavailable: 'Tidak ditemukan',
+  shellPath: 'Path executable absolut',
+  shellDialect: 'Sintaks shell custom',
+  shellBrowse: 'Pilih executable…',
+  shellRefresh: 'Deteksi ulang',
+  shellSave: 'Simpan pengaturan shell',
+  shellReset: 'Batalkan perubahan',
+  shellSaved: 'Default shell tersimpan. Tidak ada proses yang dijalankan atau dihentikan.',
+  shellUnsaved: 'Ada perubahan yang belum disimpan.',
+  shellResolved: 'Executable tersimpan yang tersedia',
+  shellMissing: 'Shell tersimpan tidak tersedia. Pilih shell lain; tidak ada fallback diam-diam.',
+  shellManualHint:
+    'Masukkan path executable saja, tanpa argumen atau perintah. Pilih sintaks untuk shell custom. Penyimpanan memeriksa file, bukan menjalankannya.',
+  shellScopeHint:
+    'Default hanya berlaku untuk sesi baru. Sesi dan dev server yang berjalan tidak diubah. Shell berjalan native dengan hak akun pengguna, bukan sandbox.',
+  shellStage:
+    'Pengaturan shell sudah tersedia. Terminal PTY dan eksekusi AI belum diaktifkan pada tahap ini.',
+  shellPreview: 'Preview web tidak mendeteksi atau menjalankan shell perangkat.',
+  shellLoad: 'Muat pengaturan shell',
+
   modelCatalog: 'Daftar model provider',
   fetchModels: 'Ambil daftar model',
   fetchingModels: 'Mengambil model…',
@@ -253,6 +279,32 @@ const id = {
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
+  shellSettings: 'Terminal & Shell',
+  shellIntro: 'Choose separate defaults for interactive terminals and AI commands.',
+  shellTerminal: 'User terminal',
+  shellAgent: 'AI command execution',
+  shellAuto: 'Automatic (detect on device)',
+  shellCustom: 'Custom — manual path',
+  shellUnavailable: 'Not found',
+  shellPath: 'Absolute executable path',
+  shellDialect: 'Custom shell syntax',
+  shellBrowse: 'Choose executable…',
+  shellRefresh: 'Rescan shells',
+  shellSave: 'Save shell settings',
+  shellReset: 'Discard changes',
+  shellSaved: 'Shell defaults saved. No process was started or stopped.',
+  shellUnsaved: 'You have unsaved changes.',
+  shellResolved: 'Available saved executable',
+  shellMissing: 'The saved shell is unavailable. Choose another; no silent fallback.',
+  shellManualHint:
+    'Enter only an executable path, without arguments or commands. Choose a syntax for custom shells. Saving checks the file; it does not execute it.',
+  shellScopeHint:
+    'Defaults apply only to new sessions. Existing sessions and dev servers are unchanged. Shells run natively with your account permissions, not in a sandbox.',
+  shellStage:
+    'Shell settings are available. PTY terminals and AI execution are not enabled in this stage.',
+  shellPreview: 'The web preview does not detect or execute device shells.',
+  shellLoad: 'Load shell settings',
+
   modelCatalog: 'Provider model list',
   fetchModels: 'Fetch models',
   fetchingModels: 'Fetching models…',

@@ -1445,3 +1445,18 @@ select {
 .credential-confirm {
   padding: 12px 0;
 }
+
+.shell-settings-lane {
+  border: 0;
+  padding: 0;
+  margin: 24px 0;
+  min-width: 0;
+}
+.shell-settings-lane legend {
+  padding: 0;
+  margin-bottom: 14px;
+  font-weight: 600;
+}
+.shell-resolved-path {
+  overflow-wrap: anywhere;
+}

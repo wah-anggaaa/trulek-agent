@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
   Entry,
+  ShellSettings,
   Locale,
   Project,
   Snapshot,
@@ -16,6 +17,10 @@ import type {
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
+  shellSettings: () => invoke<ShellSettings>('shell_settings'),
+  setShellPreferences: (preferences) =>
+    invoke<ShellSettings>('set_shell_preferences', { preferences }),
+  pickShellExecutable: () => invoke<string | null>('pick_shell_executable'),
   snapshot: () => invoke<Snapshot>('snapshot'),
   pickWorkspace: () => invoke<Project | null>('pick_workspace'),
   activateRecent: (id) => invoke<Project>('activate_recent', { id }),
@@ -53,6 +58,9 @@ export async function createBridge(): Promise<WorkspaceBridge> {
   }
   return {
     environment: 'unavailable',
+    shellSettings: unavailable,
+    setShellPreferences: unavailable,
+    pickShellExecutable: unavailable,
     snapshot: async () => ({ locale: 'id', projects: [], lastProjectId: null }),
     pickWorkspace: unavailable,
     activateRecent: unavailable,

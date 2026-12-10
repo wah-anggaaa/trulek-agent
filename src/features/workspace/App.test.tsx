@@ -8,6 +8,9 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    shellSettings: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    setShellPreferences: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    pickShellExecutable: vi.fn().mockResolvedValue(null),
     fetchModels: vi.fn().mockRejectedValue({ code: 'provider_unavailable' }),
     credentialPolicy: vi
       .fn()

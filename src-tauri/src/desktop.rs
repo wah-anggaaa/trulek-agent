@@ -80,6 +80,44 @@ async fn snapshot(app: tauri::AppHandle) -> Result<Snapshot> {
     task(app, |s| s.storage.snapshot()).await
 }
 #[tauri::command]
+async fn shell_settings(app: tauri::AppHandle) -> Result<crate::shell::ShellSettings> {
+    task(app, |s| {
+        Ok(crate::shell::ShellSettings::from_preferences(
+            s.storage.shell_preferences()?,
+        ))
+    })
+    .await
+}
+#[tauri::command]
+async fn set_shell_preferences(
+    app: tauri::AppHandle,
+    preferences: crate::shell::ShellPreferences,
+) -> Result<crate::shell::ShellSettings> {
+    task(app, move |s| {
+        s.storage.set_shell_preferences(&preferences)?;
+        Ok(crate::shell::ShellSettings::from_preferences(
+            s.storage.shell_preferences()?,
+        ))
+    })
+    .await
+}
+#[tauri::command]
+async fn pick_shell_executable(app: tauri::AppHandle) -> Result<Option<String>> {
+    let state = app.state::<AppState>();
+    if state.picking.swap(true, Ordering::SeqCst) {
+        return Err(AppError::new("busy"));
+    }
+    let _guard = PickerGuard(&state.picking);
+    let file = rfd::AsyncFileDialog::new().pick_file().await;
+    file.map(|file| {
+        file.path()
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::new("unsupported_name"))
+    })
+    .transpose()
+}
+#[tauri::command]
 async fn pick_workspace(app: tauri::AppHandle) -> Result<Option<Project>> {
     let state = app.state::<AppState>();
     if state.picking.swap(true, Ordering::SeqCst) {
@@ -356,6 +394,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            shell_settings,
+            set_shell_preferences,
+            pick_shell_executable,
             pick_workspace,
             activate_recent,
             list_directory,

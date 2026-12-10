@@ -179,8 +179,22 @@ export function validModel(model: string): boolean {
 export function validSessionTitle(title: string): boolean {
   return title.trim().length > 0 && [...title.trim()].length <= 120 && !/\p{Cc}/u.test(title)
 }
+export type ShellChoice =
+  'auto' | 'pwsh' | 'powershell' | 'cmd' | 'git_bash' | 'bash' | 'zsh' | 'sh' | 'custom'
+export type ShellDialect = 'powershell' | 'cmd' | 'posix'
+export type ShellSelection = { shell: ShellChoice; path?: string; dialect?: ShellDialect }
+export type ShellPreferences = { terminal: ShellSelection; agent: ShellSelection }
+export type ShellSettings = {
+  preferences: ShellPreferences
+  options: { shell: ShellChoice; label: string; path: string | null }[]
+  terminal: { path: string | null; dialect: ShellDialect | null }
+  agent: { path: string | null; dialect: ShellDialect | null }
+}
 export interface WorkspaceBridge {
   readonly environment: 'native' | 'fixture' | 'unavailable'
+  shellSettings(): Promise<ShellSettings>
+  setShellPreferences(preferences: ShellPreferences): Promise<ShellSettings>
+  pickShellExecutable(): Promise<string | null>
   snapshot(): Promise<Snapshot>
   pickWorkspace(): Promise<Project | null>
   activateRecent(id: string): Promise<Project>

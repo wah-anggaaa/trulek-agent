@@ -1,5 +1,7 @@
 # TRULEK
 
+> **Current shell-settings slice (R21):** Settings → Terminal & Shell now has independent user-terminal/AI defaults, installed-shell detection, manual executable path/dialect, native executable picker and persisted preferences. Saving does not execute or verify a shell, and does not activate PTY/AI commands or modify a running process. Those execution paths and the broader front-page completion remain unfinished. Push/PR permitted; **no merge without explicit user approval**. Native validation is tracked in the follow-up PR.
+
 **Dibangun dengan tujuan. Dinamai sebagai pengingat.**
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.

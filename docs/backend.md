@@ -1,5 +1,15 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+## R21 current — manual shell settings, execution still unfinished
+
+User approved two lanes: interactive user PTY/ConPTY terminals, separate AI command runner following Raffia's per-command pattern, manual shell selection/settings, plus explicitly launched web-app/static project previews. **No merge without explicit user permission**; push/PR allowed. This supersedes earlier automatic-merge instructions.
+
+This batch implements **settings only**, not the entire front-page request: `Terminal & Shell` in Settings, independent terminal/AI defaults, Auto/detected installed shells, manual absolute executable path + explicit dialect, native executable picker, rescan and SQLite persistence. Windows detects pwsh/Windows PowerShell/CMD/Git Bash; Unix detects Bash/Zsh/sh/pwsh. Missing explicit choices do not silently fall back. Detection excludes relative PATH entries; save validates bounded executable metadata, never executes a probe. A file passing metadata checks is NOT a verified working shell. Custom launch arguments are not supported yet. Defaults are intended for NEW sessions only; no process is currently launched, modified or stopped.
+
+Reference inspected: `whyuangga/raffia-agent` at `db5851247c180053a6ae379c9b309184a93cde64` (MIT), `packages/agent/src/{shell.ts,shells.ts,server.ts}`, shell tests, desktop wrapper and source tree. Reference uses native-host per-command shell processes, shell-specific invocation, process-tree stop/timeout, bounded output and approvals; not evidence of an interactive PTY implementation. Independent TRULEK settings implementation; no upstream tests run/source copied. No OS sandbox/VM/container introduced.
+
+Local build/lint/unit63 pass; Rust tests written for validation, independent defaults, persistence/reopen and missing-executable handling. Cargo unavailable locally: native fmt/tests/Clippy require CI. Browser regression/screenshots/whole-diff audit still in progress. Interactive terminals/multiple live sessions, command runner/approval/child cleanup, live chat/attachments, Changes/Preview/Activity remain **unfinished**, not activated by settings. No release/deploy/merge.
+
 ## R20 current — popular and custom provider configuration/catalogs verified
 
 PR3 is MERGED (`a7a5c5c`, final source `82fa231`, CI48573879763 ALL5 SUCCESS).

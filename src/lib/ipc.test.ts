@@ -77,6 +77,22 @@ describe('IPC adapter contract (not native integration)', () => {
       ['set_provider_config', { preset: 'custom', model: 'gateway-model', custom }],
     ])
   })
+  it('uses narrow shell preference and native picker commands without executing probes', async () => {
+    mocked.native = true
+    const bridge = await createBridge()
+    const preferences = {
+      terminal: { shell: 'custom' as const, path: '/bin/bash', dialect: 'posix' as const },
+      agent: { shell: 'auto' as const },
+    }
+    await bridge.shellSettings()
+    await bridge.pickShellExecutable()
+    await bridge.setShellPreferences(preferences)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['shell_settings'],
+      ['pick_shell_executable'],
+      ['set_shell_preferences', { preferences }],
+    ])
+  })
   it('fails closed in a production browser even when the fixture flag is set', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_ENABLE_PREVIEW_FIXTURES', '1')

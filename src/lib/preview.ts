@@ -30,6 +30,18 @@ export function createPreviewBridge(): WorkspaceBridge {
   const sessions: Session[] = []
   return {
     environment: 'fixture',
+    shellSettings: async () => ({
+      preferences: { terminal: { shell: 'auto' }, agent: { shell: 'auto' } },
+      options: [],
+      terminal: { path: null, dialect: null },
+      agent: { path: null, dialect: null },
+    }),
+    setShellPreferences: async () => {
+      throw { code: 'unavailable' }
+    },
+    pickShellExecutable: async () => {
+      throw { code: 'unavailable' }
+    },
     fetchModels: async () => {
       throw { code: 'provider_unavailable' }
     },

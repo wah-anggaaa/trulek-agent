@@ -1240,3 +1240,135 @@ for (const width of [900, 1568]) {
     })
   }
 }
+
+for (const locale of ['id', 'en'] as const)
+  for (const width of [900, 1568]) {
+    test(`manual shell defaults stay separate and do not execute at ${width}px in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1100 })
+      await page.addInitScript(
+        ({ locale }) => {
+          let preferences: unknown = { terminal: { shell: 'auto' }, agent: { shell: 'auto' } }
+          Reflect.set(window, 'shellSaveCalls', [])
+          const settings = () => ({
+            preferences,
+            options: [
+              {
+                shell: 'pwsh',
+                label: 'PowerShell 7',
+                path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+              },
+              { shell: 'cmd', label: 'CMD', path: 'C:\\Windows\\System32\\cmd.exe' },
+              { shell: 'git_bash', label: 'Git Bash', path: null },
+            ],
+            terminal: { path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', dialect: 'powershell' },
+            agent: { path: 'C:\\Windows\\System32\\cmd.exe', dialect: 'cmd' },
+          })
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [], lastProjectId: null }
+                case 'pending_turns':
+                case 'list_sessions':
+                  return []
+                case 'provider_status':
+                  return {
+                    config: null,
+                    liveEnabled: false,
+                    blocked: false,
+                    closed: false,
+                    recoveredTurns: 0,
+                    pendingTickets: 0,
+                  }
+                case 'shell_settings':
+                  return settings()
+                case 'pick_shell_executable':
+                  return 'C:\\Tools\\bash.exe'
+                case 'set_shell_preferences':
+                  preferences = args.preferences
+                  Reflect.get(window, 'shellSaveCalls').push(preferences)
+                  return settings()
+                default:
+                  throw { code: 'unavailable' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      await page.goto('/')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      const modal = page.getByRole('dialog')
+      await modal.getByRole('button', { name: 'Terminal & Shell', exact: true }).click()
+      const terminal = modal.getByRole('group', {
+        name: locale === 'id' ? 'Terminal pengguna' : 'User terminal',
+      })
+      await terminal.getByRole('combobox').selectOption('custom')
+      await expect(
+        modal.getByRole('button', {
+          name: locale === 'id' ? 'Simpan pengaturan shell' : 'Save shell settings',
+        }),
+      ).toBeDisabled()
+      await terminal
+        .getByRole('button', { name: locale === 'id' ? 'Pilih executable…' : 'Choose executable…' })
+        .click()
+      await terminal
+        .getByRole('combobox', {
+          name: locale === 'id' ? 'Sintaks shell custom' : 'Custom shell syntax',
+        })
+        .selectOption('posix')
+      const agent = modal.getByRole('group', {
+        name: locale === 'id' ? 'Eksekusi perintah AI' : 'AI command execution',
+      })
+      await agent.getByRole('combobox').selectOption('cmd')
+      if (process.env.R21_EVIDENCE_DIR && width === 1568) {
+        await mkdir(process.env.R21_EVIDENCE_DIR, { recursive: true })
+        await modal.evaluate((el) => {
+          const p = document.createElement('div')
+          p.textContent = 'IPC SINTETIS · PENGATURAN SAJA · BUKAN EKSEKUSI SHELL'
+          Object.assign(p.style, {
+            position: 'fixed',
+            top: '12px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: '99999',
+            background: '#26231f',
+            color: '#e4b683',
+            padding: '9px 16px',
+            borderRadius: '8px',
+            font: '12px monospace',
+          })
+          el.append(p)
+        })
+        await page.locator('.settings-detail').evaluate((el) => {
+          el.scrollTop = 0
+        })
+        await page.screenshot({
+          path: path.join(
+            process.env.R21_EVIDENCE_DIR,
+            `TRULEK - R21 - Shell Manual ${locale.toUpperCase()} - IPC Sintetis.png`,
+          ),
+        })
+      }
+      await modal
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan pengaturan shell' : 'Save shell settings',
+        })
+        .click()
+      await expect
+        .poll(() => page.evaluate(() => Reflect.get(window, 'shellSaveCalls')))
+        .toEqual([
+          {
+            terminal: { shell: 'custom', path: 'C:\\Tools\\bash.exe', dialect: 'posix' },
+            agent: { shell: 'cmd' },
+          },
+        ])
+      await expect(modal.getByRole('status')).toContainText(
+        locale === 'id' ? 'Tidak ada proses' : 'No process',
+      )
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    })
+  }
