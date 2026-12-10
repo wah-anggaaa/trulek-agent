@@ -11,6 +11,8 @@ use reqwest::{
 };
 use std::{future::Future, time::Duration};
 use zeroize::Zeroizing;
+mod worker;
+use worker::{Frame, Frames, JobControl, Pool, Sender};
 
 const MAX_WIRE: usize = 1_048_576;
 const MAX_EVENT: usize = 65_536;
@@ -18,10 +20,11 @@ const MAX_EVENTS: usize = 4096;
 const POLL: Duration = Duration::from_millis(25);
 
 pub struct HttpTextProvider {
-    client: Client,
     endpoint: Url,
     model: String,
     authorization: HeaderValue,
+    #[cfg(test)]
+    test_pool: Option<std::sync::Arc<Pool>>,
 }
 impl std::fmt::Debug for HttpTextProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -48,10 +51,11 @@ impl HttpTextProvider {
         let mut authorization = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
         authorization.set_sensitive(true);
         Ok(Self {
-            client: Self::client(true)?,
             endpoint,
             model: lease.config().model().into(),
             authorization,
+            #[cfg(test)]
+            test_pool: None,
         })
     }
     fn client(https: bool) -> Result<Client, Failure> {
@@ -77,16 +81,16 @@ impl HttpTextProvider {
         let mut authorization = HeaderValue::from_static("Bearer synthetic-loopback-only");
         authorization.set_sensitive(true);
         Self {
-            client: Self::client(false).unwrap(),
             endpoint: Url::parse(&format!("http://{address}/v1/chat/completions")).unwrap(),
             model: "test-model".into(),
             authorization,
+            test_pool: Some(Pool::isolated()),
         }
     }
 }
 fn wait<T, F, Fut>(
     rt: &tokio::runtime::Runtime,
-    control: &Control,
+    control: &JobControl,
     operation: F,
 ) -> Result<T, Failure>
 where
@@ -147,79 +151,100 @@ impl Provider for HttpTextProvider {
             &serde_json::json!({"model":self.model,"stream":true,"messages":messages}),
         )
         .map_err(|_| Failure::Protocol)?;
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| Failure::Unavailable)?;
-        let request = self
-            .client
-            .post(self.endpoint.clone())
-            .header(AUTHORIZATION, self.authorization.clone())
-            .header(CONTENT_TYPE, "application/json")
-            .header("accept", "text/event-stream")
-            .timeout(control.remaining()?)
-            .body(body);
-        let response = wait(&rt, control, || request.send())?;
-        match response.status().as_u16() {
-            200 => {}
-            401 | 403 => return Err(Failure::Auth),
-            429 => return Err(Failure::RateLimit),
-            300..=399 => return Err(Failure::Protocol),
-            _ => return Err(Failure::Io),
-        }
-        let mime = response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if !mime
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .eq_ignore_ascii_case("text/event-stream")
-        {
-            return Err(Failure::Protocol);
-        }
-        if response.headers().contains_key("content-encoding")
-            || response
-                .content_length()
-                .is_some_and(|n| n > MAX_WIRE as u64)
-        {
-            return Err(Failure::OutputLimit);
-        }
-        Ok(Box::new(HttpStream {
-            rt,
-            response,
-            parser: Sse::default(),
-            terminal: false,
-        }))
+        control.check()?;
+        let (mut frames, sender) = Frames::pipe(control.clone());
+        #[cfg(test)]
+        let pool = match &self.test_pool {
+            Some(pool) => pool.clone(),
+            None => Pool::global()?,
+        };
+        #[cfg(not(test))]
+        let pool = Pool::global()?;
+        let endpoint = self.endpoint.clone();
+        let authorization = self.authorization.clone();
+        pool.submit(Box::new(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                produce(endpoint, authorization, body, &sender)
+            }))
+            .unwrap_or(Err(Failure::Io));
+            if let Err(error) = result {
+                let _ = sender.send(Frame::Failed(error));
+            }
+        }))?;
+        frames.wait_ready(control)?;
+        Ok(Box::new(frames))
     }
 }
-struct HttpStream {
-    rt: tokio::runtime::Runtime,
-    response: Response,
-    parser: Sse,
-    terminal: bool,
-}
-impl TextStream for HttpStream {
-    fn next(&mut self, control: &Control) -> Result<Chunk, Failure> {
-        if self.terminal {
-            return Err(Failure::Protocol);
-        }
-        let result = (|| loop {
-            control.check()?;
-            if let Some(chunk) = self.parser.next()? {
-                return Ok(chunk);
+
+// All potentially blocking client/TLS initialization,DNS,request I/O and runtime
+// destruction stay on a fixed worker. A timed-out caller never owns/joins them.
+fn produce(
+    endpoint: Url,
+    authorization: HeaderValue,
+    body: Vec<u8>,
+    sender: &Sender,
+) -> Result<(), Failure> {
+    let control = &sender.control;
+    control.check()?;
+    let client = HttpTextProvider::client(endpoint.scheme() == "https")?;
+    control.check()?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        // Default system DNS/platform helpers cannot create unbounded blocking
+        // threads per job. Stuck teardown keeps this worker's slot occupied.
+        .max_blocking_threads(2)
+        .build()
+        .map_err(|_| Failure::Unavailable)?;
+    let request = client
+        .post(endpoint)
+        .header(AUTHORIZATION, authorization)
+        .header(CONTENT_TYPE, "application/json")
+        .header("accept", "text/event-stream")
+        .timeout(control.remaining()?)
+        .body(body);
+    let mut response: Response = wait(&rt, control, || request.send())?;
+    match response.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err(Failure::Auth),
+        429 => return Err(Failure::RateLimit),
+        300..=399 => return Err(Failure::Protocol),
+        _ => return Err(Failure::Io),
+    }
+    let mime = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .eq_ignore_ascii_case("text/event-stream")
+    {
+        return Err(Failure::Protocol);
+    }
+    if response.headers().contains_key("content-encoding")
+        || response
+            .content_length()
+            .is_some_and(|n| n > MAX_WIRE as u64)
+    {
+        return Err(Failure::OutputLimit);
+    }
+    sender.send(Frame::Ready)?;
+    let mut parser = Sse::default();
+    loop {
+        control.check()?;
+        if let Some(chunk) = parser.next()? {
+            let done = matches!(chunk, Chunk::Done);
+            sender.send(Frame::Chunk(chunk))?;
+            if done {
+                return Ok(());
             }
-            let bytes =
-                wait(&self.rt, control, || self.response.chunk())?.ok_or(Failure::Protocol)?;
-            self.parser.feed(&bytes)?;
-        })();
-        if result.is_err() || matches!(result, Ok(Chunk::Done)) {
-            self.terminal = true;
+        } else {
+            let bytes = wait(&rt, control, || response.chunk())?.ok_or(Failure::Protocol)?;
+            parser.feed(&bytes)?;
         }
-        result
     }
 }
 #[derive(Default)]
@@ -759,6 +784,27 @@ mod tests {
     fn mock_constructor_is_loopback_only() {
         let addr: SocketAddr = "192.0.2.1:80".parse().unwrap();
         assert!(std::panic::catch_unwind(|| HttpTextProvider::local_test(addr)).is_err());
+    }
+    #[test]
+    fn caller_async_context_does_not_own_or_drop_transport_runtime() {
+        let (provider, worker) = serve(
+            &format!("{}{}", text("worker-owned"), done()),
+            200,
+            "text/event-stream",
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let c = control();
+            let mut stream = provider.open(&context(), &c).unwrap();
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Text(t) if t == "worker-owned"));
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+            drop(stream);
+            assert!(c.check().is_ok());
+        });
+        worker.join().unwrap();
     }
 }
 

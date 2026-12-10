@@ -555,3 +555,32 @@ resolver resources,upstream-copy/native-prompt/latency review,exclusive owner/
 recovery/active-key revocation/native send-stop-events. Installed-app smoke and
 native notice/SBOM/compliance still required before release. PR2 draft,no merge/
 release/deploy,UI/send unchanged. Follow-up evidence commit docs-only.
+
+## Backend2 continuation — bounded caller cancellation / transport workers
+
+User asked to push first;git push confirmed be01290 already current on remote,
+working tree clean before new work. Continue on same branch/draftPR2,no merge.
+
+Refactor HTTP so caller never owns/drops/joins a Tokio runtime. A fixed global
+4-slot worker pool owns client/TLS setup,DNS,stream reads and teardown. No pending
+queue beyond one handoff to an idle slot,no automatic retry/replacement worker;
+all slots blocked→provider_unavailable. Runtime blocking helpers capped2per slot.
+Frames bounded4;producer backpressure checks original deadline/own abandon flag.
+Consumer recv_timeout polls25ms and checks Control before/after. Stream Drop only
+sets its own abort flag,does not cancel shared turn Control or join any worker.
+Client creation is deferred to worker too. No manifest/lock/workflow/UI/IPC change.
+
+Adds10 regressions:pool saturation/no queued retries,blocked initialization,
+actual Runtime::drop waiting for a blocked spawn_blocking task,header/body caller
+cancel,nonjoining Drop,backpressure exit,shared-Control success semantics,panic/
+same-thread reuse,disconnect/frame ordering and sync API invoked in async caller.
+Test fixtures use isolated pools;production uses one fixed global pool only.
+WASM parse/format and Prettier/diff PASS,not local Rust. Real tests/Clippy/native
+checks PENDING new-source CI. Prior be01290/48487642828 ALL5 predates this refactor.
+
+This bounds USER-VISIBLE wait/drop and retained worker count,NOT forced termination
+of OS resolver/TLS calls. Noninterruptible work may outlive the caller and hold a
+slot until it returns;capacity is deliberately not recycled early. Native key
+store preallocation/prompt/latency,upstream-copy hygiene,exclusive ownership/
+recovery/revocation/IPC-events remain gates. No live provider registration/send,
+Backend2 not complete. Native installed-app smoke/notices/SBOM still before release.
