@@ -3,6 +3,8 @@ import { messages } from '../../i18n/messages'
 import {
   errorCode,
   validCredential,
+  providerLabel,
+  type CustomProviderConfig,
   type CredentialPolicy,
   type ErrorCode,
   type Locale,
@@ -15,6 +17,7 @@ type Props = {
   open: boolean
   disabled: boolean
   locale: Locale
+  custom?: CustomProviderConfig
   preset: ProviderPreset
   onInvalidate: () => void
   onBusy: (busy: boolean) => void
@@ -27,6 +30,7 @@ export function CredentialControls({
   disabled,
   locale,
   preset,
+  custom,
   onInvalidate,
   onBusy,
 }: Props) {
@@ -104,14 +108,18 @@ export function CredentialControls({
         try {
           if (!validCredential(key, actual.maxBytes)) throw { code: 'credential_invalid' }
           onInvalidate()
-          request = bridge.replaceProviderKey(preset, key)
+          request = custom
+            ? bridge.replaceProviderKey(preset, key, custom)
+            : bridge.replaceProviderKey(preset, key)
         } finally {
           key = ''
         }
       } else {
         clearInput()
         onInvalidate()
-        request = bridge.deleteProviderKey(preset)
+        request = custom
+          ? bridge.deleteProviderKey(preset, custom)
+          : bridge.deleteProviderKey(preset)
       }
       await request
       if (current()) {
@@ -138,7 +146,7 @@ export function CredentialControls({
       aria-busy={pending}
     >
       <h4 id="credential-title">
-        {t.credentialTitle} · {preset === 'open_ai' ? 'OpenAI' : 'DeepSeek'}
+        {t.credentialTitle} · {providerLabel(preset, custom)}
       </h4>
       <p>
         {supported(policy)
@@ -203,7 +211,10 @@ export function CredentialControls({
       </form>
       {confirming && (
         <div className="credential-confirm">
-          <p>{t.credentialDeleteConfirm}</p>
+          <p>
+            {t.credentialDeleteConfirm}
+            {custom ? ` ${custom.baseUrl}` : ''}
+          </p>
           <div className="settings-actions">
             <button
               className="secondary-button"

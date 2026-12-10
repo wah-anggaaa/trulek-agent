@@ -1412,7 +1412,7 @@ mod credential_boundary {
 
     #[derive(Debug, Default)]
     struct State {
-        values: BTreeMap<(&'static str, &'static str), Vec<u8>>,
+        values: BTreeMap<(&'static str, String), Vec<u8>>,
         calls: Vec<(&'static str, CredentialTarget)>,
         read_error: Option<CredentialError>,
         write_error: Option<CredentialError>,
@@ -2408,7 +2408,7 @@ mod coordinator_boundary {
     };
     #[derive(Default)]
     struct StoreState {
-        values: BTreeMap<&'static str, Vec<u8>>,
+        values: BTreeMap<String, Vec<u8>>,
         failure: Option<CredentialError>,
         reads: usize,
         writes: usize,
@@ -2434,7 +2434,7 @@ mod coordinator_boundary {
             if let Some(e) = s.failure {
                 return Err(e);
             }
-            Ok(s.values.get(t.account()).cloned())
+            Ok(s.values.get(&t.account()).cloned())
         }
         fn replace(&self, t: CredentialTarget, k: &Secret) -> Result<(), CredentialError> {
             let mut s = self.0.lock().unwrap();
@@ -2452,7 +2452,7 @@ mod coordinator_boundary {
             if let Some(e) = s.failure {
                 return Err(e);
             }
-            s.values.remove(t.account());
+            s.values.remove(&t.account());
             Ok(())
         }
     }
@@ -3188,4 +3188,32 @@ mod coordinator_boundary {
         assert!(!acl.contains("delete_key"));
         assert!(!cap.to_string().contains("http"));
     }
+}
+
+#[test]
+fn custom_provider_metadata_survives_reload_and_preset_switch_clears_custom() {
+    use trulek_core::chat::provider::{CustomInput, ProviderConfig, ProviderPreset};
+    let (temp, mut db) = store();
+    let custom = ProviderConfig::with_custom(
+        ProviderPreset::Custom,
+        "gateway-model",
+        Some(CustomInput {
+            name: "Gateway".into(),
+            base_url: "https://api.example.com/v1/".into(),
+        }),
+    )
+    .unwrap();
+    db.set_provider_config(&custom).unwrap();
+    assert_eq!(
+        Storage::open(&temp.path().join("chat.db"))
+            .unwrap()
+            .provider_config()
+            .unwrap(),
+        Some(custom)
+    );
+    let gemini = ProviderConfig::new(ProviderPreset::Gemini, "gemini-test").unwrap();
+    db.set_provider_config(&gemini).unwrap();
+    assert_eq!(db.provider_config().unwrap(), Some(gemini));
+    db.clear_provider_config().unwrap();
+    assert!(db.provider_config().unwrap().is_none());
 }

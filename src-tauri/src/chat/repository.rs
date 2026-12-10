@@ -195,18 +195,26 @@ impl Storage {
     /// an old model during a concurrent update. Persisted data is revalidated.
     pub fn provider_config(&self) -> Result<Option<super::provider::ProviderConfig>> {
         use super::provider::{ProviderConfig, ProviderPreset};
-        let (preset, model): (Option<String>, Option<String>) = self.conn.query_row(
-            "SELECT (SELECT value FROM preferences WHERE key='chat.provider_preset'),
-                    (SELECT value FROM preferences WHERE key='chat.provider_model')",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        match (preset, model) {
-            (None, None) => Ok(None),
-            (Some(preset), Some(model)) => {
+        let (preset, model, custom): (Option<String>, Option<String>, Option<String>) =
+            self.conn.query_row(
+                "SELECT (SELECT value FROM preferences WHERE key='chat.provider_preset'),
+                    (SELECT value FROM preferences WHERE key='chat.provider_model'),
+                    (SELECT value FROM preferences WHERE key='chat.provider_custom')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+        match (preset, model, custom) {
+            (None, None, None) => Ok(None),
+            (Some(preset), Some(model), custom) => {
                 let preset =
                     ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("storage"))?;
-                ProviderConfig::new(preset, &model)
+                let custom = custom
+                    .map(|json| {
+                        serde_json::from_str::<super::provider::CustomInput>(&json)
+                            .map_err(|_| AppError::new("storage"))
+                    })
+                    .transpose()?;
+                ProviderConfig::with_custom(preset, &model, custom)
                     .map(Some)
                     .map_err(|_| AppError::new("storage"))
             }
@@ -229,14 +237,23 @@ impl Storage {
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [config.model()],
         )?;
+        if let Some(custom) = config.custom() {
+            let json = serde_json::to_string(custom).map_err(|_| AppError::new("storage"))?;
+            tx.execute("INSERT INTO preferences(key,value) VALUES ('chat.provider_custom',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[json])?;
+        } else {
+            tx.execute(
+                "DELETE FROM preferences WHERE key='chat.provider_custom'",
+                [],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }
-    /// Idempotently remove only these two metadata keys. This does not delete
+    /// Idempotently remove only provider metadata keys. This does not delete
     /// credentials (handled separately by the credential boundary) or chat/history.
     pub fn clear_provider_config(&mut self) -> Result<()> {
         self.conn.execute(
-            "DELETE FROM preferences WHERE key IN ('chat.provider_preset','chat.provider_model')",
+            "DELETE FROM preferences WHERE key IN ('chat.provider_preset','chat.provider_model','chat.provider_custom')",
             [],
         )?;
         Ok(())

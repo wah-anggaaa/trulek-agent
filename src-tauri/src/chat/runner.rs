@@ -749,17 +749,34 @@ pub mod service {
         /// Shared revocation path for trusted callers and validated fixed-preset
         /// native management IPC. Never returns a secret or enables transport.
         pub fn replace_key(&self, preset: ProviderPreset, secret: Secret) -> Result<()> {
+            self.replace_key_config(ProviderConfig::new(preset, "catalog")?, secret)
+        }
+        pub fn replace_key_config(&self, config: ProviderConfig, secret: Secret) -> Result<()> {
             self.mutate(|vault, _| {
                 vault
-                    .replace(preset, secret)
+                    .replace_for(&config, secret)
                     .map_err(|e| AppError::new(e.code()))
             })
         }
         pub fn delete_key(&self, preset: ProviderPreset) -> Result<()> {
-            self.mutate(|vault, _| vault.delete(preset).map_err(|e| AppError::new(e.code())))
+            self.delete_key_config(ProviderConfig::new(preset, "catalog")?)
+        }
+        pub fn delete_key_config(&self, config: ProviderConfig) -> Result<()> {
+            self.mutate(|vault, _| {
+                vault
+                    .delete_for(&config)
+                    .map_err(|e| AppError::new(e.code()))
+            })
         }
         /// Explicit catalog request only. No chat admission, history or config mutation.
         pub fn fetch_models(self: &Arc<Self>, preset: ProviderPreset) -> Result<Vec<String>>
+        where
+            S: 'static,
+            F: 'static,
+        {
+            self.fetch_models_config(ProviderConfig::new(preset, "catalog")?)
+        }
+        pub fn fetch_models_config(self: &Arc<Self>, config: ProviderConfig) -> Result<Vec<String>>
         where
             S: 'static,
             F: 'static,
@@ -790,7 +807,7 @@ pub mod service {
                     }
                     let lease = this
                         .vault
-                        .resolve_models(preset)
+                        .resolve_models(config)
                         .map_err(|e| AppError::new(e.code()))?
                         .ok_or_else(|| AppError::new("provider_auth"))?;
                     checked.check().map_err(|e| AppError::new(e.code()))?;

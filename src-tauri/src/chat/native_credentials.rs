@@ -11,14 +11,23 @@ static OPERATIONS: Mutex<()> = Mutex::new(());
 pub struct OsCredentialStore;
 impl CredentialStore for OsCredentialStore {
     fn read(&self, target: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+        if !target.valid() {
+            return Err(CredentialError::InvalidSecret);
+        }
         let _guard = OPERATIONS.lock().map_err(|_| CredentialError::Storage)?;
         platform::operate(target, Operation::Read)
     }
     fn replace(&self, target: CredentialTarget, secret: &Secret) -> Result<(), CredentialError> {
+        if !target.valid() {
+            return Err(CredentialError::InvalidSecret);
+        }
         let _guard = OPERATIONS.lock().map_err(|_| CredentialError::Storage)?;
         platform::operate(target, Operation::Replace(secret)).map(|_| ())
     }
     fn delete(&self, target: CredentialTarget) -> Result<(), CredentialError> {
+        if !target.valid() {
+            return Err(CredentialError::InvalidSecret);
+        }
         let _guard = OPERATIONS.lock().map_err(|_| CredentialError::Storage)?;
         platform::operate(target, Operation::Delete).map(|_| ())
     }
@@ -231,9 +240,10 @@ mod platform {
                             let collection =
                                 service.get_default_collection().await.map_err(safe_error)?;
                             collection.ensure_unlocked().await.map_err(safe_error)?;
+                            let account = target.account();
                             let attrs = HashMap::from([
                                 ("service", target.service()),
-                                ("user", target.account()),
+                                ("user", account.as_str()),
                                 ("application", "app.trulek.desktop"),
                             ]);
                             let items = collection

@@ -1,5 +1,7 @@
 import {
   validModel,
+  validCustom,
+  PROVIDERS,
   validSessionTitle,
   type Entry,
   type Locale,
@@ -97,7 +99,11 @@ export function createPreviewBridge(): WorkspaceBridge {
       pendingTickets: 0,
     }),
     setProviderConfig: async (next) => {
-      if (!['open_ai', 'deep_seek'].includes(next.preset) || !validModel(next.model))
+      if (
+        !PROVIDERS.some((p) => p.id === next.preset) ||
+        (next.preset === 'custom' ? !validCustom(next.custom) : next.custom !== undefined) ||
+        !validModel(next.model)
+      )
         throw { code: 'invalid_request' }
       config = { ...next }
     },

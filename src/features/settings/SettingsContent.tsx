@@ -6,6 +6,9 @@ import { messages } from '../../i18n/messages'
 import {
   errorCode,
   validModel,
+  validCustom,
+  PROVIDERS,
+  providerBase,
   type ErrorCode,
   type Locale,
   type ProviderConfig,
@@ -95,9 +98,11 @@ export function SettingsContent({
     [],
   )
 
+  const customValid = editor.preset !== 'custom' || validCustom(editor.custom)
+  const targetId = `${editor.preset}-${editor.custom?.baseUrl || ''}`
   async function update(action: 'save' | 'clear' | 'refresh') {
     if (locked.current || pending || credentialBusy || modelsBusy) return
-    if (action === 'save' && !validModel(editor.model)) return
+    if (action === 'save' && (!validModel(editor.model) || !customValid)) return
     locked.current = true
     const token = ++generation.current
     setPending(true)
@@ -233,31 +238,85 @@ export function SettingsContent({
                     pending || credentialBusy || modelsBusy || bridge.environment === 'unavailable'
                   }
                   onChange={(event) =>
-                    edit({ ...editor, preset: event.target.value as ProviderPreset })
+                    edit({
+                      preset: event.target.value as ProviderPreset,
+                      model: '',
+                      ...(event.target.value === 'custom'
+                        ? { custom: { name: '', baseUrl: '' } }
+                        : {}),
+                    })
                   }
                 >
-                  <option value="open_ai">OpenAI</option>
-                  <option value="deep_seek">DeepSeek</option>
+                  {PROVIDERS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
+            {editor.preset === 'custom' ? (
+              <div className="provider-form">
+                <label>
+                  {locale === 'id' ? 'Nama provider' : 'Provider name'}
+                  <input
+                    value={editor.custom?.name || ''}
+                    maxLength={60}
+                    autoComplete="off"
+                    disabled={pending || credentialBusy || modelsBusy}
+                    onChange={(e) =>
+                      edit({
+                        ...editor,
+                        custom: { name: e.target.value, baseUrl: editor.custom?.baseUrl || '' },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Base URL
+                  <input
+                    value={editor.custom?.baseUrl || ''}
+                    maxLength={512}
+                    placeholder="https://api.example.com/v1"
+                    spellCheck={false}
+                    autoComplete="off"
+                    disabled={pending || credentialBusy || modelsBusy}
+                    onChange={(e) =>
+                      edit({
+                        ...editor,
+                        custom: { name: editor.custom?.name || '', baseUrl: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+                <p>
+                  {locale === 'id'
+                    ? 'OpenAI-compatible saja. HTTPS publik; tanpa URL lokal, query, atau kredensial. API key terikat ke Base URL ini.'
+                    : 'OpenAI-compatible only. Public HTTPS; no local URLs, queries, or credentials. The API key is bound to this Base URL.'}
+                </p>
+              </div>
+            ) : (
+              <p className="settings-save-state">{providerBase(editor.preset)}</p>
+            )}
             <CredentialControls
-              key={`${editor.preset}-${open}`}
+              key={`${targetId}-${open}`}
               bridge={bridge}
               open={open}
-              disabled={pending || modelsBusy}
+              disabled={pending || modelsBusy || !customValid}
               locale={locale}
               preset={editor.preset}
+              custom={editor.custom}
               onInvalidate={invalidateCredential}
               onBusy={setCredentialBusy}
             />
             <ModelCatalog
-              key={`models-${editor.preset}-${open}-${modelRevision}`}
+              key={`models-${targetId}-${open}-${modelRevision}`}
               bridge={bridge}
               preset={editor.preset}
+              custom={editor.custom}
               selectedModel={editor.model}
               locale={locale}
-              disabled={pending || credentialBusy || !open}
+              disabled={pending || credentialBusy || !open || !customValid}
               onSelect={(model) => edit({ ...editor, model })}
               onBusy={setModelsBusy}
             />
@@ -305,6 +364,7 @@ export function SettingsContent({
                     credentialBusy ||
                     modelsBusy ||
                     !validModel(editor.model) ||
+                    !customValid ||
                     bridge.environment === 'unavailable'
                   }
                 >

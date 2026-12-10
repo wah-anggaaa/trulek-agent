@@ -62,6 +62,21 @@ describe('IPC adapter contract (not native integration)', () => {
       ['pending_turns'],
     ])
   })
+  it('passes custom metadata explicitly without changing key targets to model IDs', async () => {
+    mocked.native = true
+    const bridge = await createBridge(),
+      custom = { name: 'Gateway', baseUrl: 'https://api.example.com/v1' }
+    await bridge.replaceProviderKey('custom', 'synthetic-custom', custom)
+    await bridge.fetchModels('custom', custom)
+    await bridge.deleteProviderKey('custom', custom)
+    await bridge.setProviderConfig({ preset: 'custom', model: 'gateway-model', custom })
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['replace_provider_key', { preset: 'custom', key: 'synthetic-custom', custom }],
+      ['fetch_provider_models', { preset: 'custom', custom }],
+      ['delete_provider_key', { preset: 'custom', custom }],
+      ['set_provider_config', { preset: 'custom', model: 'gateway-model', custom }],
+    ])
+  })
   it('fails closed in a production browser even when the fixture flag is set', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_ENABLE_PREVIEW_FIXTURES', '1')

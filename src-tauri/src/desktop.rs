@@ -3,7 +3,7 @@ use crate::{
         native_credentials::{
             management_policy, management_secret, ManagementCredentialStore, ManagementPolicy,
         },
-        provider::{ProviderConfig, ProviderPreset},
+        provider::{CustomInput, ProviderConfig, ProviderPreset},
         runner::{
             service::{Coordinator, DisabledTransport, Poll, Status},
             TurnTicket,
@@ -197,11 +197,16 @@ async fn provider_status(app: tauri::AppHandle) -> Result<Status> {
     chat_task(app, |c| c.status()).await
 }
 #[tauri::command]
-async fn set_provider_config(app: tauri::AppHandle, preset: String, model: String) -> Result<()> {
+async fn set_provider_config(
+    app: tauri::AppHandle,
+    preset: String,
+    model: String,
+    custom: Option<CustomInput>,
+) -> Result<()> {
     let preset =
         ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
-    let config =
-        ProviderConfig::new(preset, &model).map_err(|_| AppError::new("invalid_request"))?;
+    let config = ProviderConfig::with_custom(preset, &model, custom)
+        .map_err(|_| AppError::new("invalid_request"))?;
     chat_task(app, move |c| c.set_config(config)).await
 }
 #[tauri::command]
@@ -213,24 +218,40 @@ fn credential_policy() -> ManagementPolicy {
     management_policy()
 }
 #[tauri::command]
-async fn replace_provider_key(app: tauri::AppHandle, preset: String, key: String) -> Result<()> {
+async fn replace_provider_key(
+    app: tauri::AppHandle,
+    preset: String,
+    key: String,
+    custom: Option<CustomInput>,
+) -> Result<()> {
     // Wrap FIRST, so malformed preset/closed/busy/error paths drop a zeroizing key.
     let secret = management_secret(key).map_err(|e| AppError::new(e.code()))?;
     let preset =
         ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
-    chat_task(app, move |c| c.replace_key(preset, secret)).await
+    let config = ProviderConfig::with_custom(preset, "catalog", custom)?;
+    chat_task(app, move |c| c.replace_key_config(config, secret)).await
 }
 #[tauri::command]
-async fn delete_provider_key(app: tauri::AppHandle, preset: String) -> Result<()> {
+async fn delete_provider_key(
+    app: tauri::AppHandle,
+    preset: String,
+    custom: Option<CustomInput>,
+) -> Result<()> {
     let preset =
         ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
-    chat_task(app, move |c| c.delete_key(preset)).await
+    let config = ProviderConfig::with_custom(preset, "catalog", custom)?;
+    chat_task(app, move |c| c.delete_key_config(config)).await
 }
 #[tauri::command]
-async fn fetch_provider_models(app: tauri::AppHandle, preset: String) -> Result<Vec<String>> {
+async fn fetch_provider_models(
+    app: tauri::AppHandle,
+    preset: String,
+    custom: Option<CustomInput>,
+) -> Result<Vec<String>> {
     let preset =
         ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
-    chat_task(app, move |c| c.fetch_models(preset)).await
+    let config = ProviderConfig::with_custom(preset, "catalog", custom)?;
+    chat_task(app, move |c| c.fetch_models_config(config)).await
 }
 #[tauri::command]
 async fn pending_turns(app: tauri::AppHandle) -> Result<Vec<TurnTicket>> {

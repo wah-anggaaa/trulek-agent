@@ -1,5 +1,18 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+## R20 current — popular and custom providers (validation in progress)
+
+PR3 is MERGED (`a7a5c5c`, final source `82fa231`, CI48573879763 ALL5 SUCCESS).
+This section supersedes older current/draft/policy headings below.
+
+- Implemented metadata/UI/key targets for OpenAI, DeepSeek, Anthropic (Claude), Google Gemini, OpenRouter, xAI, Groq, Mistral and Custom (OpenAI-compatible only).
+- Custom name/Base URL/model persist atomically in existing preferences; keys remain OS-only. Full canonical Base URL SHA-256 isolates custom keys, including different paths on one origin; changing URL never reuses another target's key. Rename/model changes keep the same key target.
+- Windows catalog-only fetch: Bearer on compatible presets; Claude x-api-key + anthropic-version; Gemini x-goog-api-key and models/name normalization. Claude/Gemini opaque cursor pagination retains original host/path. Fail closed on malformed/repeating/oversized pages; max8 pages, 4096 rows, 8MiB aggregate, shared15s deadline/worker and revocation/shutdown guards. Catalog is not capability or API-key verification.
+- Custom requires public HTTPS DNS hostname, no userinfo/query/fragment/IP/local host. Resolve all answers, reject private/reserved/mapped addresses, pin allowed IPs into reqwest; no proxy/redirect/retry. OS DNS resolution can occupy a bounded shared worker until the OS resolver returns; caller deadline still applies, not a hard DNS cancellation guarantee. LAN/Ollama, custom headers/auth and non-compatible protocols are not supported.
+- Production DisabledTransport/inference-key denial remain; Linux management/network and browser-preview network remain unavailable. No inference/tools activation or real-provider tests.
+- Local build/lint/unit59/SQL23 pass. Native Rust formatting/tests/Clippy and desktop packages pending exact-head CI. New native tests cover registry, URL rejection, custom key isolation/revocation, metadata reload, native catalog schemas/headers and public IP filtering.
+- Screenshots, browser regression, final audit and merge still pending. Mandatory installed-app/manual/native smoke remains deferred to BEFORE RELEASE, not passed. No release/deploy.
+
 > **Current R19 policy:** Windows saved-key reads are now allowed only for explicit fixed-origin model catalog requests. Inference reads and DisabledTransport remain closed; Linux stays gated. Older write/delete-only/no-network descriptions below are historical checkpoints.
 
 Latest R17: desktop now uses ManagementCredentialStore + DisabledTransport.
