@@ -1,4 +1,4 @@
-//! Opt-in backend HTTP adapter;not selected by desktop startup or IPC.
+//! Text-only backend HTTP adapter selected by native desktop startup.
 //! Tests alone can inject a loopback endpoint with a hard-coded synthetic key.
 use super::{
     credentials::CredentialLease,
@@ -19,8 +19,17 @@ const MAX_EVENT: usize = 65_536;
 const MAX_EVENTS: usize = 4096;
 const POLL: Duration = Duration::from_millis(25);
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Protocol {
+    #[default]
+    OpenAi,
+    Anthropic,
+    Gemini,
+}
 pub struct HttpTextProvider {
     endpoint: Url,
+    protocol: Protocol,
+    custom: bool,
     model: String,
     authorization: HeaderValue,
     revoked: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -34,13 +43,26 @@ impl std::fmt::Debug for HttpTextProvider {
 }
 impl HttpTextProvider {
     pub fn new(lease: CredentialLease) -> Result<Self, Failure> {
-        if !matches!(
-            lease.config().preset(),
-            super::provider::ProviderPreset::OpenAi | super::provider::ProviderPreset::DeepSeek
-        ) {
-            return Err(Failure::Unavailable);
+        use super::provider::ProviderPreset;
+        let protocol = match lease.config().preset() {
+            ProviderPreset::Anthropic => Protocol::Anthropic,
+            ProviderPreset::Gemini => Protocol::Gemini,
+            _ => Protocol::OpenAi,
+        };
+        let mut endpoint = Url::parse(&lease.endpoint()).map_err(|_| Failure::Unavailable)?;
+        if protocol == Protocol::Anthropic {
+            endpoint = Url::parse(&format!("{}/messages", lease.config().base_url()))
+                .map_err(|_| Failure::Unavailable)?;
         }
-        let endpoint = Url::parse(&lease.endpoint()).map_err(|_| Failure::Unavailable)?;
+        if protocol == Protocol::Gemini {
+            endpoint = Url::parse(&format!("{}/models/", lease.config().base_url()))
+                .map_err(|_| Failure::Unavailable)?;
+            endpoint
+                .path_segments_mut()
+                .map_err(|_| Failure::Protocol)?
+                .pop_if_empty()
+                .push(&format!("{}:streamGenerateContent", lease.config().model()));
+        }
         if endpoint.scheme() != "https"
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
@@ -53,21 +75,24 @@ impl HttpTextProvider {
         let key = lease
             .api_key_for_origin(&origin)
             .map_err(|_| Failure::Auth)?;
-        let mut bytes = Zeroizing::new(b"Bearer ".to_vec());
+        let mut bytes = Zeroizing::new(if protocol == Protocol::OpenAi {
+            b"Bearer ".to_vec()
+        } else {
+            Vec::new()
+        });
         bytes.extend_from_slice(key);
         let mut authorization = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
         authorization.set_sensitive(true);
         Ok(Self {
             endpoint,
+            protocol,
+            custom: lease.config().preset() == ProviderPreset::Custom,
             model: lease.config().model().into(),
             authorization,
             revoked: lease.revocation(),
             #[cfg(test)]
             test_pool: None,
         })
-    }
-    fn client(https: bool) -> Result<Client, Failure> {
-        Self::client_with_pin(https, None)
     }
     fn client_with_pin(
         https: bool,
@@ -100,6 +125,8 @@ impl HttpTextProvider {
         authorization.set_sensitive(true);
         Self {
             endpoint: Url::parse(&format!("http://{address}/v1/chat/completions")).unwrap(),
+            protocol: Protocol::OpenAi,
+            custom: false,
             model: "test-model".into(),
             authorization,
             revoked: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -168,10 +195,15 @@ impl Provider for HttpTextProvider {
         messages.push(serde_json::json!({"role":"user","content":context.user_text}));
         // Locale is not converted into untrusted system authority. No tools,
         // filesystem text,headers or caller-supplied URLs enter this request.
-        let body = serde_json::to_vec(
-            &serde_json::json!({"model":self.model,"stream":true,"messages":messages}),
-        )
-        .map_err(|_| Failure::Protocol)?;
+        let mut body = serde_json::json!({"model":self.model,"stream":true,"messages":messages});
+        if self.protocol == Protocol::Anthropic {
+            body["max_tokens"] = serde_json::json!(4096);
+        }
+        if self.protocol == Protocol::Gemini {
+            let contents:Vec<_>=messages.iter().map(|m|serde_json::json!({"role":if m["role"]=="assistant" {"model"}else{"user"},"parts":[{"text":m["content"]}]})).collect();
+            body = serde_json::json!({"contents":contents,"generationConfig":{"maxOutputTokens":4096}});
+        }
+        let body = serde_json::to_vec(&body).map_err(|_| Failure::Protocol)?;
         control.check()?;
         let (mut frames, sender) = Frames::pipe(control.clone());
         #[cfg(test)]
@@ -183,9 +215,11 @@ impl Provider for HttpTextProvider {
         let pool = Pool::global()?;
         let endpoint = self.endpoint.clone();
         let authorization = self.authorization.clone();
+        let protocol = self.protocol;
+        let custom = self.custom;
         pool.submit(Box::new(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                produce(endpoint, authorization, body, &sender)
+                produce(endpoint, authorization, body, &sender, protocol, custom)
             }))
             .unwrap_or(Err(Failure::Io));
             if let Err(error) = result {
@@ -204,10 +238,17 @@ fn produce(
     authorization: HeaderValue,
     body: Vec<u8>,
     sender: &Sender,
+    protocol: Protocol,
+    custom: bool,
 ) -> Result<(), Failure> {
     let control = &sender.control;
     control.check()?;
-    let client = HttpTextProvider::client(endpoint.scheme() == "https")?;
+    let pin = if custom {
+        Some(resolve_public(&endpoint)?)
+    } else {
+        None
+    };
+    let client = HttpTextProvider::client_with_pin(endpoint.scheme() == "https", pin)?;
     control.check()?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -216,9 +257,19 @@ fn produce(
         .max_blocking_threads(2)
         .build()
         .map_err(|_| Failure::Unavailable)?;
-    let request = client
-        .post(endpoint)
-        .header(AUTHORIZATION, authorization)
+    let mut endpoint = endpoint;
+    if protocol == Protocol::Gemini {
+        endpoint.query_pairs_mut().append_pair("alt", "sse");
+    }
+    let request = client.post(endpoint);
+    let request = match protocol {
+        Protocol::OpenAi => request.header(AUTHORIZATION, authorization),
+        Protocol::Anthropic => request
+            .header("x-api-key", authorization)
+            .header("anthropic-version", "2023-06-01"),
+        Protocol::Gemini => request.header("x-goog-api-key", authorization),
+    };
+    let request = request
         .header(CONTENT_TYPE, "application/json")
         .header("accept", "text/event-stream")
         .timeout(control.remaining()?)
@@ -253,7 +304,10 @@ fn produce(
         return Err(Failure::OutputLimit);
     }
     sender.send(Frame::Ready)?;
-    let mut parser = Sse::default();
+    let mut parser = Sse {
+        protocol,
+        ..Sse::default()
+    };
     loop {
         control.check()?;
         if let Some(chunk) = parser.next()? {
@@ -270,6 +324,8 @@ fn produce(
 }
 #[derive(Default)]
 struct Sse {
+    protocol: Protocol,
+    pending_done: bool,
     buffer: Vec<u8>,
     data: Vec<u8>,
     wire: usize,
@@ -280,6 +336,84 @@ struct Sse {
     finished: bool,
 }
 impl Sse {
+    fn native_event(&mut self, v: &serde_json::Value) -> Result<Option<Chunk>, Failure> {
+        if self.protocol == Protocol::Anthropic {
+            match v["type"].as_str().ok_or(Failure::Protocol)? {
+                "message_start" => {
+                    if v["message"]["role"] != "assistant" {
+                        return Err(Failure::Protocol);
+                    }
+                }
+                "content_block_start" => match v["content_block"]["type"].as_str() {
+                    Some("text") => {
+                        if let Some(text) = v["content_block"]["text"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                        {
+                            return Ok(Some(Chunk::Text(text.into())));
+                        }
+                    }
+                    Some("thinking") => (),
+                    _ => return Err(Failure::Protocol),
+                },
+                "content_block_delta" => match v["delta"]["type"].as_str() {
+                    Some("text_delta") => {
+                        return Ok(Some(Chunk::Text(
+                            v["delta"]["text"].as_str().ok_or(Failure::Protocol)?.into(),
+                        )))
+                    }
+                    Some("thinking_delta" | "signature_delta") => (),
+                    _ => return Err(Failure::Protocol),
+                },
+                "message_delta" => match v["delta"]["stop_reason"].as_str() {
+                    Some("end_turn" | "stop_sequence") => self.finished = true,
+                    Some("max_tokens") => return Err(Failure::OutputLimit),
+                    _ => return Err(Failure::Protocol),
+                },
+                "message_stop" => {
+                    if !self.finished {
+                        return Err(Failure::Protocol);
+                    }
+                    return Ok(Some(Chunk::Done));
+                }
+                "content_block_stop" | "ping" => (),
+                _ => return Err(Failure::Protocol),
+            }
+            return Ok(None);
+        }
+        if v["promptFeedback"].get("blockReason").is_some() {
+            return Err(Failure::Protocol);
+        }
+        let candidates = v["candidates"].as_array().ok_or(Failure::Protocol)?;
+        if candidates.len() != 1 {
+            return Err(Failure::Protocol);
+        }
+        let candidate = &candidates[0];
+        if let Some(reason) = candidate["finishReason"].as_str() {
+            match reason {
+                "STOP" => self.pending_done = true,
+                "MAX_TOKENS" => return Err(Failure::OutputLimit),
+                _ => return Err(Failure::Protocol),
+            }
+        }
+        let mut text = String::new();
+        if let Some(parts) = candidate["content"]["parts"].as_array() {
+            for part in parts {
+                if part["thought"] == true {
+                    continue;
+                }
+                text.push_str(part["text"].as_str().ok_or(Failure::Protocol)?);
+            }
+        }
+        if !text.is_empty() {
+            return Ok(Some(Chunk::Text(text)));
+        }
+        if self.pending_done {
+            self.pending_done = false;
+            return Ok(Some(Chunk::Done));
+        }
+        Ok(None)
+    }
     fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
         self.wire = self
             .wire
@@ -292,6 +426,10 @@ impl Sse {
         Ok(())
     }
     fn next(&mut self) -> Result<Option<Chunk>, Failure> {
+        if self.pending_done {
+            self.pending_done = false;
+            return Ok(Some(Chunk::Done));
+        }
         loop {
             if self.cr {
                 if self.buffer.is_empty() {
@@ -331,12 +469,35 @@ impl Sse {
                 self.data.pop();
                 let data = std::mem::take(&mut self.data);
                 if data == b"[DONE]" {
+                    if self.protocol != Protocol::OpenAi {
+                        return Err(Failure::Protocol);
+                    }
                     return Ok(Some(Chunk::Done));
                 }
                 let value: serde_json::Value =
                     serde_json::from_slice(&data).map_err(|_| Failure::Protocol)?;
-                if value.get("error").is_some() || self.finished {
+                if value.get("error").is_some()
+                    || (self.finished && self.protocol == Protocol::OpenAi)
+                {
                     return Err(Failure::Protocol);
+                }
+                if self.protocol != Protocol::OpenAi {
+                    if let Some(chunk) = self.native_event(&value)? {
+                        if let Chunk::Text(text) = &chunk {
+                            if text.contains('\0') {
+                                return Err(Failure::Protocol);
+                            }
+                            self.output = self
+                                .output
+                                .checked_add(text.len())
+                                .ok_or(Failure::OutputLimit)?;
+                            if self.output > MAX_OUTPUT_BYTES {
+                                return Err(Failure::OutputLimit);
+                            }
+                        }
+                        return Ok(Some(chunk));
+                    }
+                    continue;
                 }
                 let choices = value
                     .get("choices")
@@ -397,7 +558,21 @@ impl Sse {
                     self.data.extend_from_slice(value);
                     self.data.push(b'\n');
                 }
-                if field == b"event" && value != b"message" {
+                if field == b"event"
+                    && value != b"message"
+                    && !(self.protocol == Protocol::Anthropic
+                        && matches!(
+                            value,
+                            b"message_start"
+                                | b"message_delta"
+                                | b"message_stop"
+                                | b"content_block_start"
+                                | b"content_block_delta"
+                                | b"content_block_stop"
+                                | b"ping"
+                                | b"error"
+                        ))
+                {
                     return Err(Failure::Protocol);
                 }
             }

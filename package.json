@@ -25,6 +25,8 @@
     "@fontsource-variable/azeret-mono": "5.3.1",
     "@fontsource-variable/manrope": "5.3.2",
     "@tauri-apps/api": "2.13.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "lucide-react": "1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

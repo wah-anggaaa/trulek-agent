@@ -26,3 +26,8 @@ commands.allow = ["credential_policy", "replace_provider_key", "delete_provider_
 identifier = "shell-settings"
 description = "Detect executable metadata, pick an executable through a native dialog, and save two shell defaults only. Does not spawn processes, run probes, grant shell access or change active sessions."
 commands.allow = ["shell_settings", "set_shell_preferences", "pick_shell_executable"]
+
+[[permission]]
+identifier = "frontpage-native"
+description = "Explicit user terminal sessions in selected projects, read-only Git inspection, and isolated unprivileged preview windows. Not an AI shell tool."
+commands.allow = ["terminal_start", "terminal_list", "terminal_poll", "terminal_input", "terminal_resize", "terminal_close", "project_changes", "open_project_preview"]

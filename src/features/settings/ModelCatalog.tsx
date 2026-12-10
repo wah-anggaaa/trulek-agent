@@ -48,7 +48,7 @@ export function ModelCatalog({
           setSupported(
             bridge.environment === 'native' &&
               p.enabled &&
-              p.backend === 'windows_credential_manager',
+              (p.backend === 'windows_credential_manager' || p.backend === 'linux_secret_service'),
           )
       })
       .catch(() => {})

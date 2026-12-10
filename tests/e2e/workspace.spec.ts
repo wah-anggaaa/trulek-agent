@@ -124,7 +124,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   const draft = page.getByRole('textbox', { name: 'Draf pesan' })
   await expect(page.locator('.main-scroll')).toBeEmpty()
   await expect(page.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeEnabled()
   await expect(page.locator('.files-panel')).not.toBeVisible()
   await evidence(page, 'chat-shell_web-preview_id_reference-size')
   await draft.fill('Tinjau struktur proyek ini.')
@@ -215,7 +215,7 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
     expect(c.y + c.height).toBeLessThan(640)
     expect(c.width).toBeLessThan(initial.width)
   }).toPass()
-  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
+  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
       .violations,
@@ -998,7 +998,9 @@ for (const width of [900, 1568]) {
         .click()
       await expect(input).toHaveValue('')
       await expect(page.locator('.credential-controls [role="status"]')).toContainText(
-        locale === 'id' ? 'chat live tetap nonaktif' : 'live chat remains disabled',
+        locale === 'id'
+          ? 'kirim pesan untuk mencoba provider'
+          : 'send a message to try the provider',
       )
       const fetchModels = page.getByRole('button', {
         name: locale === 'id' ? 'Ambil daftar model' : 'Fetch models',

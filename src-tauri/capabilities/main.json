@@ -8,6 +8,7 @@
     "chat-sessions",
     "chat-turn-control",
     "credential-management",
-    "shell-settings"
+    "shell-settings",
+    "frontpage-native"
   ]
 }

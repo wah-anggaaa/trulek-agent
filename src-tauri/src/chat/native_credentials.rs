@@ -96,6 +96,51 @@ impl CredentialStore for ManagementCredentialStore {
     }
 }
 
+/// Explicit desktop text-inference store. Legacy management-only wrapper stays fail-closed.
+pub struct DesktopCredentialStore;
+pub fn desktop_policy() -> ManagementPolicy {
+    ManagementPolicy {
+        enabled: cfg!(any(target_os = "windows", target_os = "linux")),
+        max_bytes: 2560,
+        backend: if cfg!(target_os = "windows") {
+            "windows_credential_manager"
+        } else if cfg!(target_os = "linux") {
+            "linux_secret_service"
+        } else {
+            "unavailable"
+        },
+    }
+}
+impl CredentialStore for DesktopCredentialStore {
+    fn read(&self, target: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+        if !desktop_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        OsCredentialStore.read(target)
+    }
+    fn read_for_models(
+        &self,
+        target: CredentialTarget,
+    ) -> Result<Option<Vec<u8>>, CredentialError> {
+        self.read(target)
+    }
+    fn replace(&self, target: CredentialTarget, secret: &Secret) -> Result<(), CredentialError> {
+        if !desktop_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        if secret.expose_for_adapter().len() > 2560 {
+            return Err(CredentialError::InvalidSecret);
+        }
+        OsCredentialStore.replace(target, secret)
+    }
+    fn delete(&self, target: CredentialTarget) -> Result<(), CredentialError> {
+        if !desktop_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        OsCredentialStore.delete(target)
+    }
+}
+
 enum Operation<'a> {
     Read,
     Replace(&'a Secret),

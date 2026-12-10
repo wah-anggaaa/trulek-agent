@@ -2,6 +2,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
   Entry,
   ShellSettings,
+  TerminalInfo,
+  TerminalPoll,
+  ProjectChanges,
   Locale,
   Project,
   Snapshot,
@@ -17,6 +20,16 @@ import type {
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
+  terminalStart: (projectId, selection, cols, rows, confirmed) =>
+    invoke<TerminalInfo>('terminal_start', { projectId, selection, cols, rows, confirmed }),
+  terminalList: () => invoke<TerminalInfo[]>('terminal_list'),
+  terminalPoll: (id, cursor) => invoke<TerminalPoll>('terminal_poll', { id, cursor }),
+  terminalInput: (id, data) => invoke<void>('terminal_input', { id, data }),
+  terminalResize: (id, cols, rows) => invoke<void>('terminal_resize', { id, cols, rows }),
+  terminalClose: (id) => invoke<void>('terminal_close', { id }),
+  projectChanges: (projectId) => invoke<ProjectChanges>('project_changes', { projectId }),
+  openProjectPreview: (projectId, port) =>
+    invoke<void>('open_project_preview', { projectId, port }),
   shellSettings: () => invoke<ShellSettings>('shell_settings'),
   setShellPreferences: (preferences) =>
     invoke<ShellSettings>('set_shell_preferences', { preferences }),
@@ -58,6 +71,14 @@ export async function createBridge(): Promise<WorkspaceBridge> {
   }
   return {
     environment: 'unavailable',
+    terminalStart: unavailable,
+    terminalList: unavailable,
+    terminalPoll: unavailable,
+    terminalInput: unavailable,
+    terminalResize: unavailable,
+    terminalClose: unavailable,
+    projectChanges: unavailable,
+    openProjectPreview: unavailable,
     shellSettings: unavailable,
     setShellPreferences: unavailable,
     pickShellExecutable: unavailable,

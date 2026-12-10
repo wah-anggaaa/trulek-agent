@@ -61,7 +61,7 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     expect(screen.getByLabelText('API Key')).toBeDisabled()
     linux.unmount()
     render(<CredentialControls {...props({ ...bridge, environment: 'fixture' })} />)
-    expect(await screen.findByText(/Penyimpanan API key tersedia/)).toBeVisible()
+    expect(await screen.findByText(/Penyimpanan API key memerlukan/)).toBeVisible()
     expect(screen.getByLabelText('API Key')).toBeDisabled()
     expect(bridge.replaceProviderKey).not.toHaveBeenCalled()
   })
@@ -80,7 +80,9 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     expect(p.bridge.replaceProviderKey).toHaveBeenCalledWith('open_ai', 'synthetic-unit-key')
     expect(p.onInvalidate).toHaveBeenCalledTimes(1)
     await act(async () => pending.resolve())
-    expect(await screen.findByRole('status')).toHaveTextContent('chat live tetap nonaktif')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'kirim pesan untuk mencoba provider',
+    )
     expect(document.body.textContent).not.toContain('synthetic-unit-key')
   })
   it('requires scoped delete confirmation and never calls delete on cancel', async () => {

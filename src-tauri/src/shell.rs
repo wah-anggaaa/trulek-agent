@@ -260,6 +260,17 @@ fn resolve(selection: &ShellSelection, options: &[ShellOption]) -> ResolvedShell
         dialect: selected.map(|o| dialect(o.shell)),
     }
 }
+/// Resolve fresh for every explicit launch; never trust cached renderer paths.
+pub fn resolve_selection(selection: &ShellSelection) -> Result<(String, Dialect)> {
+    selection.validate()?;
+    let resolved = resolve(selection, &detect());
+    Ok((
+        resolved.path.ok_or_else(|| AppError::new("not_found"))?,
+        resolved
+            .dialect
+            .ok_or_else(|| AppError::new("invalid_request"))?,
+    ))
+}
 impl ShellSettings {
     pub fn from_preferences(preferences: ShellPreferences) -> Self {
         let options = detect();

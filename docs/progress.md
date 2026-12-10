@@ -1166,3 +1166,11 @@ lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
 strict Clippy pass. Final audit corrected one remaining Indonesian auth error
 label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
 requires its own exact-head CI before merge; PR3 records that final result.
+
+## R22 — combined homepage implementation (validation in progress)
+
+- Connected explicit native PTY/ConPTY terminal commands and xterm UI with up to four sessions, new-session shell selection, resize, bounded output/input, process cleanup, and host-access confirmation. This is user execution, **not an OS sandbox** or an AI tool.
+- Native startup now selects text-only inference using the OS credential store (Windows Credential Manager / Linux Secret Service); no automatic tools or terminal injection. OpenAI-compatible, Anthropic and Gemini text streaming paths are implemented; real provider credentials/network and installed application smoke are **not verified** here.
+- Added UTF-8 text attachments (4 files / 48 KiB), read-only Git status/diff, explicit local-port preview in a separate no-capability window, scriptless sandboxed static HTML preview, and bounded window-only activity identifiers (no arguments/secrets).
+- Frontend typecheck/lint/build and license regeneration completed. Native Rust compilation, protocol tests, browser checks, screenshots and final audit are still in progress for this batch. Earlier R21 green CI does not validate R22.
+- Separate AI command runner/tool approvals remain **unfinished**; stored AI shell preferences do not imply model shell access. Preview start is manual in the user terminal; entering a port never executes code. PR5 stays draft, no merge/release/deploy.

@@ -2,7 +2,8 @@ export type Locale = 'id' | 'en'
 export type CredentialPolicy = {
   enabled: boolean
   maxBytes: number
-  backend: 'windows_credential_manager' | 'linux_review_required' | 'unavailable'
+  backend:
+    'windows_credential_manager' | 'linux_review_required' | 'linux_secret_service' | 'unavailable'
 }
 export function validCredential(key: string, maxBytes = 2560): boolean {
   return key.length > 0 && key.length <= Math.min(maxBytes, 2560) && /^[\x21-\x7e]+$/.test(key)
@@ -190,8 +191,31 @@ export type ShellSettings = {
   terminal: { path: string | null; dialect: ShellDialect | null }
   agent: { path: string | null; dialect: ShellDialect | null }
 }
+export type TerminalInfo = { id: string; projectId: string; shell: string; exitCode: number | null }
+export type TerminalPoll = {
+  bytes: number[]
+  cursor: number
+  truncated: boolean
+  exitCode: number | null
+  done: boolean
+}
+export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
 export interface WorkspaceBridge {
   readonly environment: 'native' | 'fixture' | 'unavailable'
+  terminalStart(
+    projectId: string,
+    selection: ShellSelection | null,
+    cols: number,
+    rows: number,
+    confirmed: boolean,
+  ): Promise<TerminalInfo>
+  terminalList(): Promise<TerminalInfo[]>
+  terminalPoll(id: string, cursor: number): Promise<TerminalPoll>
+  terminalInput(id: string, data: string): Promise<void>
+  terminalResize(id: string, cols: number, rows: number): Promise<void>
+  terminalClose(id: string): Promise<void>
+  projectChanges(projectId: string): Promise<ProjectChanges>
+  openProjectPreview(projectId: string, port: number): Promise<void>
   shellSettings(): Promise<ShellSettings>
   setShellPreferences(preferences: ShellPreferences): Promise<ShellSettings>
   pickShellExecutable(): Promise<string | null>
