@@ -325,7 +325,11 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-        assert!(String::from_utf8_lossy(&result).contains("proof-stateful"));
+        assert!(
+            String::from_utf8_lossy(&result).contains("proof-stateful"),
+            "synthetic ConPTY output: {}",
+            String::from_utf8_lossy(&result).escape_debug()
+        );
         t.resize(&info.id, 100, 30).unwrap();
         let output = t.entries[&info.id].output.clone();
         t.close(&info.id).unwrap();

@@ -9,7 +9,10 @@ use std::{
     path::Path,
     ptr::{null, null_mut},
 };
-use windows_sys::Win32::System::{Console::*, JobObjects::*, Pipes::*, Threading::*};
+use windows_sys::Win32::{
+    Foundation::INVALID_HANDLE_VALUE,
+    System::{Console::*, JobObjects::*, Pipes::*, Threading::*},
+};
 fn fail() -> AppError {
     std::io::Error::last_os_error().into()
 }
@@ -148,6 +151,12 @@ impl Pty {
             let cwd = wide(cwd.as_os_str());
             let mut startup: STARTUPINFOEXW = zeroed();
             startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+            // A GUI app/test host can have redirected standard handles. Do not
+            // inherit those and bypass ConPTY: request console-owned stdio.
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+            startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+            startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
             startup.lpAttributeList = attributes.ptr();
             let mut info: PROCESS_INFORMATION = zeroed();
             if CreateProcessW(
