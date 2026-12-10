@@ -786,6 +786,81 @@ mod tests {
         }
     }
     #[test]
+    fn catalog_pagination_keeps_host_path_headers_and_encodes_opaque_cursor() {
+        use crate::chat::provider::ProviderPreset::{Anthropic, Gemini};
+        for preset in [Anthropic, Gemini] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = Url::parse(&format!(
+                "http://{}/original/models?limit=1000",
+                listener.local_addr().unwrap()
+            ))
+            .unwrap();
+            let server = thread::spawn(move || {
+                listener.set_nonblocking(true).unwrap();
+                let mut requests = Vec::new();
+                for page in 0..2 {
+                    let started = Instant::now();
+                    let mut socket = loop {
+                        match listener.accept() {
+                            Ok((socket, _)) => break socket,
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    && started.elapsed() < Duration::from_secs(5) =>
+                            {
+                                thread::sleep(Duration::from_millis(5))
+                            }
+                            Err(_) => panic!("missing paginated request"),
+                        }
+                    };
+                    socket.set_nonblocking(false).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut request = Vec::new();
+                    let mut buf = [0; 4096];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = socket.read(&mut buf).unwrap();
+                        assert!(n > 0);
+                        request.extend_from_slice(&buf[..n]);
+                        assert!(request.len() < 8192);
+                    }
+                    requests.push(String::from_utf8(request).unwrap());
+                    let body = match (preset, page) {
+                        (Gemini, 0) => {
+                            r#"{"models":[{"name":"models/z"}],"nextPageToken":"opaque/+="}"#
+                        }
+                        (Gemini, _) => r#"{"models":[{"name":"models/a"}]}"#,
+                        (_, 0) => r#"{"data":[{"id":"z"}],"has_more":true,"last_id":"z"}"#,
+                        _ => r#"{"data":[{"id":"a"}],"has_more":false}"#,
+                    };
+                    write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+                }
+                requests
+            });
+            let (_frames, sender) = Frames::pipe(control());
+            assert_eq!(
+                read_models(
+                    endpoint,
+                    HeaderValue::from_static("synthetic-pagination"),
+                    &sender.control,
+                    preset
+                )
+                .unwrap(),
+                vec!["a", "z"]
+            );
+            let requests = server.join().unwrap();
+            assert!(requests[0].starts_with("GET /original/models?limit=1000 HTTP/1.1"));
+            let query = if preset == Gemini {
+                "pageToken=opaque%2F%2B%3D"
+            } else {
+                "after_id=z"
+            };
+            assert!(requests[1]
+                .starts_with(&format!("GET /original/models?limit=1000&{query} HTTP/1.1")));
+            assert!(!requests[1].to_ascii_lowercase().contains("authorization:"));
+        }
+    }
+    #[test]
     fn custom_dns_filter_rejects_private_mapped_reserved_addresses() {
         for ip in [
             "127.0.0.1",

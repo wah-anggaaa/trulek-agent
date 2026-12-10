@@ -1091,3 +1091,152 @@ for (const width of [900, 1568]) {
     })
   }
 }
+
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`popular and custom provider contract stays gated in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1100 })
+      await page.addInitScript(
+        ({ locale }) => {
+          let config: unknown = { preset: 'anthropic', model: 'claude-synthetic' }
+          const calls: { command: string; args: Record<string, unknown> }[] = []
+          Reflect.set(window, 'providerR20Calls', calls)
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [], lastProjectId: null }
+                case 'pending_turns':
+                case 'list_sessions':
+                  return []
+                case 'provider_status':
+                  return {
+                    config,
+                    liveEnabled: false,
+                    blocked: false,
+                    closed: false,
+                    recoveredTurns: 0,
+                    pendingTickets: 0,
+                  }
+                case 'credential_policy':
+                  return { enabled: true, maxBytes: 2560, backend: 'windows_credential_manager' }
+                case 'fetch_provider_models':
+                  calls.push({ command, args })
+                  return args.preset === 'anthropic' ? ['claude-synthetic'] : ['gateway-model']
+                case 'set_provider_config':
+                  calls.push({ command, args })
+                  config = args
+                  return
+                default:
+                  throw { code: 'unavailable' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      await page.goto('/')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      const modal = page.getByRole('dialog')
+      await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
+      const provider = modal.getByRole('combobox', { name: 'Provider', exact: true })
+      await expect(provider.locator('option')).toHaveCount(9)
+      const fetch = modal.getByRole('button', {
+        name: locale === 'id' ? 'Ambil daftar model' : 'Fetch models',
+        exact: true,
+      })
+      await fetch.click()
+      await expect(
+        modal.getByRole('combobox', {
+          name: locale === 'id' ? 'Model tersedia' : 'Available models',
+        }),
+      ).toContainText('claude-synthetic')
+      const capture = async (label: string) => {
+        if (!process.env.R20_EVIDENCE_DIR || width !== 1568) return
+        await mkdir(process.env.R20_EVIDENCE_DIR, { recursive: true })
+        await modal.evaluate((el) => {
+          let p = el.querySelector('[data-evidence]')
+          if (!p) {
+            p = document.createElement('div')
+            p.setAttribute('data-evidence', '')
+            p.textContent = 'IPC SINTETIS · BUKAN NATIVE / LIVE PROVIDER'
+            Object.assign((p as HTMLElement).style, {
+              position: 'fixed',
+              top: '12px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: '99999',
+              background: '#26231f',
+              color: '#e4b683',
+              padding: '9px 16px',
+              border: '1px solid #a27e55',
+              borderRadius: '8px',
+              font: '12px monospace',
+              pointerEvents: 'none',
+            })
+            el.append(p)
+          }
+        })
+        await page.locator('.settings-detail').evaluate((el) => {
+          el.scrollTop = 0
+        })
+        await page.screenshot({
+          path: path.join(
+            process.env.R20_EVIDENCE_DIR,
+            `TRULEK - R20 - ${label} ${locale.toUpperCase()} - IPC Sintetis.png`,
+          ),
+        })
+      }
+      await capture('Claude dan Provider Populer')
+      await provider.selectOption('custom')
+      const name = modal.getByRole('textbox', {
+          name: locale === 'id' ? 'Nama provider' : 'Provider name',
+        }),
+        url = modal.getByRole('textbox', { name: 'Base URL' })
+      await name.fill('Gateway Contoh')
+      await url.fill('http://127.0.0.1/v1')
+      await expect(fetch).toBeDisabled()
+      await url.fill('https://api.example.com/v1')
+      await fetch.click()
+      await modal
+        .getByRole('combobox', { name: locale === 'id' ? 'Model tersedia' : 'Available models' })
+        .selectOption('gateway-model')
+      await capture('Custom Base URL dan API Key')
+      await modal
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan konfigurasi' : 'Save configuration',
+          exact: true,
+        })
+        .click()
+      await expect
+        .poll(() => page.evaluate(() => Reflect.get(window, 'providerR20Calls')))
+        .toEqual([
+          { command: 'fetch_provider_models', args: { preset: 'anthropic' } },
+          {
+            command: 'fetch_provider_models',
+            args: {
+              preset: 'custom',
+              custom: { name: 'Gateway Contoh', baseUrl: 'https://api.example.com/v1' },
+            },
+          },
+          {
+            command: 'set_provider_config',
+            args: {
+              preset: 'custom',
+              model: 'gateway-model',
+              custom: { name: 'Gateway Contoh', baseUrl: 'https://api.example.com/v1' },
+            },
+          },
+        ])
+      const results = await new AxeBuilder({ page }).analyze()
+      expect(results.violations).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(
+        page.getByRole('button', { name: locale === 'id' ? 'Kirim pesan' : 'Send message' }),
+      ).toBeDisabled()
+    })
+  }
+}
