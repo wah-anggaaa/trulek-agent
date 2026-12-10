@@ -1,5 +1,13 @@
 use crate::{
-    chat::{AccessMode, Session, Turn},
+    chat::{
+        credentials::UnavailableCredentialStore,
+        provider::{ProviderConfig, ProviderPreset},
+        runner::{
+            service::{Coordinator, DisabledTransport, Poll, Status},
+            TurnTicket,
+        },
+        AccessMode, Session, Turn,
+    },
     error::{AppError, Result},
     storage::{Project, Snapshot, Storage},
     workspace::{Entry, TextFile, Workspace},
@@ -9,7 +17,7 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
 };
 use tauri::Manager;
@@ -18,8 +26,11 @@ struct Service {
     storage: Storage,
     roots: HashMap<String, Workspace>,
 }
+type NativeChat = Coordinator<UnavailableCredentialStore, DisabledTransport>;
 struct AppState {
     service: Mutex<Option<Service>>,
+    chat: Option<Arc<NativeChat>>,
+    initial_error: Option<&'static str>,
     picking: AtomicBool,
 }
 struct PickerGuard<'a>(&'a AtomicBool);
@@ -36,8 +47,10 @@ where
 {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let mut state = state.service.lock().map_err(|_| AppError::new("busy"))?;
-        let service = state.as_mut().ok_or_else(|| AppError::new("storage"))?;
+        let mut service = state.service.lock().map_err(|_| AppError::new("busy"))?;
+        let service = service
+            .as_mut()
+            .ok_or_else(|| AppError::new(state.initial_error.unwrap_or("storage")))?;
         f(service)
     })
     .await
@@ -158,26 +171,134 @@ async fn list_turns(
     .await
 }
 
+// Separate ownership/state from the workspace-wide SQLite mutex. Native vault
+// work must never hold that mutex or run on the UI thread. Production factory
+// stays disabled;no secret IPC argument or activation switch exists.
+async fn chat_task<T, F>(app: tauri::AppHandle, f: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&NativeChat) -> Result<T> + Send + 'static,
+{
+    let chat = {
+        let state = app.state::<AppState>();
+        state
+            .chat
+            .clone()
+            .ok_or_else(|| AppError::new(state.initial_error.unwrap_or("storage")))?
+    };
+    tauri::async_runtime::spawn_blocking(move || f(&chat))
+        .await
+        .map_err(|_| AppError::new("backend_failed"))?
+}
+#[tauri::command]
+async fn provider_status(app: tauri::AppHandle) -> Result<Status> {
+    chat_task(app, |c| c.status()).await
+}
+#[tauri::command]
+async fn set_provider_config(app: tauri::AppHandle, preset: String, model: String) -> Result<()> {
+    let preset =
+        ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
+    let config =
+        ProviderConfig::new(preset, &model).map_err(|_| AppError::new("invalid_request"))?;
+    chat_task(app, move |c| c.set_config(config)).await
+}
+#[tauri::command]
+async fn clear_provider_config(app: tauri::AppHandle) -> Result<()> {
+    chat_task(app, |c| c.clear_config()).await
+}
+#[tauri::command]
+async fn start_turn(app: tauri::AppHandle, session_id: String, text: String) -> Result<TurnTicket> {
+    chat_task(app, move |c| {
+        c.start(&session_id, &text, std::time::Duration::from_secs(120))
+    })
+    .await
+}
+#[tauri::command]
+async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
+    chat_task(app, move |c| c.stop(&session_id, &turn_id)).await
+}
+#[tauri::command]
+async fn poll_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<Poll> {
+    chat_task(app, move |c| c.poll(&session_id, &turn_id)).await
+}
+#[tauri::command]
+async fn acknowledge_turn(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+) -> Result<()> {
+    chat_task(app, move |c| c.acknowledge(&session_id, &turn_id)).await
+}
+
+fn private_data_dir(data: &Path) -> Result<()> {
+    // App-controlled local data only,never a workspace/renderer-supplied root.
+    if let Ok(meta) = std::fs::symlink_metadata(data) {
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            return Err(AppError::new("storage"));
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                return Err(AppError::new("storage"));
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(data)?;
+        let meta = std::fs::symlink_metadata(data)?;
+        // SAFETY:geteuid has no pointer arguments or ownership requirements.
+        if meta.uid() != unsafe { libc::geteuid() } {
+            return Err(AppError::new("storage"));
+        }
+        std::fs::set_permissions(data, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(data)?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             // Keep the window available for a localized error if storage cannot initialize.
             // No reset, fallback DB or destructive schema downgrade.
-            let service = (|| -> Result<Service> {
+            let initialized = (|| -> Result<(Service, Arc<NativeChat>)> {
                 let data = app
                     .path()
                     .app_data_dir()
                     .map_err(|_| AppError::new("storage"))?;
-                std::fs::create_dir_all(&data).map_err(|_| AppError::new("storage"))?;
-                let storage = Storage::open(&data.join("trulek.sqlite3"))?;
-                Ok(Service {
-                    storage,
-                    roots: HashMap::new(),
-                })
-            })()
-            .ok();
+                private_data_dir(&data)?;
+                let path = data.join("trulek.sqlite3");
+                // Ownership MUST precede every app Storage connection/migration.
+                // No live native credentials/HTTP installed by this constructor.
+                let chat = Arc::new(Coordinator::open(
+                    &path,
+                    UnavailableCredentialStore,
+                    DisabledTransport,
+                )?);
+                let storage = Storage::open(&path)?;
+                Ok((
+                    Service {
+                        storage,
+                        roots: HashMap::new(),
+                    },
+                    chat,
+                ))
+            })();
+            let (service, chat, initial_error) = match initialized {
+                Ok((service, chat)) => (Some(service), Some(chat), None),
+                Err(error) => (None, None, Some(error.code)),
+            };
             app.manage(AppState {
                 service: Mutex::new(service),
+                chat,
+                initial_error,
                 picking: AtomicBool::new(false),
             });
             Ok(())
@@ -191,8 +312,71 @@ pub fn run() {
             set_locale,
             create_session,
             list_sessions,
-            list_turns
+            list_turns,
+            provider_status,
+            set_provider_config,
+            clear_provider_config,
+            start_turn,
+            stop_turn,
+            poll_turn,
+            acknowledge_turn
         ])
-        .run(tauri::generate_context!())
-        .expect("TRULEK desktop could not start");
+        .build(tauri::generate_context!())
+        .expect("TRULEK desktop could not start")
+        .run(|app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if let Some(chat) = &state.chat {
+                        let _ = chat.shutdown();
+                    }
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn startup_app_data_directory_is_private_and_rejects_non_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("private-app");
+        private_data_dir(&dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+        let file = temp.path().join("file");
+        std::fs::write(&file, b"untouched").unwrap();
+        assert_eq!(private_data_dir(&file).unwrap_err().code, "storage");
+        assert_eq!(std::fs::read(file).unwrap(), b"untouched");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn startup_rejects_final_symlink_and_tightens_only_owned_app_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("app");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let link = temp.path().join("alias");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        assert_eq!(private_data_dir(&link).unwrap_err().code, "storage");
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        private_data_dir(&dir).unwrap();
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
 }

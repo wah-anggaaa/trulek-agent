@@ -2383,3 +2383,620 @@ fn detached_transport_control_retains_owner_after_turn_ack_and_runtime_drop() {
         }
     }
 }
+
+// Real coordinator/runtime/SQLite,only store/transport fault-injected. Never a
+// startup-selectable mock. Native handler compilation is separate from manual IPC.
+mod coordinator_boundary {
+    use super::*;
+    use std::{
+        collections::BTreeMap,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        },
+    };
+    use trulek_core::chat::{
+        credentials::{
+            CredentialError, CredentialLease, CredentialStore, CredentialTarget, Secret,
+            UnavailableCredentialStore,
+        },
+        provider::{ProviderConfig, ProviderPreset},
+        runner::{
+            service::{Completion, Coordinator, DisabledTransport, TransportFactory},
+            TurnTicket,
+        },
+    };
+    #[derive(Default)]
+    struct StoreState {
+        values: BTreeMap<&'static str, Vec<u8>>,
+        failure: Option<CredentialError>,
+        reads: usize,
+        writes: usize,
+    }
+    #[derive(Clone, Default)]
+    struct Store(Arc<Mutex<StoreState>>);
+    impl Store {
+        fn seeded() -> Self {
+            let s = Self::default();
+            for p in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+                s.0.lock().unwrap().values.insert(
+                    CredentialTarget::for_preset(p).account(),
+                    b"synthetic-coordinator-key".to_vec(),
+                );
+            }
+            s
+        }
+    }
+    impl CredentialStore for Store {
+        fn read(&self, t: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+            let mut s = self.0.lock().unwrap();
+            s.reads += 1;
+            if let Some(e) = s.failure {
+                return Err(e);
+            }
+            Ok(s.values.get(t.account()).cloned())
+        }
+        fn replace(&self, t: CredentialTarget, k: &Secret) -> Result<(), CredentialError> {
+            let mut s = self.0.lock().unwrap();
+            s.writes += 1;
+            if let Some(e) = s.failure {
+                return Err(e);
+            }
+            s.values
+                .insert(t.account(), k.expose_for_adapter().to_vec());
+            Ok(())
+        }
+        fn delete(&self, t: CredentialTarget) -> Result<(), CredentialError> {
+            let mut s = self.0.lock().unwrap();
+            s.writes += 1;
+            if let Some(e) = s.failure {
+                return Err(e);
+            }
+            s.values.remove(t.account());
+            Ok(())
+        }
+    }
+    struct Factory {
+        next: Mutex<Option<Box<dyn Provider + Send>>>,
+        builds: Arc<AtomicUsize>,
+    }
+    impl Factory {
+        fn new(p: Option<Box<dyn Provider + Send>>) -> Self {
+            Self {
+                next: Mutex::new(p),
+                builds: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+    }
+    impl TransportFactory for Factory {
+        fn enabled(&self) -> bool {
+            true
+        }
+        fn build(&self, lease: CredentialLease) -> Result<Box<dyn Provider + Send>, Failure> {
+            // Test fake still exercises real validated lease/origin access.
+            lease
+                .api_key_for_origin(lease.config().preset().origin())
+                .map_err(|_| Failure::Auth)?;
+            self.builds.fetch_add(1, Ordering::SeqCst);
+            Ok(self.next.lock().unwrap().take().unwrap_or_else(immediate))
+        }
+    }
+    type Service = Coordinator<Store, Factory>;
+    fn config() -> ProviderConfig {
+        ProviderConfig::new(ProviderPreset::OpenAi, "test-model").unwrap()
+    }
+    fn finish<S: CredentialStore, F: TransportFactory>(
+        c: &Coordinator<S, F>,
+        t: &TurnTicket,
+    ) -> (Completion, Vec<trulek_core::chat::runner::Event>) {
+        let until = std::time::Instant::now() + wait_bound();
+        let mut events = Vec::new();
+        loop {
+            let p = c.poll(&t.session_id, &t.turn_id).unwrap();
+            assert!(p.events.len() <= 32);
+            events.extend(p.events);
+            if let Some(result) = p.outcome {
+                return (result, events);
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "coordinator did not acknowledge"
+            );
+            std::thread::yield_now();
+        }
+    }
+    fn turn(outcome: Completion) -> trulek_core::chat::Turn {
+        match outcome {
+            Completion::Finished { turn } => turn,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    fn setup(
+        p: Option<Box<dyn Provider + Send>>,
+    ) -> (tempfile::TempDir, Storage, Service, String, Store) {
+        let (temp, mut db) = store();
+        let s = db
+            .create_session(None, "coordinator", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let backend = Store::seeded();
+        let c = Coordinator::open(
+            &temp.path().join("chat.db"),
+            backend.clone(),
+            Factory::new(p),
+        )
+        .unwrap();
+        c.set_config(config()).unwrap();
+        (temp, db, c, s.id, backend)
+    }
+    #[test]
+    fn disabled_native_policy_never_touches_keys_history_or_transport() {
+        let (temp, mut db) = store();
+        let session = db
+            .create_session(None, "disabled", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let backend = Store::seeded();
+        let c = Coordinator::open(
+            &temp.path().join("chat.db"),
+            backend.clone(),
+            DisabledTransport,
+        )
+        .unwrap();
+        c.set_config(config()).unwrap();
+        let status = c.status().unwrap();
+        assert!(!status.live_enabled);
+        assert!(!status.blocked);
+        assert_eq!(
+            c.start(&session.id, "not appended", wait_bound())
+                .unwrap_err()
+                .code,
+            "provider_unavailable"
+        );
+        assert!(db.list_turns(&session.id, 0).unwrap().is_empty());
+        assert_eq!(backend.0.lock().unwrap().reads, 0);
+        let value = serde_json::to_string(&status).unwrap();
+        assert!(!value.contains("synthetic-coordinator-key"));
+        assert_eq!(status.pending_tickets, 0);
+        c.clear_config().unwrap();
+        assert!(c.status().unwrap().config.is_none());
+    }
+    #[test]
+    fn coordinator_owns_before_recovery_and_preserves_history() {
+        let (temp, mut db) = store();
+        let path = temp.path().join("chat.db");
+        let s = db
+            .create_session(None, "orphan", "id", AccessMode::ReadOnly)
+            .unwrap();
+        seed_orphan(&path, &s.id, "coordinator-orphan");
+        let c = Coordinator::open(&path, UnavailableCredentialStore, DisabledTransport).unwrap();
+        assert_eq!(c.status().unwrap().recovered_turns, 1);
+        assert_eq!(
+            db.turn("coordinator-orphan").unwrap().assistant_text,
+            "persisted partial"
+        );
+        owned_busy(&path);
+        ownership_child(&path, "exclusive-blocked", "");
+    }
+    #[test]
+    fn polling_orders_persisted_events_caches_outcome_and_ack_is_id_scoped() {
+        let (_temp, db, c, id, _) = setup(None);
+        let t = c.start(&id, "hello", wait_bound()).unwrap();
+        let (result, events) = finish(&c, &t);
+        let result = turn(result);
+        assert_eq!(result.state, "completed");
+        assert_eq!(db.turn(&t.turn_id).unwrap().assistant_text, "answer");
+        assert_eq!(
+            events.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert!(matches!(events[0].kind, EventKind::TurnStarted));
+        assert!(matches!(events[2].kind, EventKind::TurnCompleted));
+        assert!(c.poll(&id, &t.turn_id).unwrap().outcome.is_some());
+        assert_eq!(
+            c.acknowledge("wrong-session", &t.turn_id).unwrap_err().code,
+            "not_found"
+        );
+        c.acknowledge(&id, &t.turn_id).unwrap();
+        assert_eq!(c.poll(&id, &t.turn_id).unwrap_err().code, "not_found");
+        assert!(!c.stop(&id, &t.turn_id).unwrap());
+        assert_eq!(c.status().unwrap().pending_tickets, 0);
+    }
+    #[test]
+    fn completed_unacknowledged_tickets_bound_admission_before_another_key_read() {
+        let (_temp, db, c, id, backend) = setup(None);
+        let mut tickets = Vec::new();
+        for _ in 0..4 {
+            let t = c.start(&id, "input", wait_bound()).unwrap();
+            assert_eq!(turn(finish(&c, &t).0).state, "completed");
+            tickets.push(t);
+        }
+        let reads = backend.0.lock().unwrap().reads;
+        assert_eq!(
+            c.start(&id, "overflow", wait_bound()).unwrap_err().code,
+            "busy"
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, reads);
+        assert_eq!(db.list_turns(&id, 0).unwrap().len(), 4);
+        c.acknowledge(&id, &tickets[0].turn_id).unwrap();
+        let next = c.start(&id, "next", wait_bound()).unwrap();
+        assert_eq!(turn(finish(&c, &next).0).state, "completed");
+        assert!(!c.stop(&id, &tickets[0].turn_id).unwrap());
+    }
+    #[test]
+    fn config_change_cancels_live_turn_before_new_admission_without_freeing_worker() {
+        let (p, ready, release) = gated();
+        let (_temp, db, c, id, _) = setup(Some(p));
+        let t = c.start(&id, "live", wait_bound()).unwrap();
+        ready.recv_timeout(wait_bound()).unwrap();
+        assert_eq!(c.acknowledge(&id, &t.turn_id).unwrap_err().code, "busy");
+        c.set_config(ProviderConfig::new(ProviderPreset::DeepSeek, "new-model").unwrap())
+            .unwrap();
+        assert_eq!(
+            c.start(&id, "not appended", wait_bound()).unwrap_err().code,
+            "busy"
+        );
+        assert_eq!(db.list_turns(&id, 0).unwrap().len(), 1);
+        release.send(()).unwrap();
+        let result = turn(finish(&c, &t).0);
+        assert_eq!(result.state, "cancelled");
+        assert!(result.assistant_text.is_empty());
+        c.acknowledge(&id, &t.turn_id).unwrap();
+        let next = c.start(&id, "new", wait_bound()).unwrap();
+        assert_eq!(turn(finish(&c, &next).0).state, "completed");
+        assert_eq!(
+            c.status().unwrap().config.unwrap().preset(),
+            ProviderPreset::DeepSeek
+        );
+    }
+    #[test]
+    fn failed_key_mutation_blocks_admission_cancels_active_and_never_retries() {
+        let (p, ready, release) = gated();
+        let (_temp, db, c, id, backend) = setup(Some(p));
+        let t = c.start(&id, "live", wait_bound()).unwrap();
+        ready.recv_timeout(wait_bound()).unwrap();
+        backend.0.lock().unwrap().failure = Some(CredentialError::Denied);
+        assert_eq!(
+            c.replace_key(
+                ProviderPreset::OpenAi,
+                Secret::new(b"new".to_vec()).unwrap()
+            )
+            .unwrap_err()
+            .code,
+            "credential_denied"
+        );
+        assert!(c.status().unwrap().blocked);
+        assert_eq!(backend.0.lock().unwrap().writes, 1);
+        let reads = backend.0.lock().unwrap().reads;
+        assert_eq!(
+            c.start(&id, "rejected", wait_bound()).unwrap_err().code,
+            "provider_unavailable"
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, reads);
+        release.send(()).unwrap();
+        assert_eq!(turn(finish(&c, &t).0).state, "cancelled");
+        assert_eq!(db.list_turns(&id, 0).unwrap().len(), 1);
+        backend.0.lock().unwrap().failure = None;
+        // Only a subsequent explicit successful mutation unblocks;status/read did not.
+        c.set_config(config()).unwrap();
+        assert!(!c.status().unwrap().blocked);
+        assert_eq!(backend.0.lock().unwrap().writes, 1);
+    }
+    #[test]
+    fn failed_config_transaction_retains_old_pair_but_blocks_until_explicit_success() {
+        let (temp, _db, c, id, _) = setup(None);
+        let path = temp.path().join("chat.db");
+        let sql = rusqlite::Connection::open(path).unwrap();
+        sql.execute_batch("CREATE TRIGGER fail_model BEFORE UPDATE ON preferences WHEN NEW.key='chat.provider_model' BEGIN SELECT RAISE(ABORT,'synthetic metadata fault'); END;").unwrap();
+        assert_eq!(
+            c.set_config(ProviderConfig::new(ProviderPreset::DeepSeek, "changed").unwrap())
+                .unwrap_err()
+                .code,
+            "storage"
+        );
+        assert_eq!(c.status().unwrap().config.unwrap(), config());
+        assert!(c.status().unwrap().blocked);
+        assert_eq!(
+            c.start(&id, "not stored", wait_bound()).unwrap_err().code,
+            "provider_unavailable"
+        );
+        sql.execute_batch("DROP TRIGGER fail_model;").unwrap();
+        c.clear_config().unwrap();
+        assert!(!c.status().unwrap().blocked);
+        assert!(c.status().unwrap().config.is_none());
+    }
+    #[test]
+    fn absent_corrupt_and_native_failure_preflight_never_append_user_input() {
+        let (temp, db, c, id, backend) = setup(None);
+        let path = temp.path().join("chat.db");
+        c.clear_config().unwrap();
+        assert_eq!(
+            c.start(&id, "missing config", wait_bound())
+                .unwrap_err()
+                .code,
+            "provider_unavailable"
+        );
+        c.set_config(config()).unwrap();
+        backend.0.lock().unwrap().values.clear();
+        assert_eq!(
+            c.start(&id, "missing key", wait_bound()).unwrap_err().code,
+            "provider_auth"
+        );
+        backend.0.lock().unwrap().failure = Some(CredentialError::Locked);
+        assert_eq!(
+            c.start(&id, "locked key", wait_bound()).unwrap_err().code,
+            "credential_locked"
+        );
+        let sql = rusqlite::Connection::open(path).unwrap();
+        sql.execute(
+            "UPDATE preferences SET value='http://untrusted' WHERE key='chat.provider_preset'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            c.start(&id, "corrupt config", wait_bound())
+                .unwrap_err()
+                .code,
+            "storage"
+        );
+        assert!(db.list_turns(&id, 0).unwrap().is_empty());
+        assert_eq!(c.status().unwrap_err().code, "storage");
+    }
+    #[test]
+    fn validation_fails_before_native_io_or_ticket_reservation() {
+        let (_temp, db, c, id, backend) = setup(None);
+        for (s, text, timeout) in [
+            (&id[..], "", wait_bound()),
+            (&id[..], "nul\0input", wait_bound()),
+            (&id[..], "input", Duration::ZERO),
+            ("", "input", wait_bound()),
+        ] {
+            assert_eq!(
+                c.start(s, text, timeout).unwrap_err().code,
+                "invalid_request"
+            );
+        }
+        assert_eq!(
+            c.start(&id, &"x".repeat(65_537), wait_bound())
+                .unwrap_err()
+                .code,
+            "invalid_request"
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, 0);
+        assert!(db.list_turns(&id, 0).unwrap().is_empty());
+        assert_eq!(
+            c.poll(&id, &"x".repeat(65)).unwrap_err().code,
+            "invalid_request"
+        );
+        assert_eq!(c.stop(&id, "").unwrap_err().code, "invalid_request");
+    }
+    #[test]
+    fn shutdown_and_stop_do_not_wait_for_blocked_management_native_operation() {
+        struct BlockStore {
+            inner: Store,
+            ready: mpsc::SyncSender<()>,
+            release: Mutex<mpsc::Receiver<()>>,
+        }
+        impl CredentialStore for BlockStore {
+            fn read(&self, t: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+                self.inner.read(t)
+            }
+            fn replace(&self, t: CredentialTarget, k: &Secret) -> Result<(), CredentialError> {
+                self.ready.send(()).unwrap();
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(wait_bound())
+                    .unwrap();
+                self.inner.replace(t, k)
+            }
+            fn delete(&self, t: CredentialTarget) -> Result<(), CredentialError> {
+                self.inner.delete(t)
+            }
+        }
+        let (temp, mut db) = store();
+        let s = db
+            .create_session(None, "blocked", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let path = temp.path().join("chat.db");
+        let (p, ready_turn, release_turn) = gated();
+        let (ready_tx, ready) = mpsc::sync_channel(1);
+        let (release, rx) = mpsc::sync_channel(1);
+        let c = Arc::new(
+            Coordinator::open(
+                &path,
+                BlockStore {
+                    inner: Store::seeded(),
+                    ready: ready_tx,
+                    release: Mutex::new(rx),
+                },
+                Factory::new(Some(p)),
+            )
+            .unwrap(),
+        );
+        c.set_config(config()).unwrap();
+        let t = c.start(&s.id, "live", wait_bound()).unwrap();
+        ready_turn.recv_timeout(wait_bound()).unwrap();
+        let worker = c.clone();
+        let mutation = std::thread::spawn(move || {
+            worker.replace_key(
+                ProviderPreset::OpenAi,
+                Secret::new(b"rotated".to_vec()).unwrap(),
+            )
+        });
+        ready.recv_timeout(wait_bound()).unwrap();
+        assert_eq!(
+            c.start(&s.id, "busy", wait_bound()).unwrap_err().code,
+            "busy"
+        );
+        assert_eq!(c.status().unwrap_err().code, "busy");
+        assert!(c.stop(&s.id, &t.turn_id).unwrap());
+        assert_eq!(c.shutdown().unwrap(), 1);
+        owned_busy(&path);
+        release.send(()).unwrap();
+        mutation.join().unwrap().unwrap();
+        release_turn.send(()).unwrap();
+        assert_eq!(turn(finish(c.as_ref(), &t).0).state, "cancelled");
+        assert!(c.status().unwrap().closed);
+        assert_eq!(
+            c.start(&s.id, "closed", wait_bound()).unwrap_err().code,
+            "backend_closed"
+        );
+        assert_eq!(db.list_turns(&s.id, 0).unwrap().len(), 1);
+    }
+    struct Burst {
+        count: usize,
+        finished: RefCell<Option<mpsc::SyncSender<()>>>,
+    }
+    struct BurstStream {
+        remaining: usize,
+        finished: Option<mpsc::SyncSender<()>>,
+    }
+    impl Provider for Burst {
+        fn open(&self, _: &Context, _: &Control) -> Result<Box<dyn TextStream>, Failure> {
+            Ok(Box::new(BurstStream {
+                remaining: self.count,
+                finished: self.finished.borrow_mut().take(),
+            }))
+        }
+    }
+    impl TextStream for BurstStream {
+        fn next(&mut self, _: &Control) -> Result<Chunk, Failure> {
+            if self.remaining == 0 {
+                Ok(Chunk::Done)
+            } else {
+                self.remaining -= 1;
+                Ok(Chunk::Text("x".into()))
+            }
+        }
+    }
+    impl Drop for BurstStream {
+        fn drop(&mut self) {
+            if let Some(tx) = self.finished.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+    #[test]
+    fn poll_is_bounded_to_32_and_overflow_cancels_instead_of_growing_queue() {
+        for count in [40, 200] {
+            let (tx, finished) = mpsc::sync_channel(1);
+            let (_temp, db, c, id, _) = setup(Some(Box::new(Burst {
+                count,
+                finished: RefCell::new(Some(tx)),
+            })));
+            let t = c.start(&id, "input", wait_bound()).unwrap();
+            finished.recv_timeout(wait_bound()).unwrap();
+            let first = c.poll(&id, &t.turn_id).unwrap();
+            assert_eq!(first.events.len(), 32);
+            let mut events = first.events;
+            let outcome = match first.outcome {
+                Some(r) => r,
+                None => {
+                    let (r, rest) = finish(&c, &t);
+                    events.extend(rest);
+                    r
+                }
+            };
+            // Even if result arrived with first poll,remaining frames are bounded/drainable.
+            loop {
+                let p = c.poll(&id, &t.turn_id).unwrap();
+                if p.events.is_empty() {
+                    break;
+                }
+                events.extend(p.events);
+            }
+            let row = turn(outcome);
+            assert_eq!(db.turn(&t.turn_id).unwrap().state, row.state);
+            assert_eq!(
+                row.state,
+                if count == 40 {
+                    "completed"
+                } else {
+                    "cancelled"
+                }
+            );
+            assert!(events.len() <= 65);
+            assert!(events.windows(2).all(|w| w[0].sequence < w[1].sequence));
+            if count == 40 {
+                assert_eq!(row.assistant_text.len(), 40);
+                assert_eq!(events.len(), 42);
+            }
+        }
+    }
+    #[test]
+    fn epoch_revokes_detached_control_even_after_turn_completion_and_holds_owner() {
+        struct Retain(mpsc::SyncSender<Control>);
+        impl Provider for Retain {
+            fn open(&self, ctx: &Context, c: &Control) -> Result<Box<dyn TextStream>, Failure> {
+                self.0.send(c.clone()).unwrap();
+                immediate().open(ctx, c)
+            }
+        }
+        let (tx, rx) = mpsc::sync_channel(1);
+        let (temp, _db, c, id, _) = setup(Some(Box::new(Retain(tx))));
+        let t = c.start(&id, "input", wait_bound()).unwrap();
+        let retained = rx.recv_timeout(wait_bound()).unwrap();
+        assert_eq!(turn(finish(&c, &t).0).state, "completed");
+        assert!(retained.check().is_ok());
+        c.clear_config().unwrap();
+        assert_eq!(retained.check().unwrap_err(), Failure::Cancelled);
+        c.acknowledge(&id, &t.turn_id).unwrap();
+        drop(c);
+        owned_busy(&temp.path().join("chat.db"));
+        drop(retained);
+    }
+    #[test]
+    fn key_delete_keeps_metadata_and_history_and_requires_fresh_resolve() {
+        let (_temp, db, c, id, backend) = setup(None);
+        let t = c.start(&id, "before", wait_bound()).unwrap();
+        assert_eq!(turn(finish(&c, &t).0).state, "completed");
+        c.acknowledge(&id, &t.turn_id).unwrap();
+        c.delete_key(ProviderPreset::OpenAi).unwrap();
+        assert_eq!(c.status().unwrap().config.unwrap(), config());
+        assert_eq!(
+            c.start(&id, "after", wait_bound()).unwrap_err().code,
+            "provider_auth"
+        );
+        assert_eq!(db.list_turns(&id, 0).unwrap().len(), 1);
+        assert_eq!(backend.0.lock().unwrap().writes, 1);
+        c.replace_key(
+            ProviderPreset::OpenAi,
+            Secret::new(b"new".to_vec()).unwrap(),
+        )
+        .unwrap();
+        let t = c.start(&id, "fresh", wait_bound()).unwrap();
+        assert_eq!(turn(finish(&c, &t).0).state, "completed");
+    }
+    #[test]
+    fn native_acl_registration_remains_local_narrow_and_transport_disabled() {
+        let cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
+        assert!(cap.get("remote").is_none());
+        assert_eq!(cap["windows"], serde_json::json!(["main"]));
+        assert!(cap["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "chat-turn-control"));
+        let manifest = include_str!("../build.rs");
+        let acl = include_str!("../permissions/workspace.toml");
+        let native = include_str!("../src/desktop.rs");
+        for command in [
+            "provider_status",
+            "set_provider_config",
+            "clear_provider_config",
+            "start_turn",
+            "stop_turn",
+            "poll_turn",
+            "acknowledge_turn",
+        ] {
+            assert!(manifest.contains(&format!("\"{command}\"")));
+            assert!(acl.contains(&format!("\"{command}\"")));
+            assert!(native.contains(&format!("fn {command}(")));
+        }
+        assert!(native.contains("UnavailableCredentialStore"));
+        assert!(native.contains("DisabledTransport"));
+        assert!(!acl.contains("replace_key"));
+        assert!(!acl.contains("delete_key"));
+        assert!(!cap.to_string().contains("http"));
+    }
+}

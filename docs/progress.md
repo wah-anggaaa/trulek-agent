@@ -668,3 +668,40 @@ evidence-doc follow-up. README/backend/acceptance now distinguish current scope
 from historical metadata/snapshot-only descriptions. Backend2 still incomplete:
 no startup/IPC/send activation;central config/vault coordination,secret-safe
 panic/abort/spawn/native latency/memory/OS fault gates remain. No merge/release.
+
+## Backend2 next large batch — desktop owner/coordinator/native polling (pending CI)
+
+User “Gas lagi batch besar”. Same branch,no merge/release. Existing source only;
+no dependency/schema/lock/new report/module file. Live adapters remain disabled.
+
+- Desktop startup now constructs the owned Coordinator BEFORE its app SQLite
+  connection,so migration/recovery cannot precede lock. Local app-data final
+  symlink/reparse/non-directory rejected;Unix app-owned directory tightened0700.
+  Windows inherited app-data ACL/ancestor/local-FS policy still needs review;
+  no adversarial filesystem or arbitrary raw-SQLite ownership guarantee.
+- Coordinator privately owns runtime/vault/factory. Serialized try-lock management
+  gate revokes epoch+cancels active work BEFORE config/key mutation;failed/uncertain
+  mutation blocks fresh admission until an explicit later successful mutation.
+  Stop/poll/shutdown bypass that native-operation gate. No key+DB atomicity claim.
+  Control guard preserves epoch and ownership through detached transport clones.
+- Native commands:provider_status,set/clear_provider_config,start/stop/poll/ack turn.
+  Build manifest+local main-window ACL updated. No IPC key,URL,provider,path,timeout
+  or activation flag. Native factory is FIXED DisabledTransport with unavailable
+  store;start returns provider_unavailable BEFORE key read/input/ticket insertion.
+  Metadata commands do not enable live HTTP or UI send. No frontend bridge/UI edit.
+- Pull-based events avoid per-turn forwarder threads/unbounded webview push queue.
+  Max4tickets INCLUDING completed-unacknowledged,64frames/ticket,32events/poll.
+  Actual worker result cached until explicit ID-scoped ack;early ack fails busy.
+  Queue overflow cancels without blocking;history/result authoritative,events may
+  omit terminal. Dropped/forgotten tickets consume quota rather than auto-recycling
+  live work. ExitRequested/Exit closes admission+requests cancel without join.
+
+Adds14coordinator Rust regressions(real runtime/SQLite,injected synthetic store/
+factory),plus native startup path tests1Windows/2Unix. Cover disabled preflight,
+owner/recovery,config/key revocation/failed mutation/blocking native operation,
+bounded ticket/poll/overflow,ID-scoped ack/stale stop,detached epoch+owner retention,
+corrupt/absent metadata/key,no key payload,static native manifest/ACL consistency.
+Static handler/ACL checks and native compilation are NOT installed-app IPC E2E.
+WASM Rust syntax/format+Prettier/diff pass;real Rust/Clippy/native CI PENDING.
+Backend2 incomplete:real OS read/preallocation/latency/copy/diagnostic gates,
+actual native IPC/manual installed-app smoke/full notices/SBOM still outstanding.
