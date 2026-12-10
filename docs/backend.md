@@ -8,7 +8,7 @@ has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Carg
 
 Backend1 PR1 is MERGED as192ceb5; main push run48403561616 also SUCCESS.
 [Draft PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now contains only the
-Backend2 delta (7existing source/test/doc files),on the same active branch. User
+Backend2 delta (8existing source/test/doc/workflow files;1workflow diagnostic added),on the same active branch. User
 approved commit/push and local main synchronization,NOT PR2 merge/release.
 Feature321adca + ancestry-only mergef8f73bb;both merge parents' content was verified:
 main matches the prior tested foundation exactly,and sync changes no feature tree.
@@ -746,3 +746,18 @@ including42chat/canonical fmt/strict Clippy/lock guard;frontend148891321953 SUCC
 This supersedes the initial unrun/unpublished statements in the first-slice log
 above. Native jobs/latest docs HEAD remain tracked on live PR2 checks;do not
 convert those into manual native smoke. PR stays draft,Backend2 incomplete.
+
+### Native CI audit-tool setup failure (no bypass)
+
+Run48470452459 at1727de1:frontend and both headless jobs PASS;Windows native
+cargo test and strict Clippy PASS,but pinned cargo-deny0.22.3 installation FAILED
+before app dependency audit or NSIS packaging. Available check annotations only
+report exit1,not a root cause;do not label this a compiler,app-test or transient
+network failure without evidence. Linux native audit passed and packaging was
+still running when the diagnostic push superseded it. Final result is not all5.
+
+6a0dda8 wraps the SAME pinned/locked install with bounded25line escaped diagnostic
+annotations,preserving its actual exit code. No retry,version/advisory waiver,
+continue-on-error or skipped test/audit. PR2 now8changed existing files rather
+than7;the eighth is existing CI workflow diagnostics,not another module/report.
+Fresh diagnostic/final PR2 checks remain authoritative;backend stage incomplete.

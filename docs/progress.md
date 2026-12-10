@@ -415,3 +415,12 @@ draft with7file Backend2-only diff. Run48469939056 new-source headless Windows/L
 both PASS (42chat/fmt/strict Clippy/lock guard) and frontend PASS(SQL23/unit13/browser5).
 This supersedes unrun/unpublished source checkpoints above. Native/final docs HEAD
 results follow live PR2 checks;Backend2 still incomplete,not authorized for merge.
+
+### Windows native tool-install failure
+
+1727de1/run48470452459 headless Windows/Linux and frontend PASS;Windows native
+tests/Clippy PASS,but cargo-deny installation exit1 before app audit/packaging.
+Only exit annotation available,root cause not yet known. Do not call all5 green.
+6a0dda8 adds bounded25line escaped diagnostics to the existing pinned/locked tool
+install,no bypass/retry/version change/continue-on-error. PR2 now8existing-file
+delta (workflow added),not7. Await diagnostic/latest checks;no PR2 merge/release.

@@ -13,8 +13,8 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] Add5 real-type/store regression tests in existing Rust chat.rs (42total).
 - [x] Existing SQL23/frontend13/lint/typecheck/format/diff plus actual embedded config SQL smoke pass locally.
 - [x] New-source CI48469939056 at f8f73bb headless Linux+Windows:42chat,canonical fmt,strict Clippy and lock guard PASS (local Cargo still absent).
-- [x] Draft PR2 published after ancestry-only main synchronization;7existing-file delta.
-- [ ] Read final native/packaging results at latest PR2 HEAD;live checks authoritative.
+- [x] Draft PR2 published after ancestry-only main synchronization;8existing-file delta after CI install diagnostics (initially7).
+- [ ] Read final native/packaging results at latest PR2 HEAD;1727de1 Windows tool install failed before app audit/build,not all5 green. Diagnostic wrapper preserves fail status;root cause not yet known.
 - [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
 - [ ] Implement/test actual Windows/Linux OS credential store,no plaintext fallback.
 - [ ] Bounded HTTP/SSE + real local mock HTTP server,faults/deadline/cancel tests.
