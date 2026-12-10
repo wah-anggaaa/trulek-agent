@@ -654,3 +654,17 @@ watcher exit0. Includes72chat integrations and32HTTP/worker/zeroize unit tests
 plus unchanged compile-fail/native/frontend/audit/Clippy/packages/lock guards.
 The ownership-lease review follow-up below is additional source,NOT yet covered
 by that run. No claim of global app lifecycle/IPC activation.
+
+### Large batch source + retained-ownership fix verified
+
+fe81e4dc5fa4fde5cc69b17d0bde985223df7d22/run48495004091 ALL5 SUCCESS,
+API exact-head/required native credential steps verified and watcher exit0.
+73chat+32HTTP/worker/zeroize+4doctests;17new tests vs preceding batch. Native
+Windows/Linux credential tests,fmts/strict Clippy,locked fetch/pinned audit,
+SQL23/frontend13/browser5,deb-AppImage-NSIS artifacts/lock guards all PASS.
+Initial925bbf8/run48494044518 also all5,but only fe81e4d includes Control-owned
+file lease through detached HTTP work. No source/lock/workflow change in upcoming
+evidence-doc follow-up. README/backend/acceptance now distinguish current scope
+from historical metadata/snapshot-only descriptions. Backend2 still incomplete:
+no startup/IPC/send activation;central config/vault coordination,secret-safe
+panic/abort/spawn/native latency/memory/OS fault gates remain. No merge/release.

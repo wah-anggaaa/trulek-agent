@@ -4,7 +4,19 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
-### Current transport worker follow-up
+### Current owned recovery / scoped revocation batch
+
+- [x] Implement exclusive open_owned before migration/recovery,shared non-recovering legacy open;real process-lock conflict and abrupt child-exit recovery tested.
+- [x] Keep ownership through actual turn/transport Control lifetime,including noncooperating workers,shutdown and runtime Drop;no early release on acknowledgment.
+- [x] Atomic recovery/rollback preserves partial+completed history;global recovery made crate-private;unsafe sidecar/normal canonical aliases tested under trusted local-directory precondition.
+- [x] Close admission on shutdown without join;ordinary provider/stream/drop/sink panics return fixed acknowledgment with targeted cleanup,no false completion.
+- [x] Same-vault mutation invalidates old lease/HTTP generation before native attempt,even failures;explicit revoke_all supports future config orchestration. Fresh reads observe native state,no retry.
+- [x] Source fe81e4d/run48495004091 ALL5 SUCCESS,API exact-head/required native steps+watcher0:73chat,32HTTP/worker/zeroize,4doctests,native stores/audit/Clippy/packages/artifacts/lock guards.17new tests.
+- [ ] Wire protected app-data ownership at desktop startup and central config/key/revocation coordinator;cooperative sidecar is not raw SQLite/hostile-filesystem/network-FS/hardlink protection or global cross-vault revocation.
+- [ ] Certify secret-safe panic hook,abort/double-panic/spawn faults,native latency/copy/OS fault/drain gates. Ordinary catch_unwind is NOT that certification.
+- [ ] Native send/stop/events and UI integration/platform tests;send stays disabled.
+
+### Previously verified transport worker follow-up
 
 - [x] Push-first check:origin already at be01290 before continuing,same branch retained.
 - [x] Implement fixed4-slot transport pool,no waiting queue/replacement workers;caller owns no runtime/join handle,bounded4-frame backpressure.
@@ -53,7 +65,8 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] Implement explicit Windows/Linux OS-store adapters,no app plaintext fallback;ephemeral native roundtrip/locked CI verified d94c514. Production registration and strict native-read/prompt/hygiene gates remain open above.
 - [x] Implement HTTP/SSE byte/event/context limits and real loopback fault/header-body deadline/cancel tests;d94c514 all5 CI PASS.
 - [ ] Certify remaining OS shutdown/drain/native-store allocation/latency and upstream-copy gates before production;caller worker isolation is verified separately above.
-- [ ] Owned restart recovery,panic/diagnostic/resource-lifecycle secret-safe gates.
+- [x] Owned headless restart recovery and ordinary worker panic acknowledgment verified separately above.
+- [ ] Desktop-wide ownership/config revocation coordination and secret-safe panic/resource/native-IPC integration gates.
 - [ ] Native send/stop/events integration,then UI enablement/platform tests.
 
 The earlier metadata slice did not accept/store credentials or grant network I/O.

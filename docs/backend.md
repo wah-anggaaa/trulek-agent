@@ -2,9 +2,113 @@
 
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on draft PR2;the earlier PR1 evidence below is historical. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
-## Current next-stage checkpoint — Backend2 metadata, draft PR2
+## Current Backend2 large batch — owned recovery / scoped revocation
+
+This current section supersedes earlier snapshot-only lease/no-owned-recovery/
+uncaught-worker-panic descriptions below. Historical results remain evidence only.
+Backend1 PR1 merged192ceb5. PR2 OPEN DRAFT,no merge/release/deploy authorization.
+No desktop startup/IPC/provider/UI send activation in this batch.
+
+**Source fe81e4dc5fa4fde5cc69b17d0bde985223df7d22 / CI48495004091 ALL5 SUCCESS**,
+API exact-head+required native credential steps verified;watcher exit0. Initial
+source925bbf8/CI48494044518 also ALL5 SUCCESS,but predates the retained transport
+ownership fix. Tests now73chat integrations (including subprocess probe),32HTTP/
+worker/zeroize unit tests and4compile-fail doctests.17new tests beyond preceding
+batch:13chat+4HTTP/worker. Actual native credential roundtrip/locked/missing-bus,
+SQL23/frontend13/browser5,canonical fmt/strict Clippy,locked fetch/pinned audit/
+licenses,new deb/AppImage/NSIS bundles/artifacts/unchanged-lock guards PASS.
+Rust compiler evidence is remote CI,not local Cargo. Local SQL23/frontend13/lint/
+typecheck/format/diff also PASS. Final documentation-only head follows PR checks.
+
+### Cooperative ownership and restart recovery
+
+- `ChatRuntime::open_owned(path)` acquires an exclusive std OS file lock BEFORE
+  DB creation/migration/recovery. Legacy `open(path)` uses a shared lock and NEVER
+  recovers globally. Shared/exclusive conflict applies across processes;second
+  instance returns busy without altering running rows. No PID,heartbeat,age-based
+  stealing or timeout-based recycling. Lock failures fail closed.
+- Sidecar is canonical database path plus `.owner.lock`,persistent,never
+  truncated/unlinked and contains no PID/paths/key. Existing sidecar symlink/
+  directory rejected. Normal relative/symlink DB aliases canonicalized before
+  selecting it. Protected local app-data directory is REQUIRED. This is cooperative
+  backend ownership,NOT a filesystem adversary sandbox. Raw Storage/SQLite bypass,
+  hostile replacement/TOCTOU,hardlink aliases and network filesystem locks are
+  outside this guarantee;startup-wide ownership/path policy remains to wire.
+- Owner-only startup recovery atomically marks running rows interrupted,retaining
+  user/partial output,IDs/ordinals and completed history. Recovery failure rolls
+  back the statement and returns no runtime;global recovery is now crate-private.
+  Other DB connections do not recover as a side effect of Storage::open.
+- `shutdown()` serializes with start admission,closes it,requests cancel and
+  returns active count. It NEVER joins or proves that a provider/native call died.
+  Runtime Drop requests shutdown;active workers keep the file lease. Closed
+  admission returns backend_closed before appending another input.
+- **Review fix:**HTTP pool/native teardown may outlive the turn worker's cancel
+  acknowledgment. Therefore Control carries an independent Arc<File> lease too;
+  every clone retained by HTTP Frames/JobControl keeps ownership until actual
+  teardown/last clone drop. It does NOT retain RuntimeInner,avoiding an active-map
+  Arc cycle. Even active_count0/result receipt does not prove ownership released.
+
+Real OS tests include child-process shared/exclusive conflicts and child exit
+WITHOUT destructors after persisted partial text,then recovery/reuse;lock before
+fresh DB creation;idempotence/atomic fault rollback;canonical aliases/unsafe sidecar;
+noncooperating provider+shutdown/drop lock retention;detached transport Control
+retained after successful turn+runtime exit. No simulated PID ownership substitute.
+The detached-Control fixture tests lifetime mechanics,not a real stalled OS DNS
+fault. Real DNS/TLS fault/drain/native primitive latency remain gates.
+
+### Scoped credential / HTTP revocation
+
+- Vault serializes its own resolve/replace/delete across native operations. Each
+  origin has a generation token. Replace/delete revoke old generation BEFORE the
+  native attempt,even on denied/failed/uncertain write;other origin unaffected.
+  Old lease api_key_for_origin returns credential_revoked for the bound origin.
+- HttpTextProvider copies that token with its header snapshot;guarded Control is
+  checked before opening and by BOTH producer and caller Frames while waiting or
+  draining buffered text/Done. Revocation becomes cancelled,not completion. Frames
+  retain the original guarded Control even if next is given an unguarded one.
+  Unrelated turn Control is not cancelled merely by vault mutation or stream Drop.
+- Explicit `revoke_all()` invalidates existing generations before future trusted
+  config changes. Fresh resolve still reads actual native state after mutations,
+  including failure;no retry or claim of rollback on uncertain OS writes. Config
+  snapshot still cannot rebind a key to another origin.
+- Scope is SAME VAULT instance only. Separate vaults/external keychain edits/direct
+  SQLite config edits do not auto-notify it. A central owner/config/key coordinator
+  must use this boundary and prevent concurrent re-admission before activation.
+  Native mutex/DBus allocation/prompt/latency remain unchanged;waiting for a vault
+  operation is not given a new universal deadline. Existing secret/header copies
+  are NOT erased on revocation and blocked OS work can outlive caller cancellation.
+
+Tests cover successful/failed mutation,scoped delete/explicit revoke_all/fresh reads,
+real vault token reaching an already-constructed production HTTP header,revoked
+constructor rejection,real loopback stalled headers and buffered text/Done rejection.
+No real external inference or keys used;loopback injection remains test-only.
+
+### Ordinary panic acknowledgment,not a diagnostic certification
+
+Turn worker catches ordinary unwinds from provider open/stream/provider Drop or
+trusted event sink,then performs ID-scoped interruption/release and returns a
+fixed backend_failed acknowledgment. No false terminal success on failed outcome.
+A provider Drop or terminal sink fault AFTER durable completion does not rewrite
+completed history;reload DB state rather than inferring it from missing events.
+Cleanup failure still reports backend_cleanup_failed and retains DB guard. Tests
+prove reservation reuse and partial/terminal-state semantics. This DOES NOT alter
+or redact the process-global panic hook,catch abort/double panic,guarantee arbitrary
+unwind-destructor behavior or forcibly kill uncooperative code. Spawn/preparation
+fault injection and safe diagnostics remain open integration gates.
+
+No new report/module/schema/manifest/dependency/lock/workflow/frontend/IPC files in
+this batch;only existing Rust/test/docs changed. Cargo.lock SHA256 unchanged:
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+
+**Backend2 remains INCOMPLETE.** Next integration:trusted owner startup+central
+config/credential lifecycle and native send-stop-event IPC before UI. Linux DBus
+preallocation,native prompt/latency/upstream-copy hygiene,real OS DNS/TLS/shutdown
+faults,secret-safe diagnostics remain blockers. Installed-app manual smoke/full
+native notices/SBOM/compliance remain mandatory before release,NOT passed.
+
+## Historical metadata checkpoint — not current scope
 
 Backend1 PR1 is MERGED as192ceb5; main push run48403561616 also SUCCESS.
 [Draft PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now contains only the
@@ -23,7 +127,7 @@ native jobs are still running;latest PR2 checks are authoritative for final nati
 results and newer docs-only HEAD. Local Cargo remains absent(exit127).
 No OS secret store,HTTP/SSE or new IPC/UI send is enabled. Backend2 NOT complete.
 
-## Scope and current status
+## Historical metadata-slice scope and status
 
 | Component                                                                     | Status                                                                   |
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |

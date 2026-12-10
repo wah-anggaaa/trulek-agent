@@ -13,7 +13,7 @@ TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservat
 - Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
 - Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
 - Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v3 (workspace metadata plus local chat sessions/turns).
-- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **23 direct SQL tests pass; 42 Rust chat tests now pass in headless Windows/Linux CI, including the five Backend2 metadata regressions.** Headless worker lifecycle and bounded event transport are added. Backend 2 provider/model metadata is now being implemented locally, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
+- Backend-only session/history, bounded text runner, real OS credential and fixed-origin HTTP/SSE adapters are implemented. **73 Rust chat integration tests and 32 HTTP/worker/zeroize unit tests pass in Windows/Linux CI**, alongside SQL23 and platform-native credential tests. Cooperative owned restart recovery, scoped vault revocation, bounded event transport and panic acknowledgment are tested. These adapters are **not startup/IPC activated**;no native send/stop wiring or live inference UI. Send remains disabled. See [backend checkpoint and limits](docs/backend.md).
 - Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
 - App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
 - Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
@@ -98,9 +98,23 @@ Test-only loopback injection is not exposed in production. Caller deadlines/drop
 now use a fixed4-worker pool and bounded4-frame channel,not caller-owned runtime
 teardown. A stuck OS DNS/TLS call retains its slot;no replacement-worker storm or
 unbounded queue. This is not forced OS termination or immediate wire abort;app
-shutdown/drain and real platform fault coverage remain gates. Deleting/rotating a key
-does not revoke an existing lease;owner/recovery/revocation and native send/stop/
-events integration are still pending. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
+shutdown/drain and real platform fault coverage remain gates.
+
+`ChatRuntime::open_owned` takes a cooperative exclusive OS sidecar lock BEFORE
+migration/recovery;legacy `open` holds a shared lock without recovery. Turn and
+transport Control clones retain the lock through actual exit,even after runtime
+Drop;shutdown closes admission and requests cancellation without joining. Only
+trusted local app-data paths are supported,not hostile sidecar replacement,
+hardlink aliases,network filesystems or bypassing raw SQLite writers. Desktop
+startup ownership still needs integration.
+
+Replace/delete through the SAME vault revoke prior leases and already-built HTTP
+transports before the native attempt,including failed/uncertain writes. Explicit
+`revoke_all` supports future config mutation orchestration. This is NOT global
+cross-vault/external revocation,an atomic config/key transaction,forced wire abort
+or memory erasure of upstream copies. Fresh resolve reads actual native state.
+Worker panic acknowledgment/targeted cleanup is tested;panic-hook redaction,
+abort/double-panic containment and native send/stop/events remain open. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
 and draft PR2 for exact latest-head evidence and remaining release gates.
 
 ## Checks
