@@ -873,3 +873,20 @@ zero-width footer borders, overlay/no-reflow, focus/inert/draft, dismissal, lang
 reduced motion and ID/EN Axe at 900/1568px, plus prior overlap/resize/reversal tests.
 R10 screenshots captured from Chromium outside Git. No backend/IPC/dependency
 changes; native installed-app/manual/live-provider gates remain outstanding.
+
+## UI revision 11 — quiet sidebar bottom row
+
+Followed the supplied sidebar reference: removed the sidebar language selector and
+redundant bottom folder action. A single borderless gear-and-label Settings shortcut
+now shares the bottom footer with the collapse control, without separators or a
+nested card. Folder access remains in the project heading/composer; language stays
+available in the floating Settings dialog. The CHAT/TERMINAL/PENGATURAN navigation
+is retained, including Settings access when the sidebar is closed. Both entry
+points restore focus to the actual invoking button. Existing panel animation,
+resize, baseline and draft behavior are unchanged.
+
+Build/typecheck/lint/format and unit15/browser17 pass. New compact/wide footer tests
+check absence of the selector/duplicate action, footer bounds, no control overlap,
+borderless appearance, dialog access, saved language, focus restoration and draft
+preservation. R11 Chromium screenshots are web-preview evidence, not installed-app
+or live-provider verification. No backend/dependency changes or merge/release/deploy.

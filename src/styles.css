@@ -127,22 +127,7 @@ select {
   right: 0;
   background: linear-gradient(90deg, #b07b50, #82a982);
 }
-.language-picker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-}
-.language-picker select {
-  background: transparent;
-  color: #c7c0b5;
-  border: 0;
-  font-size: 11px;
-  padding: 5px 0;
-}
-.language-picker option {
-  background: var(--surface);
-}
+
 .main {
   grid-row: 1;
   grid-column: 2;
@@ -456,30 +441,26 @@ select {
   font-size: 11px;
   line-height: 1.8;
 }
-.sidebar-bottom {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.sidebar-bottom.panel-footer {
   margin-top: auto;
-  padding: 12px;
-  border: 0;
+  padding: 0 12px 0 52px;
 }
-.sidebar-folder-action {
+.sidebar-settings-action {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 10px;
+  min-width: 0;
   gap: 8px;
+  padding: 8px 0;
+  border: 0;
   border-radius: 0;
   background: transparent;
-  color: #d1b797;
+  box-shadow: none;
+  color: #e7e1d8;
   font-size: 11px;
+  text-align: left;
 }
-.sidebar-folder-action:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 4px;
+.sidebar-settings-action:hover {
+  color: var(--green);
 }
 /* A quiet, reference-inspired composer; local draft only, no fabricated inference. */
 .composer-dock {

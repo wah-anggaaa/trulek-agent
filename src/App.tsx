@@ -35,6 +35,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Settings,
   X,
 } from 'lucide-react'
 import { messages } from './i18n/messages'
@@ -362,32 +363,21 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <span>{t.sessions}</span>
             <p>{t.sessionsUnavailable}</p>
           </div>
-          <div className="sidebar-bottom">
-            <label className="language-picker">
-              <Globe2 size={14} />
-              <select
-                aria-label={t.language}
-                value={locale}
-                disabled={busy}
-                onChange={(event) => {
-                  changeLocale(event.target.value as Locale)
-                }}
-              >
-                <option value="id">ID</option>
-                <option value="en">EN</option>
-              </select>
-            </label>
-
+          <div className="sidebar-bottom panel-footer navigation-footer">
             <button
-              className="sidebar-folder-action"
-              onClick={openFolder}
-              disabled={busy || unavailable}
+              className="sidebar-settings-action"
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              aria-controls="settings-dialog"
+              onClick={(event) => {
+                settingsButton.current = event.currentTarget
+                setSettingsOpen(true)
+              }}
             >
-              <FolderPlus size={14} />
-              {t.openShort}
+              <Settings size={16} />
+              <span>{t.settings}</span>
             </button>
           </div>
-          <div className="panel-footer navigation-footer" />
         </aside>
       </div>
       <main id="main" className="main" tabIndex={-1}>
@@ -399,12 +389,14 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             {t.terminal}
           </button>
           <button
-            ref={settingsButton}
             className={`navigation-tab ${settingsOpen ? 'selected' : ''}`}
             aria-haspopup="dialog"
             aria-expanded={settingsOpen}
             aria-controls="settings-dialog"
-            onClick={() => setSettingsOpen(true)}
+            onClick={(event) => {
+              settingsButton.current = event.currentTarget
+              setSettingsOpen(true)
+            }}
           >
             {t.settings}
           </button>

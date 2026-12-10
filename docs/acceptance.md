@@ -348,3 +348,12 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Build/lint, unit15/browser15 pass, including ID/EN Axe, 900/1568px and reduced motion.
 - [ ] Confirm supplied artwork redistribution terms before release.
 - [ ] Native installed-app/manual and live-provider verification remain outstanding.
+
+## Sidebar bottom cleanup — revision 11
+
+- [x] Remove the sidebar language picker and duplicate bottom folder action.
+- [x] Borderless gear + Settings row at the bottom; no separator/nested box.
+- [x] Keep language in the floating dialog, folder access elsewhere and center navigation.
+- [x] Restore focus to either invoking Settings button without losing the draft.
+- [x] Build/lint/format, unit15/browser17 pass; footer geometry checked at 900/1568px.
+- [ ] Native/manual and live-provider release gates remain outstanding.

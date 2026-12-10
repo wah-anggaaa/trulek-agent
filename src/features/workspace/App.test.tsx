@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
 import type { WorkspaceBridge, Project } from '../../lib/contracts'
 
@@ -24,6 +24,26 @@ function bridge(): WorkspaceBridge {
 }
 
 describe('workspace flow', () => {
+  beforeAll(() => {
+    // jsdom lacks native dialog methods; modal focus/inert behavior is tested in Chromium.
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value() {
+        this.setAttribute('open', '')
+      },
+    })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value() {
+        this.removeAttribute('open')
+      },
+    })
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  })
+
   it('keeps the initial center empty with folder access in the composer and panels folded', async () => {
     const api = bridge()
     const { container } = render(<App bridge={api} />)
@@ -51,7 +71,11 @@ describe('workspace flow', () => {
     expect(api.readText).not.toHaveBeenCalled()
     expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
-    await user.selectOptions(screen.getByRole('combobox'), 'en')
+    await user.click(
+      within(screen.getByRole('complementary')).getByRole('button', { name: 'Pengaturan' }),
+    )
+    await user.selectOptions(within(screen.getByRole('dialog')).getByRole('combobox'), 'en')
+    await user.click(screen.getByRole('button', { name: 'Close settings' }))
     expect(screen.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
       'Tinjau kode ini\ntanpa mengubahnya',
     )
@@ -107,13 +131,17 @@ describe('workspace flow', () => {
     const user = userEvent.setup()
     render(<App bridge={api} />)
     await user.click(await screen.findByRole('button', { name: 'Buka navigasi' }))
-    const picker = await screen.findByRole('combobox', { name: 'Bahasa antarmuka' })
+    await user.click(
+      within(screen.getByRole('complementary')).getByRole('button', { name: 'Pengaturan' }),
+    )
+    const modal = screen.getByRole('dialog')
+    const picker = within(modal).getByRole('combobox', { name: 'Bahasa antarmuka' })
     await user.selectOptions(picker, 'en')
     await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
     expect(await screen.findByRole('button', { name: 'Open project folder' })).toBeVisible()
     vi.mocked(api.setLocale).mockRejectedValue({ code: 'storage' })
     await user.selectOptions(screen.getByRole('combobox', { name: 'Interface language' }), 'id')
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(modal).findByRole('alert')).toHaveTextContent(
       'Local preferences could not be saved',
     )
     expect(screen.getByRole('button', { name: 'Open project folder' })).toBeVisible()
@@ -151,48 +179,30 @@ describe('workspace flow', () => {
     expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeDisabled()
   })
   it('opens settings and saves locale only after success, with safe in-dialog failure feedback', async () => {
-    // jsdom lacks native dialog methods; modal focus/inert behavior is tested in Chromium.
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-      configurable: true,
-      value() {
-        this.setAttribute('open', '')
-      },
+    const api = bridge()
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
+    )
+    const trigger = screen.getByRole('button', { name: 'Pengaturan' })
+    await user.click(trigger)
+    const modal = screen.getByRole('dialog', { name: 'Pengaturan' })
+    await user.selectOptions(within(modal).getByRole('combobox'), 'en')
+    await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
+    await waitFor(() => expect(document.documentElement.lang).toBe('en'))
+    vi.mocked(api.setLocale).mockRejectedValue({
+      code: 'storage',
+      message: 'never-show-this-secret',
     })
-    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-      configurable: true,
-      value() {
-        this.removeAttribute('open')
-      },
-    })
-    try {
-      const api = bridge()
-      const user = userEvent.setup()
-      render(<App bridge={api} />)
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
-      )
-      const trigger = screen.getByRole('button', { name: 'Pengaturan' })
-      await user.click(trigger)
-      const modal = screen.getByRole('dialog', { name: 'Pengaturan' })
-      await user.selectOptions(within(modal).getByRole('combobox'), 'en')
-      await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
-      await waitFor(() => expect(document.documentElement.lang).toBe('en'))
-      vi.mocked(api.setLocale).mockRejectedValue({
-        code: 'storage',
-        message: 'never-show-this-secret',
-      })
-      await user.selectOptions(within(modal).getByRole('combobox'), 'id')
-      expect(await within(modal).findByRole('alert')).toHaveTextContent(
-        'Local preferences could not be saved',
-      )
-      expect(document.documentElement.lang).toBe('en')
-      expect(screen.queryByText(/never-show-this-secret/)).not.toBeInTheDocument()
-      await user.click(within(modal).getByRole('button', { name: 'Close settings' }))
-      expect(trigger).toHaveFocus()
-      expect(modal).not.toHaveAttribute('open')
-    } finally {
-      Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
-      Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
-    }
+    await user.selectOptions(within(modal).getByRole('combobox'), 'id')
+    expect(await within(modal).findByRole('alert')).toHaveTextContent(
+      'Local preferences could not be saved',
+    )
+    expect(document.documentElement.lang).toBe('en')
+    expect(screen.queryByText(/never-show-this-secret/)).not.toBeInTheDocument()
+    await user.click(within(modal).getByRole('button', { name: 'Close settings' }))
+    expect(trigger).toHaveFocus()
+    expect(modal).not.toHaveAttribute('open')
   })
 })

@@ -25,17 +25,15 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R10 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R11 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
 }
 async function selectLocale(page: Page, locale: 'id' | 'en') {
-  const toggle = page.locator('.left-toggle')
-  const wasOpen = (await toggle.getAttribute('aria-expanded')) === 'true'
-  if (!wasOpen) await toggle.click()
-  await page.getByRole('combobox').selectOption(locale)
-  if (!wasOpen) await toggle.click()
+  await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
+  await page.getByRole('dialog').getByRole('combobox').selectOption(locale)
+  await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
 }
 async function openSample(page: Page) {
@@ -244,7 +242,7 @@ test('reduced motion disables expansion; closing panels removes hidden controls 
   await expect(page.locator('.files-panel')).not.toBeVisible()
 })
 
-test('headerless navigation, sidebar branding/language and smooth icon-anchored expansion', async ({
+test('headerless navigation, sidebar branding/settings and smooth icon-anchored expansion', async ({
   page,
 }) => {
   await page.goto('/')
@@ -253,7 +251,8 @@ test('headerless navigation, sidebar branding/language and smooth icon-anchored 
   await page.locator('.left-toggle').click()
   await expect(page.locator('.sidebar .brand')).toBeVisible()
   await expect(page.locator('.sidebar .brand-mark')).toHaveCount(1)
-  await expect(page.locator('.sidebar select')).toBeVisible()
+  await expect(page.locator('.sidebar select')).toHaveCount(0)
+  await expect(page.locator('.sidebar-settings-action')).toBeVisible()
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
   await page.evaluate(() => {
     ;(document.querySelector('.left-toggle') as HTMLButtonElement).click()
@@ -464,7 +463,7 @@ for (const width of [900, 1568]) {
     await openSample(page)
     await page.getByRole('button', { name: 'README.md', exact: true }).click()
     for (const selector of [
-      '.sidebar-folder-action',
+      '.sidebar-settings-action',
       '.project-row.selected',
       '.file-row.active',
       '.search-field',
@@ -498,7 +497,7 @@ for (const width of [900, 1568]) {
     const logo = await page.request.get('/trulek-mark.svg')
     expect(await logo.text()).toContain('M 493 28 L 463 27')
     const before = await page.locator('main').boundingBox()
-    const trigger = page.locator('[aria-controls="settings-dialog"]')
+    const trigger = page.locator('.main-navigation [aria-controls="settings-dialog"]')
     await trigger.click()
     const modal = page.getByRole('dialog', { name: 'Pengaturan' })
     await expect(modal).toBeVisible()
@@ -549,5 +548,50 @@ for (const width of [900, 1568]) {
     await page.mouse.click(5, 5)
     await expect(page.getByRole('dialog')).not.toBeVisible()
     await expect(trigger).toBeFocused()
+  })
+}
+
+for (const width of [900, 1568]) {
+  test(`sidebar footer is a single borderless Settings row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf sidebar')
+    await page.locator('.left-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    await expect(page.locator('.sidebar select')).toHaveCount(0)
+    await expect(page.locator('.sidebar-folder-action')).toHaveCount(0)
+    const trigger = page.locator('.sidebar-settings-action')
+    await expect(trigger).toHaveText('Pengaturan')
+    const row = (await page.locator('.navigation-footer').boundingBox())!
+    const button = (await trigger.boundingBox())!
+    const toggle = (await page.locator('.left-toggle').boundingBox())!
+    expect(button.y).toBeGreaterThanOrEqual(row.y)
+    expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height)
+    expect(button.x).toBeGreaterThanOrEqual(toggle.x + toggle.width)
+    expect(
+      await trigger.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return [style.borderTopWidth, style.backgroundColor, style.boxShadow]
+      }),
+    ).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none'])
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    await evidence(page, width === 900 ? 'Sidebar Bawah Compact' : 'Sidebar Bawah')
+    await trigger.click()
+    await expect(page.getByRole('dialog', { name: 'Pengaturan' })).toBeVisible()
+    await page.getByRole('dialog').getByRole('combobox').selectOption('en')
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveText('Settings')
+    await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue('Draf sidebar')
+    await page.locator('.left-toggle').click()
+    await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
+    await expect(
+      page.locator('.main-navigation').getByRole('button', { name: 'Settings', exact: true }),
+    ).toBeVisible()
   })
 }
