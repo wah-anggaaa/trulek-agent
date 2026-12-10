@@ -626,11 +626,12 @@ pub mod service {
         factory: F,
         lifecycle: Mutex<Lifecycle>,
         pending: Mutex<HashMap<String, Pending>>,
-        closed: AtomicBool,
+        closed: Arc<AtomicBool>,
     }
     struct GuardedProvider {
         provider: Box<dyn Provider + Send>,
         epoch: Arc<AtomicBool>,
+        shutdown: Arc<AtomicBool>,
     }
     struct GuardedStream {
         stream: Box<dyn TextStream>,
@@ -642,7 +643,9 @@ pub mod service {
             context: &Context,
             control: &Control,
         ) -> std::result::Result<Box<dyn TextStream>, Failure> {
-            let guarded = control.guarded(self.epoch.clone());
+            let guarded = control
+                .guarded(self.epoch.clone())
+                .guarded(self.shutdown.clone());
             guarded.check()?;
             let stream = self.provider.open(context, &guarded)?;
             guarded.check()?;
@@ -680,7 +683,7 @@ pub mod service {
                     blocked: false,
                 }),
                 pending: Mutex::new(HashMap::new()),
-                closed: AtomicBool::new(false),
+                closed: Arc::new(AtomicBool::new(false)),
             })
         }
         fn gate(&self) -> Result<std::sync::MutexGuard<'_, Lifecycle>> {
@@ -781,6 +784,7 @@ pub mod service {
             let provider = Box::new(GuardedProvider {
                 provider,
                 epoch: state.epoch.clone(),
+                shutdown: self.closed.clone(),
             });
             let (handle, events) = self
                 .runtime

@@ -705,3 +705,20 @@ Static handler/ACL checks and native compilation are NOT installed-app IPC E2E.
 WASM Rust syntax/format+Prettier/diff pass;real Rust/Clippy/native CI PENDING.
 Backend2 incomplete:real OS read/preallocation/latency/copy/diagnostic gates,
 actual native IPC/manual installed-app smoke/full notices/SBOM still outstanding.
+
+### Coordinator review / first CI failure
+
+4fc657d/run48512418951:Linux headless/native+frontend PASS,both Windows jobs FAIL
+one new coordinator overflow fixture(86/87chat pass):expected cancelled,got failed.
+Available bounded annotations do not include row.error_code;full log egress failed.
+Failure is consistent with short5s deadline over64durable SQLite commits;existing
+buffered-runtime overflow test already documents Windows fsync and uses90s/120s.
+Align ONLY the new write-heavy queue fixture with those existing bounds and add
+error-code assertion diagnostic. No production timeout/storage durability/queue
+capacity/assertion/cancellation-deadline gate changed. No test ignored or retry.
+New-source Windows results still required;do not call initial run all5 green.
+
+Review also adds shared shutdown token to all coordinator guarded Controls. This
+revokes detached completed-turn work even when active_count0 or management mutex
+is occupied,without acquiring that mutex. Existing detached epoch/owner regression
+now exercises BOTH config mutation and shutdown. New source needs fresh CI.

@@ -2883,8 +2883,12 @@ mod coordinator_boundary {
                 count,
                 finished: RefCell::new(Some(tx)),
             })));
-            let t = c.start(&id, "input", wait_bound()).unwrap();
-            finished.recv_timeout(wait_bound()).unwrap();
+            // Same write-heavy fixture budget as the existing buffered-runtime
+            // overflow test:64 separate durable commits can exceed5s on Windows.
+            // This is NOT a request-deadline/cancellation latency test. Production
+            // IPC stays120s and existing deadline tests are unchanged.
+            let t = c.start(&id, "input", Duration::from_secs(90)).unwrap();
+            finished.recv_timeout(Duration::from_secs(120)).unwrap();
             let first = c.poll(&id, &t.turn_id).unwrap();
             assert_eq!(first.events.len(), 32);
             let mut events = first.events;
@@ -2912,7 +2916,9 @@ mod coordinator_boundary {
                     "completed"
                 } else {
                     "cancelled"
-                }
+                },
+                "unexpected error category: {:?}",
+                row.error_code
             );
             assert!(events.len() <= 65);
             assert!(events.windows(2).all(|w| w[0].sequence < w[1].sequence));
@@ -2931,18 +2937,24 @@ mod coordinator_boundary {
                 immediate().open(ctx, c)
             }
         }
-        let (tx, rx) = mpsc::sync_channel(1);
-        let (temp, _db, c, id, _) = setup(Some(Box::new(Retain(tx))));
-        let t = c.start(&id, "input", wait_bound()).unwrap();
-        let retained = rx.recv_timeout(wait_bound()).unwrap();
-        assert_eq!(turn(finish(&c, &t).0).state, "completed");
-        assert!(retained.check().is_ok());
-        c.clear_config().unwrap();
-        assert_eq!(retained.check().unwrap_err(), Failure::Cancelled);
-        c.acknowledge(&id, &t.turn_id).unwrap();
-        drop(c);
-        owned_busy(&temp.path().join("chat.db"));
-        drop(retained);
+        for shutdown in [false, true] {
+            let (tx, rx) = mpsc::sync_channel(1);
+            let (temp, _db, c, id, _) = setup(Some(Box::new(Retain(tx))));
+            let t = c.start(&id, "input", wait_bound()).unwrap();
+            let retained = rx.recv_timeout(wait_bound()).unwrap();
+            assert_eq!(turn(finish(&c, &t).0).state, "completed");
+            assert!(retained.check().is_ok());
+            if shutdown {
+                c.shutdown().unwrap();
+            } else {
+                c.clear_config().unwrap();
+            }
+            assert_eq!(retained.check().unwrap_err(), Failure::Cancelled);
+            c.acknowledge(&id, &t.turn_id).unwrap();
+            drop(c);
+            owned_busy(&temp.path().join("chat.db"));
+            drop(retained);
+        }
     }
     #[test]
     fn key_delete_keeps_metadata_and_history_and_requires_fresh_resolve() {
