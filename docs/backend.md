@@ -1596,3 +1596,14 @@ source; local Cargo remains absent (WASM formatting is preparatory only).
 Still incomplete: Linux management gates, credential read/inference activation,
 real provider verification, installed-native send/stream/Stop/manual smoke, Windows
 ACL and remaining security/copy/latency/release compliance. No merge/release/deploy.
+
+R17 CI evidence: **354e22f / CI48560580922 ALL5 SUCCESS**, including both
+headless canonical fmt/full tests/strict Clippy, frontend and both native platform
+jobs (isolated OS lifecycle, Clippy, audit, packages/artifacts and lock guards).
+The Windows lifecycle test actually executes management-wrapper replace/delete
+and verifies full-store values in the isolated runner; this is not installed-app
+Tauri IPC or real-provider evidence. A subsequent CSS-only password-field styling
+correction (shared model-input styling) and documentation update have separate CI.
+After that styling correction, build/format/diff and the four credential browser
+contracts pass locally; the full 29 browser tests already passed on feature source.
+Native/Rust functionality is unchanged by the CSS/docs follow-up.

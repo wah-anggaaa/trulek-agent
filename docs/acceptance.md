@@ -432,6 +432,6 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] OS acknowledgment distinct from verified key/network; metadata/history unchanged; no auto-retry.
 - [x] Linux/preview disabled explicitly; no Secret Service activation or secret readback.
 - [x] Local build/typecheck/lint/format/diff, unit50/browser29/SQL23/licenses pass.
-- [ ] Canonical Rust fmt/tests/Clippy, isolated Windows management wrapper lifecycle and native Linux/Windows CI pending at source publication.
+- [x] Feature source 354e22f / CI48560580922 ALL5 SUCCESS: canonical Rust fmt/tests/Clippy, isolated Windows management wrapper lifecycle, frontend and native Linux/Windows audit/packages/artifacts/lock guards. Later CSS/docs follow-up CI is separate.
 - [ ] Framework/JS/native copies, JSON preallocation and synchronous OS-call latency are not certified solved.
 - [ ] Linux DBus/prompt/read gates, Windows ACL, installed-native/manual/live/release checks remain required.

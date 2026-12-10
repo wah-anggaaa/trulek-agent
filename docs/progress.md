@@ -1062,3 +1062,12 @@ wrapper lifecycle assertions and generic fail-closed/read/validation/SQLite test
 only CI can execute these Rust/native changes. Remaining Linux gates, live key
 reads/transport, real-provider/installed-native manual tests and release/security
 checks are still unfinished. Existing docs updated; no merge/release/deploy.
+
+R17 verification update: **354e22f / CI48560580922 ALL5 SUCCESS**, including
+Windows management wrapper OS lifecycle, full Rust/native tests/canonical fmt/
+strict Clippy, frontend and both platform audits/packages/artifacts/lock guards.
+A visual review caught the browser-default password styling; the follow-up reuses
+existing model-field styling and passed build/format/diff plus four focused
+ID/EN/size credential browser contracts. This CSS/docs follow-up has separate CI;
+no backend Rust changed after the verified source. Local source evidence remains
+unit50/browser29/SQL23/licenses; no actual user key was used in any test.

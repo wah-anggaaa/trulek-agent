@@ -1167,7 +1167,8 @@ select {
   font-size: 12px;
 }
 .provider-form input,
-.provider-form select {
+.provider-form select,
+.credential-controls input {
   width: 100%;
   color: #e7e1d8;
   background: #191815;
@@ -1434,8 +1435,10 @@ select {
   gap: 10px;
 }
 .credential-controls input {
-  width: 100%;
   min-width: 0;
+}
+.credential-controls label {
+  font-size: 12px;
 }
 .credential-confirm {
   padding: 12px 0;
