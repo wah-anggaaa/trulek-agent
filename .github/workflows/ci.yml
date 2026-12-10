@@ -307,3 +307,27 @@ jobs:
             src-tauri/target/release/build
             src-tauri/target/release/deps
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+  dependency-candidate:
+    # Temporary read-only resolver,NOT a replacement for the locked required jobs.
+    # Removed once the candidate is reviewed/committed. Never edits the checkout.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: '1.100.1'
+      - name: Resolve candidate in disposable directory and report dependency data only
+        shell: bash
+        run: |
+          candidate="$RUNNER_TEMP/trulek-lock-candidate"
+          cp -R src-tauri "$candidate"
+          cargo update --manifest-path "$candidate/Cargo.toml" --workspace
+          python3 - "$candidate/Cargo.lock" <<'PYCODE'
+          import sys, pathlib, hashlib, gzip, base64
+          raw = pathlib.Path(sys.argv[1]).read_bytes()
+          data = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
+          print(f"::notice title=Candidate lock sha256::{hashlib.sha256(raw).hexdigest()}")
+          for offset in range(0, len(data), 3500):
+              print(f"::notice title=Candidate lock part {offset // 3500:03d}::{data[offset:offset+3500]}")
+          PYCODE
