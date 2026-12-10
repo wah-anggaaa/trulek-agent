@@ -96,8 +96,6 @@ export function TerminalWorkspace({
             Math.min(200, Math.max(2, terminal.rows)),
           )
           .catch((e) => {
-            inputFailed = true
-            terminal.options.disableStdin = true
             if (alive) setError(errorCode(e))
           })
       } catch {
@@ -129,6 +127,8 @@ export function TerminalWorkspace({
             if (alive && !inputFailed) await bridge.terminalInput(selected, text)
           })
           .catch((e) => {
+            inputFailed = true
+            terminal.options.disableStdin = true
             if (alive) setError(errorCode(e))
           })
           .finally(() => {
