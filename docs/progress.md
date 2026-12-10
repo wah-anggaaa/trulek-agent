@@ -826,3 +826,24 @@ resize/draft/focus and ID/EN Axe checks still pass. Actual Chromium recording:
 sampling and reading pauses). R08 screenshots use the same readable names. These
 are web-preview evidence, not native performance/installed-app/live-provider proof.
 No backend/IPC/dependency changes or merge/release/deploy.
+
+## UI revision 09 — aligned baseline and unified panel controls (2026-12-09)
+
+Aligned the composer card with both panel bottoms; the local-draft footnote sits
+outside that baseline so wrapping does not move the card. Borderless toggle icons
+occupy each open panel's footer below its separator, with no background/shadow or
+nested button box. The same control nodes remain mounted to preserve focus and
+smooth animation anchors. Labels disappear from BOTH controls whenever either
+panel is open; a closed panel's icon remains accessible in its corner. Removed the
+duplicate context-header close control. Unboxed folder actions, project/file rows
+and search field; selection remains visible through text color/underline, and
+keyboard focus rings remain. Panel outer borders and composer surfaces retained.
+
+Build/typecheck/lint, unit14 and browser13 pass. Added 900/1568px coverage for all
+panel combinations, exact bottom alignment, icons within footer bounds, icon-only
+states and transparent/borderless panel content. Existing 900/1100px animated
+pixel-overlap, actual SVG-anchor/reversal, resize, ID/EN Axe and reduced-motion
+checks pass. Fixed a test race by waiting for the existing React viewport clamp
+before recording a resize baseline (no product resize assertions removed).
+R09 screenshots and an actual UI GIF were captured outside Git with readable names.
+No backend/IPC/dependency changes; native/manual/live-provider gates unchanged.

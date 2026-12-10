@@ -270,13 +270,13 @@ select {
 .sidebar {
   width: var(--left-width);
   margin-left: 14px;
-  /* Icon center: button inset 16 + border 1 + padding 11 + half-icon 9. */
-  transform-origin: 23px calc(100% + 31px);
+  /* Aligned with the flush footer icon: outer inset 25 + half-button 17. */
+  transform-origin: 28px calc(100% - 24.5px);
 }
 .files-panel {
   width: var(--right-width);
   margin-right: 14px;
-  transform-origin: calc(100% - 23px) calc(100% + 31px);
+  transform-origin: calc(100% - 28px) calc(100% - 24.5px);
 }
 .floating-panel[data-animated='true'] {
   transition:
@@ -339,31 +339,38 @@ select {
 }
 .corner-toggle {
   position: fixed;
-  bottom: 18px;
+  bottom: 73.5px;
   z-index: 5;
+  width: 34px;
   height: 34px;
-  padding: 0 11px;
-  border: 1px solid #403a31;
-  background: #211e19;
+  padding: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: #bfb7a9;
-  border-radius: 10px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  box-shadow: 0 4px 14px #0002;
+  justify-content: center;
   font-size: 10px;
+  box-shadow: none;
+}
+.corner-toggle > span {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 .corner-toggle:hover,
 .corner-toggle.active {
-  border-color: #6e775d;
   color: #b9c9af;
-  background: #292a21;
+  background: transparent;
 }
 .left-toggle {
-  left: 16px;
+  left: 25px;
 }
 .right-toggle {
-  right: 16px;
+  right: 25px;
 }
 .sidebar-section-heading {
   display: flex;
@@ -386,13 +393,15 @@ select {
   color: #bcb5a7;
   width: 100%;
   padding: 12px 10px;
-  border-radius: 8px;
+  border-radius: 0;
   text-align: left;
 }
 .project-row:hover:not(:disabled),
 .project-row.selected {
-  background: #303027;
+  background: transparent;
   color: #c4d2b9;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .project-row > span:not(.project-dot) {
   flex: 1;
@@ -458,21 +467,24 @@ select {
   width: 100%;
   padding: 10px;
   gap: 8px;
-  border-radius: 7px;
-  background: #2b2821;
+  border-radius: 0;
+  background: transparent;
   color: #d1b797;
   font-size: 11px;
 }
 .sidebar-folder-action:hover:not(:disabled) {
-  background: #373128;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 /* A quiet, reference-inspired composer; local draft only, no fabricated inference. */
 .composer-dock {
   flex-shrink: 0;
   width: min(100% - 48px, 760px);
-  /* Keep the composer and its footnote above both fixed corner buttons, even
-     when a single open panel shifts the center toward the opposite corner. */
-  margin: 0 auto 62px;
+  /* The card shares the panels' bottom baseline. The footnote sits outside
+     that baseline and does not move it when localized text wraps. */
+  position: relative;
+  margin: 0 auto 66px;
   padding-top: 18px;
 }
 .composer-box {
@@ -610,13 +622,17 @@ select {
   opacity: 0.65 !important;
 }
 .composer-footnote {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 7px;
   color: var(--muted);
-  margin-top: 12px;
+  margin-top: 0;
   font-size: 9px;
   min-height: 14px;
 }
@@ -659,7 +675,7 @@ select {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border-radius: 0 0 15px 15px;
+  border-radius: 0;
 }
 .files-header {
   display: flex;
@@ -695,13 +711,14 @@ select {
 .search-field {
   margin: 7px 12px 12px;
   padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
   display: flex;
   align-items: center;
   gap: 7px;
   color: var(--muted);
-  background: #191815;
+  background: transparent;
 }
 .search-field input {
   background: transparent;
@@ -727,7 +744,7 @@ select {
   gap: 8px;
   text-align: left;
   padding: 9px 8px;
-  border-radius: 6px;
+  border-radius: 0;
   background: transparent;
   color: #c8bfae;
   font-size: 11px;
@@ -740,8 +757,10 @@ select {
 }
 .file-row:hover:not(:disabled),
 .file-row.active {
-  background: #33342a;
+  background: transparent;
   color: #d5dfc8;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 .list-empty {
   color: var(--muted);
@@ -758,11 +777,13 @@ select {
   color: var(--muted);
 }
 .panel-footer {
+  flex-shrink: 0;
+  height: 48px;
   display: flex;
   align-items: center;
   gap: 6px;
   border-top: 1px solid var(--border);
-  padding: 11px 14px;
+  padding: 0 52px 0 14px;
   color: #aaba99;
   font-size: 9px;
 }

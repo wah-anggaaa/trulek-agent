@@ -14,6 +14,8 @@ const screenshotTitles: Record<string, string> = {
   'chat-shell_web-preview_en_draft-compact': 'Draf Compact EN',
   'floating-panels_both-open_compact': 'Panel Terbuka Compact',
   'panel_mid-close': 'Panel Mengecil',
+  footer_unified_compact: 'Panel Menyatu Compact',
+  footer_unified_reader: 'Panel Menyatu dan Berkas',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
@@ -21,7 +23,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R08 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R09 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -188,6 +190,14 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
   await page.setViewportSize({ width: 900, height: 640 })
   const narrowLeft = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
   const narrowRight = page.getByRole('separator', { name: 'Ukuran panel konteks' })
+  // Wait for the React viewport clamp before taking a resize baseline.
+  await expect
+    .poll(
+      async () =>
+        Number(await narrowLeft.getAttribute('aria-valuenow')) +
+        Number(await narrowRight.getAttribute('aria-valuenow')),
+    )
+    .toBeLessThanOrEqual(520)
   const beforeLeft = Number(await narrowLeft.getAttribute('aria-valuenow'))
   const beforeRight = Number(await narrowRight.getAttribute('aria-valuenow'))
   await narrowLeft.focus()
@@ -398,3 +408,62 @@ test('each expansion is anchored to its icon and reverses without a pose jump', 
     )
   }
 })
+
+for (const width of [900, 1568]) {
+  test(`shared bottom baseline, flush footer icons and unboxed panel content at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    const left = page.locator('.left-toggle')
+    const right = page.locator('.right-toggle')
+    await expect(left.locator('span')).toHaveText('Proyek')
+    await expect(right.locator('span')).toHaveText('Konteks')
+    for (const toggle of [right, left, right, left, left, right]) {
+      await toggle.click()
+      await page.waitForFunction(() =>
+        document.getAnimations().every((a) => a.playState !== 'running'),
+      )
+      const leftOpen = (await left.getAttribute('aria-expanded')) === 'true'
+      const rightOpen = (await right.getAttribute('aria-expanded')) === 'true'
+      await expect(page.locator('.corner-toggle > span')).toHaveCount(leftOpen || rightOpen ? 0 : 2)
+      const composer = (await page.locator('.composer-box').boundingBox())!
+      for (const [selector, button, isOpen] of [
+        ['.sidebar', left, leftOpen],
+        ['.files-panel', right, rightOpen],
+      ] as const) {
+        if (!isOpen) continue
+        const panel = (await page.locator(selector).boundingBox())!
+        expect(panel.y + panel.height).toBeCloseTo(composer.y + composer.height, 0)
+        const footer = (await page.locator(`${selector} .panel-footer`).boundingBox())!
+        const icon = (await button.boundingBox())!
+        expect(icon.x).toBeGreaterThanOrEqual(footer.x)
+        expect(icon.x + icon.width).toBeLessThanOrEqual(footer.x + footer.width)
+        expect(icon.y).toBeGreaterThanOrEqual(footer.y)
+        expect(icon.y + icon.height).toBeLessThanOrEqual(footer.y + footer.height)
+        expect(
+          await button.evaluate((el) => {
+            const s = getComputedStyle(el)
+            return [s.borderWidth, s.backgroundColor, s.boxShadow]
+          }),
+        ).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none'])
+      }
+    }
+    await openSample(page)
+    await page.getByRole('button', { name: 'README.md', exact: true }).click()
+    for (const selector of [
+      '.sidebar-folder-action',
+      '.project-row.selected',
+      '.file-row.active',
+      '.search-field',
+    ]) {
+      expect(
+        await page.locator(selector).evaluate((el) => {
+          const s = getComputedStyle(el)
+          return [s.backgroundColor, s.borderTopWidth, s.borderRadius]
+        }),
+      ).toEqual(['rgba(0, 0, 0, 0)', '0px', '0px'])
+    }
+    await evidence(page, width === 900 ? 'footer_unified_compact' : 'footer_unified_reader')
+  })
+}

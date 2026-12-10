@@ -327,3 +327,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Build/lint, unit14/browser11; anchor/reversal and 900/1100px pixel regressions pass.
 - [x] Capture current UI GIF and screenshots with readable R08 names.
 - [ ] Native desktop/manual performance and live-provider checks remain outstanding.
+
+## Unified panel footer — revision 09
+
+- [x] Align composer card and both panel bottoms; footnote outside the baseline.
+- [x] Borderless icons visually integrated into open-panel footers below separators.
+- [x] Hide both control labels if either panel is open; closed panel remains accessible.
+- [x] Remove nested box styling from panel actions, project/file rows and search.
+- [x] Retain outer panel borders, focus/resize, smooth reversal and no composer overlap.
+- [x] Build/lint, unit14/browser13 pass; aligned/flush/unboxed states at 900/1568px verified.
+- [ ] Native/manual desktop and live-provider verification remain outstanding.

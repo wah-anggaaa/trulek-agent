@@ -252,6 +252,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   return (
     <div
       className={`app ${resizing ? 'is-resizing' : ''}`}
+      data-panels-open={sidebar || filesPanel}
       style={
         {
           '--left-width': `${leftWidth}px`,
@@ -372,6 +373,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
               {t.openShort}
             </button>
           </div>
+          <div className="panel-footer navigation-footer" />
         </aside>
       </div>
       <main id="main" className="main" tabIndex={-1}>
@@ -629,13 +631,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 <span>{t.files}</span>
                 {project && <small>{entries.length}</small>}
               </div>
-              <button
-                className="icon-button"
-                aria-label={t.closeContext}
-                onClick={() => closePanel('right')}
-              >
-                <PanelRightClose size={17} />
-              </button>
             </div>
             {project ? (
               <>
@@ -731,6 +726,8 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </div>
         </aside>
       </div>
+      {/* Stable controls sit flush in the footer's outer corner when open.
+          Keeping the same nodes preserves focus and the icon animation anchors. */}
       <button
         ref={leftToggle}
         className={`corner-toggle left-toggle ${sidebar ? 'active' : ''}`}
@@ -744,21 +741,21 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         title={sidebar ? t.hideSidebar : t.showSidebar}
       >
         {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-        <span>{t.projectsLabel}</span>
+        {!(sidebar || filesPanel) && <span>{t.projectsLabel}</span>}
       </button>
       <button
         ref={rightToggle}
         className={`corner-toggle right-toggle ${filesPanel ? 'active' : ''}`}
-        aria-label={filesPanel ? t.hideFiles : t.showFiles}
+        aria-label={filesPanel ? t.closeContext : t.showFiles}
         aria-expanded={filesPanel}
         aria-controls="context-panel"
         onClick={() => {
           markPanelAnimated('right')
           setFilesPanel(!filesPanel)
         }}
-        title={filesPanel ? t.hideFiles : t.showFiles}
+        title={filesPanel ? t.closeContext : t.showFiles}
       >
-        <span>{t.contextLabel}</span>
+        {!(sidebar || filesPanel) && <span>{t.contextLabel}</span>}
         {filesPanel ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
       </button>
       <dialog
