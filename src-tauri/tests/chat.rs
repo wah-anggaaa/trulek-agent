@@ -3019,6 +3019,39 @@ mod coordinator_boundary {
         assert_eq!(turn(finish(&c, &t).0).state, "completed");
     }
     #[test]
+    fn management_writes_do_not_enable_transport_read_keys_or_persist_key_bytes() {
+        let (temp, mut db) = store();
+        let path = temp.path().join("chat.db");
+        let session = db
+            .create_session(None, "managed", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let backend = Store::default();
+        let c = Coordinator::open(&path, backend.clone(), DisabledTransport).unwrap();
+        c.set_config(config()).unwrap();
+        const KEY: &str = "synthetic-management-never-in-sqlite";
+        c.replace_key(
+            ProviderPreset::OpenAi,
+            trulek_core::chat::native_credentials::management_secret(KEY.into()).unwrap(),
+        )
+        .unwrap();
+        assert!(!c.status().unwrap().live_enabled);
+        assert!(
+            matches!(c.start(&session.id,"must not persist",wait_bound()),Err(e) if e.code=="provider_unavailable")
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, 0);
+        assert!(db.list_turns(&session.id, 0).unwrap().is_empty());
+        c.delete_key(ProviderPreset::OpenAi).unwrap();
+        assert_eq!(c.status().unwrap().config.unwrap().model(), "test-model");
+        assert!(!serde_json::to_string(&c.status().unwrap())
+            .unwrap()
+            .contains(KEY));
+        assert!(!std::fs::read(path)
+            .unwrap()
+            .windows(KEY.len())
+            .any(|w| w == KEY.as_bytes()));
+        assert_eq!(backend.0.lock().unwrap().writes, 2);
+    }
+    #[test]
     fn native_acl_registration_remains_local_narrow_and_transport_disabled() {
         let cap: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
@@ -3036,6 +3069,9 @@ mod coordinator_boundary {
             "provider_status",
             "set_provider_config",
             "clear_provider_config",
+            "credential_policy",
+            "replace_provider_key",
+            "delete_provider_key",
             "pending_turns",
             "start_turn",
             "stop_turn",
@@ -3046,7 +3082,7 @@ mod coordinator_boundary {
             assert!(acl.contains(&format!("\"{command}\"")));
             assert!(native.contains(&format!("fn {command}(")));
         }
-        assert!(native.contains("UnavailableCredentialStore"));
+        assert!(native.contains("ManagementCredentialStore"));
         assert!(native.contains("DisabledTransport"));
         assert!(!acl.contains("replace_key"));
         assert!(!acl.contains("delete_key"));

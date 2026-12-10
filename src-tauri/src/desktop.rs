@@ -1,6 +1,8 @@
 use crate::{
     chat::{
-        credentials::UnavailableCredentialStore,
+        native_credentials::{
+            management_policy, management_secret, ManagementCredentialStore, ManagementPolicy,
+        },
         provider::{ProviderConfig, ProviderPreset},
         runner::{
             service::{Coordinator, DisabledTransport, Poll, Status},
@@ -26,7 +28,7 @@ struct Service {
     storage: Storage,
     roots: HashMap<String, Workspace>,
 }
-type NativeChat = Coordinator<UnavailableCredentialStore, DisabledTransport>;
+type NativeChat = Coordinator<ManagementCredentialStore, DisabledTransport>;
 struct AppState {
     service: Mutex<Option<Service>>,
     chat: Option<Arc<NativeChat>>,
@@ -207,6 +209,24 @@ async fn clear_provider_config(app: tauri::AppHandle) -> Result<()> {
     chat_task(app, |c| c.clear_config()).await
 }
 #[tauri::command]
+fn credential_policy() -> ManagementPolicy {
+    management_policy()
+}
+#[tauri::command]
+async fn replace_provider_key(app: tauri::AppHandle, preset: String, key: String) -> Result<()> {
+    // Wrap FIRST, so malformed preset/closed/busy/error paths drop a zeroizing key.
+    let secret = management_secret(key).map_err(|e| AppError::new(e.code()))?;
+    let preset =
+        ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
+    chat_task(app, move |c| c.replace_key(preset, secret)).await
+}
+#[tauri::command]
+async fn delete_provider_key(app: tauri::AppHandle, preset: String) -> Result<()> {
+    let preset =
+        ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
+    chat_task(app, move |c| c.delete_key(preset)).await
+}
+#[tauri::command]
 async fn pending_turns(app: tauri::AppHandle) -> Result<Vec<TurnTicket>> {
     chat_task(app, |c| c.pending_tickets()).await
 }
@@ -280,10 +300,10 @@ pub fn run() {
                 private_data_dir(&data)?;
                 let path = data.join("trulek.sqlite3");
                 // Ownership MUST precede every app Storage connection/migration.
-                // No live native credentials/HTTP installed by this constructor.
+                // Write/delete-only Windows credentials; no key reads or live HTTP.
                 let chat = Arc::new(Coordinator::open(
                     &path,
-                    UnavailableCredentialStore,
+                    ManagementCredentialStore,
                     DisabledTransport,
                 )?);
                 let storage = Storage::open(&path)?;
@@ -320,6 +340,9 @@ pub fn run() {
             provider_status,
             set_provider_config,
             clear_provider_config,
+            credential_policy,
+            replace_provider_key,
+            delete_provider_key,
             pending_turns,
             start_turn,
             stop_turn,

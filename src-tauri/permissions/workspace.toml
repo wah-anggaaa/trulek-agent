@@ -14,3 +14,9 @@ commands.allow = ["create_session", "list_sessions", "list_turns"]
 identifier = "chat-turn-control"
 description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Production transport disabled; no secret, custom URL, filesystem or tool arguments."
 commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "pending_turns", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]
+
+
+[[permission]]
+identifier = "credential-management"
+description = "Fixed-preset write/delete-only OS credential management. No key readback or live transport activation. Windows only; Linux fails closed."
+commands.allow = ["credential_policy", "replace_provider_key", "delete_provider_key"]

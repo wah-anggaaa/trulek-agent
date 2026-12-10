@@ -1,4 +1,12 @@
 export type Locale = 'id' | 'en'
+export type CredentialPolicy = {
+  enabled: boolean
+  maxBytes: number
+  backend: 'windows_credential_manager' | 'linux_review_required' | 'unavailable'
+}
+export function validCredential(key: string, maxBytes = 2560): boolean {
+  return key.length > 0 && key.length <= Math.min(maxBytes, 2560) && /^[\x21-\x7e]+$/.test(key)
+}
 export type ErrorCode =
   | 'invalid_path'
   | 'outside_workspace'
@@ -27,6 +35,14 @@ export type ErrorCode =
   | 'cancelled'
   | 'output_limit'
   | 'backend_cleanup_failed'
+  | 'credential_invalid'
+  | 'credential_unavailable'
+  | 'credential_locked'
+  | 'credential_denied'
+  | 'credential_storage'
+  | 'credential_corrupt'
+  | 'credential_origin_mismatch'
+  | 'credential_revoked'
 export type Project = { id: string; name: string; path: string }
 export type Snapshot = { locale: Locale; projects: Project[]; lastProjectId: string | null }
 export type Entry = { name: string; path: string; kind: 'directory' | 'file' | 'blocked' }
@@ -110,6 +126,9 @@ export interface WorkspaceBridge {
   listDirectory(projectId: string, path: string): Promise<Entry[]>
   readText(projectId: string, path: string): Promise<TextFile>
   setLocale(locale: Locale): Promise<void>
+  credentialPolicy(): Promise<CredentialPolicy>
+  replaceProviderKey(preset: ProviderPreset, key: string): Promise<void>
+  deleteProviderKey(preset: ProviderPreset): Promise<void>
   providerStatus(): Promise<ProviderStatus>
   setProviderConfig(config: ProviderConfig): Promise<void>
   clearProviderConfig(): Promise<void>
@@ -156,4 +175,12 @@ const ERROR_CODES: ErrorCode[] = [
   'cancelled',
   'output_limit',
   'backend_cleanup_failed',
+  'credential_invalid',
+  'credential_unavailable',
+  'credential_locked',
+  'credential_denied',
+  'credential_storage',
+  'credential_corrupt',
+  'credential_origin_mismatch',
+  'credential_revoked',
 ]

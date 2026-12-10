@@ -3,5 +3,5 @@
   "identifier": "main-workspace",
   "description": "Local main window only. No remote origins or generic FS/shell access.",
   "windows": ["main"],
-  "permissions": ["workspace-reader", "chat-sessions", "chat-turn-control"]
+  "permissions": ["workspace-reader", "chat-sessions", "chat-turn-control", "credential-management"]
 }

@@ -1428,3 +1428,15 @@ select {
 .stop-button {
   color: var(--bg);
 }
+
+.credential-controls form {
+  display: grid;
+  gap: 10px;
+}
+.credential-controls input {
+  width: 100%;
+  min-width: 0;
+}
+.credential-confirm {
+  padding: 12px 0;
+}

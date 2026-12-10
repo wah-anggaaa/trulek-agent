@@ -1,4 +1,34 @@
 const id = {
+  credentialTitle: 'Kredensial OS',
+  credentialKey: 'API key',
+  credentialSave: 'Simpan API key ke OS',
+  credentialDiscard: 'Kosongkan isian',
+  credentialDelete: 'Hapus API key dari OS',
+  credentialConfirmDelete: 'Ya, hapus API key',
+  credentialDeleteConfirm:
+    'Hapus kunci provider ini dari penyimpanan OS? Konfigurasi model dan riwayat tidak dihapus.',
+  credentialPrivacy:
+    'Windows Credential Manager · tulis/hapus saja. Kunci tidak dibaca kembali dan tidak disimpan di SQLite atau browser.',
+  credentialLinux:
+    'Pengelolaan credential Linux belum tersedia: pemeriksaan DBus dan prompt belum selesai.',
+  credentialUnsupported:
+    'Credential hanya tersedia pada desktop Windows, bukan preview web. Tidak ada penyimpanan pengganti.',
+  credentialHint:
+    '1–2560 karakter ASCII tanpa spasi. Isian dibersihkan saat dikirim, ditutup, atau berganti provider; salinan memori framework tidak dijamin terhapus.',
+  credentialWritten:
+    'OS mengakui penulisan kunci. Kunci dan koneksi belum diverifikasi; chat live tetap nonaktif.',
+  credentialDeleted:
+    'OS mengakui penghapusan kunci provider ini. Metadata dan riwayat tidak diubah.',
+  credentialUncertain:
+    'Jika respons operasi hilang atau gagal, hasil penyimpanan bisa belum pasti. Tidak ada percobaan ulang otomatis.',
+  error_credential_invalid: 'Format atau panjang credential tidak valid.',
+  error_credential_unavailable: 'Pengelolaan credential native tidak tersedia.',
+  error_credential_locked: 'Penyimpanan credential OS terkunci.',
+  error_credential_denied: 'Akses credential ditolak OS.',
+  error_credential_storage: 'Operasi penyimpanan credential gagal.',
+  error_credential_corrupt: 'Data credential OS tidak dapat digunakan.',
+  error_credential_origin_mismatch: 'Asal credential tidak sesuai provider.',
+  error_credential_revoked: 'Akses credential sudah dicabut.',
   currentTurn: 'Giliran saat ini',
   startingTurn: 'Meminta giliran…',
   streaming: 'Menerima respons…',
@@ -48,9 +78,9 @@ const id = {
   fixedOrigin: 'Alamat provider tetap',
   fixedOriginNote:
     'Alamat berasal dari preset backend. URL kustom, proxy, dan header tidak dapat dimasukkan di sini.',
-  credentialGate: 'Kredensial OS belum diaktifkan',
+  credentialGate: 'Koneksi provider belum diaktifkan',
   credentialGateNote:
-    'Input API key dan tes koneksi belum tersedia. Jangan tempelkan kunci ke kolom model, judul sesi, atau chat. Jalur kredensial native masih memerlukan pemeriksaan sebelum aktivasi.',
+    'Kelola kunci di Provider & Model pada desktop Windows. Jangan tempelkan kunci ke kolom model atau chat. Pembacaan kunci dan transport live tetap nonaktif.',
   backendStatus: 'Status backend',
   backendDisabled: 'Transport produksi nonaktif',
   backendPolicyEnabled: 'Kebijakan transport aktif; kesiapan koneksi belum diverifikasi',
@@ -213,6 +243,35 @@ const id = {
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
+  credentialTitle: 'OS credentials',
+  credentialKey: 'API key',
+  credentialSave: 'Save API key to OS',
+  credentialDiscard: 'Clear field',
+  credentialDelete: 'Delete API key from OS',
+  credentialConfirmDelete: 'Yes, delete API key',
+  credentialDeleteConfirm:
+    'Delete this provider key from the OS store? Model configuration and history are kept.',
+  credentialPrivacy:
+    'Windows Credential Manager · write/delete only. Keys are not read back or stored in SQLite or browser storage.',
+  credentialLinux: 'Linux credential management is unavailable pending DBus and prompt review.',
+  credentialUnsupported:
+    'Credentials are available only in Windows desktop, not web preview. No fallback storage.',
+  credentialHint:
+    '1–2560 visible ASCII characters, no spaces. The field clears on submit, close or provider change; framework memory copies cannot be guaranteed erased.',
+  credentialWritten:
+    'OS acknowledged the key write. Key and connection are unverified; live chat remains disabled.',
+  credentialDeleted:
+    'OS acknowledged deletion of this provider key. Metadata and history are unchanged.',
+  credentialUncertain:
+    'If the operation reply is lost or fails, the stored result may be uncertain. No automatic retry.',
+  error_credential_invalid: 'Invalid credential format or length.',
+  error_credential_unavailable: 'Native credential management is unavailable.',
+  error_credential_locked: 'The OS credential store is locked.',
+  error_credential_denied: 'OS denied credential access.',
+  error_credential_storage: 'The credential-store operation failed.',
+  error_credential_corrupt: 'OS credential data cannot be used.',
+  error_credential_origin_mismatch: 'Credential origin does not match the provider.',
+  error_credential_revoked: 'Credential access was revoked.',
   currentTurn: 'Current turn',
   startingTurn: 'Requesting turn…',
   streaming: 'Receiving response…',
@@ -262,9 +321,9 @@ const en: Record<MessageKey, string> = {
   fixedOrigin: 'Fixed provider address',
   fixedOriginNote:
     'Addresses are defined by backend presets. Custom URLs, proxies and headers cannot be entered here.',
-  credentialGate: 'OS credentials are not activated',
+  credentialGate: 'Provider connection is not activated',
   credentialGateNote:
-    'API key entry and connection testing are not available. Do not paste keys into model, session title or chat fields. The native credential path still requires review before activation.',
+    'Manage keys in Provider & Model on Windows desktop. Do not paste keys into model or chat fields. Key reads and live transport remain disabled.',
   backendStatus: 'Backend status',
   backendDisabled: 'Production transport disabled',
   backendPolicyEnabled: 'Transport policy enabled; connection readiness is unverified',

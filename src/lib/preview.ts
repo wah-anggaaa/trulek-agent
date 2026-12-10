@@ -28,6 +28,13 @@ export function createPreviewBridge(): WorkspaceBridge {
   const sessions: Session[] = []
   return {
     environment: 'fixture',
+    credentialPolicy: async () => ({ enabled: false, maxBytes: 2560, backend: 'unavailable' }),
+    replaceProviderKey: async () => {
+      throw { code: 'credential_unavailable' }
+    },
+    deleteProviderKey: async () => {
+      throw { code: 'credential_unavailable' }
+    },
     startTurn: async () => {
       throw { code: 'provider_unavailable' }
     },

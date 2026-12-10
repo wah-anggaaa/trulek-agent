@@ -1039,3 +1039,26 @@ lifecycle tests, dependency audit, platform packages/artifacts and lock guards
 pass. This supersedes the publication-time CI-pending note for that exact source;
 it does not certify later docs-only CI, installed-native/manual operation or live
 inference. No merge/release/deploy; secure credentials and activation remain next.
+
+## R17 large backend + frontend batch — credential management only
+
+Implemented Windows write/delete-only native credential management with matching
+Settings controls, capability/error contracts, dedicated narrow ACL, revocation
+path and tests. Actual desktop constructor now uses ManagementCredentialStore
+(read always unavailable) + DisabledTransport; full native reads/inference remain
+gated. Linux is explicitly disabled pending DBus/prompt review, not silently
+activated to make UI appear complete. See backend.md for the security limits.
+
+Masked uncontrolled input is cleared on send/close/preset or section changes;
+no React key state/readback/browser persistence. Fixed preset, 2560-byte ASCII
+limit, explicit deletion confirmation, capability revalidation, unknown-result
+warning/no auto-retry, and metadata-operation exclusion are implemented. OS write
+acknowledgment never claims the key or connection is verified. Existing blank
+session, draft, panel/focus and language behavior remains covered.
+
+Local build/typecheck/lint/format/diff, **unit50/browser29/SQL23/licenses PASS**.
+Native/Rust CI is pending at publication (no local Cargo). Added isolated Windows
+wrapper lifecycle assertions and generic fail-closed/read/validation/SQLite tests;
+only CI can execute these Rust/native changes. Remaining Linux gates, live key
+reads/transport, real-provider/installed-native manual tests and release/security
+checks are still unfinished. Existing docs updated; no merge/release/deploy.

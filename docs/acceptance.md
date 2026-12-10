@@ -421,3 +421,17 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Source cec9702/CI48557221099 ALL5 SUCCESS: canonical Rust fmt/full tests/strict Clippy, frontend, native Linux/Windows credential lifecycle/audit/packaging/artifacts/lock guards. No local Cargo execution claimed.
 - [ ] Real credential entry/transport activation/live send/installed-native IPC/manual smoke remain incomplete.
 - [ ] Full coding tools/terminal and outstanding platform/security/compliance release gates remain incomplete.
+
+## Windows credential management vertical slice — R17
+
+- [x] Write/delete-only desktop store; all reads rejected; DisabledTransport unchanged.
+- [x] Separate local-main-window capability/replace/delete IPC with fixed backend presets.
+- [x] 1–2560 ASCII/no-whitespace bound, immediate zeroizing Rust-owned input, safe errors.
+- [x] Coordinator revocation/uncertain-write policy reused; no secret DB/browser/env/file fallback.
+- [x] UI masked input, capability revalidation, clear on submit/close/provider/section/error, explicit delete confirmation.
+- [x] OS acknowledgment distinct from verified key/network; metadata/history unchanged; no auto-retry.
+- [x] Linux/preview disabled explicitly; no Secret Service activation or secret readback.
+- [x] Local build/typecheck/lint/format/diff, unit50/browser29/SQL23/licenses pass.
+- [ ] Canonical Rust fmt/tests/Clippy, isolated Windows management wrapper lifecycle and native Linux/Windows CI pending at source publication.
+- [ ] Framework/JS/native copies, JSON preallocation and synchronous OS-call latency are not certified solved.
+- [ ] Linux DBus/prompt/read gates, Windows ACL, installed-native/manual/live/release checks remain required.

@@ -897,3 +897,149 @@ for (const width of [900, 1568]) {
     await expect(page.locator('.main-scroll')).toBeEmpty()
   })
 }
+
+// Synthetic management IPC only: never write to the browser host OS key store.
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`credential management contract clears secrets and keeps Send disabled in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+      const remote: string[] = []
+      page.on('request', (request) => {
+        if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/))
+          remote.push(request.url())
+      })
+      await page.addInitScript(
+        ({ locale }) => {
+          const state = { writes: 0, deletes: 0, fail: false, preset: '', enabled: true }
+          Reflect.set(window, 'credentialContractTest', state)
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [], lastProjectId: null }
+                case 'pending_turns':
+                  return []
+                case 'list_sessions':
+                  return []
+                case 'provider_status':
+                  return {
+                    config: { preset: 'open_ai', model: 'synthetic-model' },
+                    liveEnabled: false,
+                    blocked: false,
+                    closed: false,
+                    recoveredTurns: 0,
+                    pendingTickets: 0,
+                  }
+                case 'credential_policy':
+                  return {
+                    enabled: state.enabled,
+                    maxBytes: 2560,
+                    backend: state.enabled ? 'windows_credential_manager' : 'linux_review_required',
+                  }
+                case 'replace_provider_key':
+                  state.writes++
+                  state.preset = String(args.preset)
+                  // Do not retain even the synthetic key in the test state.
+                  if (state.fail)
+                    throw { code: 'credential_denied', message: 'RAW_ERROR_MUST_NOT_RENDER' }
+                  return
+                case 'delete_provider_key':
+                  state.deletes++
+                  state.preset = String(args.preset)
+                  return
+                default:
+                  throw { code: 'unavailable' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      await page.goto('/')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Provider & Model', exact: true })
+        .click()
+      const input = page.getByLabel('API key', { exact: true })
+      await expect(input).toBeEnabled()
+      await input.fill('synthetic-browser-contract-only')
+      await page.keyboard.press('Escape')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await expect(input).toHaveValue('')
+      await input.fill('synthetic-provider-switch')
+      await page
+        .getByRole('combobox', { name: locale === 'id' ? 'Provider' : 'Provider' })
+        .selectOption('deep_seek')
+      await expect(input).toHaveValue('')
+      await input.fill('synthetic-os-write')
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          exact: true,
+        })
+        .click()
+      await expect(input).toHaveValue('')
+      await expect(page.locator('.credential-controls [role="status"]')).toContainText(
+        locale === 'id' ? 'chat live tetap nonaktif' : 'live chat remains disabled',
+      )
+      await input.fill('synthetic-rejected')
+      await page.evaluate(() => {
+        Reflect.get(window, 'credentialContractTest').fail = true
+      })
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('.credential-controls [role="alert"]')).toBeVisible()
+      await expect(input).toHaveValue('')
+      await expect(page.locator('body')).not.toContainText('RAW_ERROR_MUST_NOT_RENDER')
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Hapus API key dari OS' : 'Delete API key from OS',
+          exact: true,
+        })
+        .click()
+      expect(await page.evaluate(() => Reflect.get(window, 'credentialContractTest').deletes)).toBe(
+        0,
+      )
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Ya, hapus API key' : 'Yes, delete API key',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('.credential-controls [role="status"]')).toContainText(
+        locale === 'id' ? 'penghapusan' : 'deletion',
+      )
+      expect(
+        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+          .violations,
+      ).toEqual([])
+      const counts = await page.evaluate(() => Reflect.get(window, 'credentialContractTest'))
+      expect(counts).toMatchObject({ writes: 2, deletes: 1, preset: 'deep_seek' })
+      await page.evaluate(() => {
+        Reflect.get(window, 'credentialContractTest').enabled = false
+      })
+      await page.keyboard.press('Escape')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await expect(input).toBeDisabled()
+      await expect(page.locator('.credential-controls')).toContainText(
+        locale === 'id' ? 'credential Linux' : 'Linux credential',
+      )
+      await page.keyboard.press('Escape')
+      await expect(
+        page.getByRole('button', {
+          name: locale === 'id' ? 'Kirim pesan' : 'Send message',
+          exact: true,
+        }),
+      ).toBeDisabled()
+      expect(remote).toEqual([])
+    })
+  }
+}

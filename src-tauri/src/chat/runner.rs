@@ -738,7 +738,8 @@ pub mod service {
         pub fn clear_config(&self) -> Result<()> {
             self.mutate(|_, db| db.clear_provider_config())
         }
-        /// Trusted Rust only;no native IPC secret argument in this batch.
+        /// Shared revocation path for trusted callers and validated fixed-preset
+        /// native management IPC. Never returns a secret or enables transport.
         pub fn replace_key(&self, preset: ProviderPreset, secret: Secret) -> Result<()> {
             self.mutate(|vault, _| {
                 vault

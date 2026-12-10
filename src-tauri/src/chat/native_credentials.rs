@@ -1,4 +1,5 @@
-//! Explicit OS-only adapter. Not registered in desktop startup/IPC yet.
+//! Explicit OS-only adapter. Desktop uses only the write/delete management wrapper;
+//! full reads/inference and Linux management remain unregistered.
 //! No shell commands,environment-key/file fallback,unlock prompts or key logging.
 use super::credentials::{CredentialError, CredentialStore, CredentialTarget, Secret};
 use std::sync::Mutex;
@@ -22,6 +23,59 @@ impl CredentialStore for OsCredentialStore {
         platform::operate(target, Operation::Delete).map(|_| ())
     }
 }
+/// Desktop management is write/delete only. Reading keys for inference remains
+/// unavailable even on Windows; Linux stays gated pending DBus/prompt review.
+pub struct ManagementCredentialStore;
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ManagementPolicy {
+    pub enabled: bool,
+    pub max_bytes: usize,
+    pub backend: &'static str,
+}
+pub fn management_policy() -> ManagementPolicy {
+    ManagementPolicy {
+        enabled: cfg!(target_os = "windows"),
+        max_bytes: 2560,
+        backend: if cfg!(target_os = "windows") {
+            "windows_credential_manager"
+        } else if cfg!(target_os = "linux") {
+            "linux_review_required"
+        } else {
+            "unavailable"
+        },
+    }
+}
+/// Consume directly into a zeroizing Secret; never trim or copy the key for IPC.
+/// This does not scrub framework/webview/JS copies or bound JSON preallocation.
+pub fn management_secret(key: String) -> Result<Secret, CredentialError> {
+    let secret = Secret::new(key.into_bytes())?;
+    if secret.expose_for_adapter().len() > management_policy().max_bytes {
+        return Err(CredentialError::InvalidSecret);
+    }
+    Ok(secret)
+}
+impl CredentialStore for ManagementCredentialStore {
+    fn read(&self, _: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+        Err(CredentialError::Unavailable)
+    }
+    fn replace(&self, target: CredentialTarget, secret: &Secret) -> Result<(), CredentialError> {
+        if !management_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        if secret.expose_for_adapter().len() > management_policy().max_bytes {
+            return Err(CredentialError::InvalidSecret);
+        }
+        OsCredentialStore.replace(target, secret)
+    }
+    fn delete(&self, target: CredentialTarget) -> Result<(), CredentialError> {
+        if !management_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        OsCredentialStore.delete(target)
+    }
+}
+
 enum Operation<'a> {
     Read,
     Replace(&'a Secret),
@@ -248,6 +302,32 @@ mod tests {
     use super::*;
     use crate::chat::provider::ProviderPreset;
     #[test]
+    fn management_policy_never_enables_reads_or_linux_mutations() {
+        let store = ManagementCredentialStore;
+        let target = CredentialTarget::for_preset(ProviderPreset::OpenAi);
+        assert_eq!(management_policy().enabled, cfg!(target_os = "windows"));
+        assert_eq!(
+            store.read(target).unwrap_err(),
+            CredentialError::Unavailable
+        );
+        for input in ["", " bad", "bad\n", "bad\0", "é"] {
+            assert!(matches!(
+                management_secret(input.into()),
+                Err(CredentialError::InvalidSecret)
+            ));
+        }
+        assert!(management_secret("x".repeat(2560)).is_ok());
+        assert!(management_secret("x".repeat(2561)).is_err());
+        if !management_policy().enabled {
+            let key = management_secret("synthetic-only".into()).unwrap();
+            assert_eq!(
+                store.replace(target, &key),
+                Err(CredentialError::Unavailable)
+            );
+            assert_eq!(store.delete(target), Err(CredentialError::Unavailable));
+        }
+    }
+    #[test]
     #[ignore = "explicit isolated native store CI job only;never touch a developer keychain implicitly"]
     fn native_roundtrip() {
         let store = OsCredentialStore;
@@ -284,6 +364,23 @@ mod tests {
         store.delete(target).unwrap();
         store.delete(target).unwrap();
         assert!(store.read(target).unwrap().is_none());
+        #[cfg(target_os = "windows")]
+        {
+            let management = ManagementCredentialStore;
+            let key = management_secret("synthetic-management-ci".into()).unwrap();
+            management.replace(target, &key).unwrap();
+            assert_eq!(
+                store.read(target).unwrap().unwrap(),
+                b"synthetic-management-ci"
+            );
+            assert_eq!(
+                management.read(target).unwrap_err(),
+                CredentialError::Unavailable
+            );
+            management.delete(target).unwrap();
+            management.delete(target).unwrap();
+            assert!(store.read(target).unwrap().is_none());
+        }
     }
     #[cfg(target_os = "linux")]
     #[test]

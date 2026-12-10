@@ -1,5 +1,11 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+Latest R17: desktop now uses ManagementCredentialStore + DisabledTransport.
+Only Windows credential write/delete is enabled; reads and inference remain
+unavailable everywhere. Linux management is disabled pending DBus/prompt review.
+The older UnavailableCredentialStore/no-secret-IPC descriptions below are historical;
+R17 at the end records the current narrow management boundary and limitations.
+
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
 has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on draft PR2;the earlier PR1 evidence below is historical. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
@@ -1532,3 +1538,61 @@ and lock guards; frontend also passes its full suite. This supersedes the
 publication-time pending status above for that exact feature source. A later
 documentation-only commit has its own CI; it is not the source of this evidence.
 Installed-native IPC/manual/live/security/compliance gates remain unperformed.
+
+## R17 — Windows write/delete-only credential management + Settings
+
+This is a management-only vertical slice, NOT activation of live inference.
+Desktop now constructs Coordinator<ManagementCredentialStore, DisabledTransport>.
+The management wrapper rejects every read on every platform, even if a future
+factory were enabled accidentally. Only Windows permits replace/delete through
+existing CredWriteW/CredDeleteW; Linux/other systems fail credential_unavailable
+without touching Secret Service. The full OsCredentialStore remains a separate
+trusted/test adapter; it is not installed for inference. Linux DBus preallocation,
+prompt/uncertain-operation and latency review is deliberately not bypassed.
+
+Added credential_policy (constant capability/limit/backend, no presence/read),
+replace_provider_key(preset,key), delete_provider_key(preset) to the build manifest,
+registered commands and a separate local-main-window credential-management ACL.
+No remote origin, read-secret, endpoint or activation command. Presets are parsed
+through the backend enum, never URLs. Input is consumed immediately into the
+zeroizing Secret before preset parsing/service access, with a 1..2560-byte visible
+ASCII/no-whitespace bound matching the Windows generic-credential cap. Invalid,
+closed, busy and failed paths drop the owned Secret; no raw key/error diagnostics.
+Tauri/JSON/webview/JS copies and preallocation are NOT guaranteed scrubbed/bounded.
+
+Writes/deletes use existing coordinator try-lock/mutation policy: block admission,
+revoke leases/epoch and cancel active controls before one OS attempt. No automatic
+retry or keychain+SQLite transaction. Failures remain uncertain/fail-closed;
+explicit successful metadata/management mutation follows the existing policy.
+No workspace-wide mutex, secret SQLite/browser persistence, env or file fallback.
+Windows synchronous OS-call latency remains unbounded; async spawn_blocking and
+single coordinator admission do not force OS cancellation/termination. Windows
+app-data ACL/manual/native-security release gates remain open.
+
+Provider & Model now contains a preset-scoped password field and explicit save,
+discard and two-stage delete. The field is uncontrolled (no key React state),
+ASCII/length validated, and cleared on submit, close, section/provider switch,
+unmount or error. Request capability is revalidated before reading/sending the
+field; late capability replies after close cannot send. Metadata controls are
+disabled during a management operation, and provider status is invalidated before
+mutation. Key operations do not change model config or session history. UI success
+states OS acknowledgment only, never presence/verification/live readiness. Failure
+uses safe categories and warns of uncertainty/no auto-retry. No key readback,
+preview key storage or browser-side provider HTTP. Input remains disabled in Linux
+and preview; opening settings only reads capability, never the OS store.
+
+Local validation: build/typecheck/lint/format/diff, 50 unit, 29 Chromium browser,
+SQL23 and runtime-license inventory pass. New component/bridge tests cover limits,
+concurrency, failure/uncertain output, confirmation, revoked capability and close
+races. Four synthetic native-IPC browser tests exercise ID/EN at 900/1568px, input
+clearing, preset isolation, safe failure, deletion, Linux gate, disabled Send,
+no remote requests and Axe. They do not touch real user keychains or prove Tauri
+installed IPC. Rust tests add policy/read rejection/limits and coordinator
+management-without-transport/no-key-in-SQLite coverage. The existing explicitly
+isolated Windows native lifecycle test now exercises the management wrapper too.
+Canonical Rust tests/fmt/Clippy, native lifecycle/audit/packages require CI for this
+source; local Cargo remains absent (WASM formatting is preparatory only).
+
+Still incomplete: Linux management gates, credential read/inference activation,
+real provider verification, installed-native send/stream/Stop/manual smoke, Windows
+ACL and remaining security/copy/latency/release compliance. No merge/release/deploy.

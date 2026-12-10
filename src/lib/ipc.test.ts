@@ -18,6 +18,9 @@ describe('IPC adapter contract (not native integration)', () => {
     await bridge.listDirectory('p1', 'src')
     await bridge.readText('p1', 'src/App.tsx')
     await bridge.setLocale('en')
+    await bridge.credentialPolicy()
+    await bridge.replaceProviderKey('open_ai', 'synthetic-ipc-contract')
+    await bridge.deleteProviderKey('deep_seek')
     await bridge.providerStatus()
     await bridge.setProviderConfig({ preset: 'deep_seek', model: 'model-id' })
     await bridge.clearProviderConfig()
@@ -41,6 +44,9 @@ describe('IPC adapter contract (not native integration)', () => {
       ['list_directory', { projectId: 'p1', path: 'src' }],
       ['read_text', { projectId: 'p1', path: 'src/App.tsx' }],
       ['set_locale', { locale: 'en' }],
+      ['credential_policy'],
+      ['replace_provider_key', { preset: 'open_ai', key: 'synthetic-ipc-contract' }],
+      ['delete_provider_key', { preset: 'deep_seek' }],
       ['provider_status'],
       ['set_provider_config', { preset: 'deep_seek', model: 'model-id' }],
       ['clear_provider_config'],
@@ -70,6 +76,9 @@ describe('IPC adapter contract (not native integration)', () => {
     ).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.startTurn('s1', 'test')).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.pendingTurns()).rejects.toEqual({ code: 'unavailable' })
+    await expect(bridge.replaceProviderKey('open_ai', 'synthetic-no-store')).rejects.toEqual({
+      code: 'unavailable',
+    })
     expect(mocked.invoke).not.toHaveBeenCalled()
   })
   it('enables synthetic data only in explicitly opted-in development', async () => {
@@ -88,6 +97,13 @@ describe('IPC adapter contract (not native integration)', () => {
     const bridge = await createBridge()
     await bridge.setProviderConfig({ preset: 'deep_seek', model: 'model-id' })
     expect((await bridge.providerStatus()).liveEnabled).toBe(false)
+    expect((await bridge.credentialPolicy()).enabled).toBe(false)
+    await expect(bridge.replaceProviderKey('open_ai', 'synthetic-no-store')).rejects.toEqual({
+      code: 'credential_unavailable',
+    })
+    await expect(bridge.deleteProviderKey('open_ai')).rejects.toEqual({
+      code: 'credential_unavailable',
+    })
     await expect(bridge.startTurn('s1', 'test')).rejects.toEqual({ code: 'provider_unavailable' })
     expect(await bridge.pendingTurns()).toEqual([])
     const session = await bridge.createSession({

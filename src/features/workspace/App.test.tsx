@@ -8,6 +8,11 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    credentialPolicy: vi
+      .fn()
+      .mockResolvedValue({ enabled: false, maxBytes: 2560, backend: 'unavailable' }),
+    replaceProviderKey: vi.fn().mockRejectedValue({ code: 'credential_unavailable' }),
+    deleteProviderKey: vi.fn().mockRejectedValue({ code: 'credential_unavailable' }),
     startTurn: vi.fn().mockRejectedValue({ code: 'provider_unavailable' }),
     pollTurn: vi.fn(),
     stopTurn: vi.fn().mockResolvedValue(false),

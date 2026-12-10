@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { CredentialControls } from './CredentialControls'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Globe2, Info, LockKeyhole, Search, Settings2, SlidersHorizontal } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
@@ -39,6 +40,11 @@ export function SettingsContent({
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [editor, setEditor] = useState<ProviderConfig>(emptyConfig)
   const [pending, setPending] = useState(false)
+  const [credentialBusy, setCredentialBusy] = useState(false)
+  const invalidateCredential = useCallback(() => {
+    setStatus(null)
+    onStatus(null)
+  }, [onStatus])
   const [error, setError] = useState<ErrorCode | null>(null)
   const [notice, setNotice] = useState<'saved' | 'cleared' | null>(null)
   const dirty = useRef(false)
@@ -86,7 +92,7 @@ export function SettingsContent({
   )
 
   async function update(action: 'save' | 'clear' | 'refresh') {
-    if (locked.current || pending) return
+    if (locked.current || pending || credentialBusy) return
     if (action === 'save' && !validModel(editor.model)) return
     locked.current = true
     const token = ++generation.current
@@ -225,7 +231,7 @@ export function SettingsContent({
                 {t.providerPreset}
                 <select
                   value={editor.preset}
-                  disabled={pending || bridge.environment === 'unavailable'}
+                  disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
                   onChange={(event) =>
                     edit({ ...editor, preset: event.target.value as ProviderPreset })
                   }
@@ -244,7 +250,7 @@ export function SettingsContent({
                   autoCapitalize="off"
                   aria-describedby="model-hint model-validation"
                   aria-invalid={editor.model !== '' && !validModel(editor.model)}
-                  disabled={pending || bridge.environment === 'unavailable'}
+                  disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
                   onChange={(event) => edit({ ...editor, model: event.target.value })}
                 />
               </label>
@@ -265,7 +271,10 @@ export function SettingsContent({
                 <button
                   className="primary-button"
                   disabled={
-                    pending || !validModel(editor.model) || bridge.environment === 'unavailable'
+                    pending ||
+                    credentialBusy ||
+                    !validModel(editor.model) ||
+                    bridge.environment === 'unavailable'
                   }
                 >
                   {pending ? t.loading : t.saveConfig}
@@ -273,7 +282,7 @@ export function SettingsContent({
                 <button
                   className="secondary-button"
                   type="button"
-                  disabled={pending || !dirtyView || !status}
+                  disabled={pending || credentialBusy || !dirtyView || !status}
                   onClick={() => {
                     setEditor(status?.config ?? emptyConfig)
                     dirty.current = false
@@ -286,13 +295,28 @@ export function SettingsContent({
                 <button
                   className="text-action"
                   type="button"
-                  disabled={pending || !status?.config || bridge.environment === 'unavailable'}
+                  disabled={
+                    pending ||
+                    credentialBusy ||
+                    !status?.config ||
+                    bridge.environment === 'unavailable'
+                  }
                   onClick={() => void update('clear')}
                 >
                   {t.clearConfig}
                 </button>
               </div>
             </form>
+            <CredentialControls
+              key={`${editor.preset}-${open}`}
+              bridge={bridge}
+              open={open}
+              disabled={pending}
+              locale={locale}
+              preset={editor.preset}
+              onInvalidate={invalidateCredential}
+              onBusy={setCredentialBusy}
+            />
             <section className="settings-section">
               <h4>{t.fixedOrigin}</h4>
               <code>
@@ -369,7 +393,7 @@ export function SettingsContent({
         {(section === 'provider' || section === 'connection' || error) && (
           <button
             className="text-action settings-refresh"
-            disabled={pending || bridge.environment === 'unavailable'}
+            disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
             onClick={() => void update('refresh')}
           >
             {t.refreshStatus}
