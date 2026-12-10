@@ -129,6 +129,7 @@ export interface WorkspaceBridge {
   credentialPolicy(): Promise<CredentialPolicy>
   replaceProviderKey(preset: ProviderPreset, key: string): Promise<void>
   deleteProviderKey(preset: ProviderPreset): Promise<void>
+  fetchModels(preset: ProviderPreset): Promise<string[]>
   providerStatus(): Promise<ProviderStatus>
   setProviderConfig(config: ProviderConfig): Promise<void>
   clearProviderConfig(): Promise<void>

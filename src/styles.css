@@ -1159,7 +1159,8 @@ select {
   color: var(--green);
   margin: 20px 0;
 }
-.provider-form label {
+.provider-form label,
+.model-catalog label {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1168,6 +1169,7 @@ select {
 }
 .provider-form input,
 .provider-form select,
+.model-catalog select,
 .credential-controls input {
   width: 100%;
   color: #e7e1d8;

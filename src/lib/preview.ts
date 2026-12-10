@@ -28,6 +28,9 @@ export function createPreviewBridge(): WorkspaceBridge {
   const sessions: Session[] = []
   return {
     environment: 'fixture',
+    fetchModels: async () => {
+      throw { code: 'provider_unavailable' }
+    },
     credentialPolicy: async () => ({ enabled: false, maxBytes: 2560, backend: 'unavailable' }),
     replaceProviderKey: async () => {
       throw { code: 'credential_unavailable' }

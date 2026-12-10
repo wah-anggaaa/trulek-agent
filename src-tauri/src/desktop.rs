@@ -179,7 +179,7 @@ async fn list_turns(
 async fn chat_task<T, F>(app: tauri::AppHandle, f: F) -> Result<T>
 where
     T: Send + 'static,
-    F: FnOnce(&NativeChat) -> Result<T> + Send + 'static,
+    F: FnOnce(&Arc<NativeChat>) -> Result<T> + Send + 'static,
 {
     let chat = {
         let state = app.state::<AppState>();
@@ -225,6 +225,12 @@ async fn delete_provider_key(app: tauri::AppHandle, preset: String) -> Result<()
     let preset =
         ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
     chat_task(app, move |c| c.delete_key(preset)).await
+}
+#[tauri::command]
+async fn fetch_provider_models(app: tauri::AppHandle, preset: String) -> Result<Vec<String>> {
+    let preset =
+        ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("invalid_request"))?;
+    chat_task(app, move |c| c.fetch_models(preset)).await
 }
 #[tauri::command]
 async fn pending_turns(app: tauri::AppHandle) -> Result<Vec<TurnTicket>> {
@@ -300,7 +306,7 @@ pub fn run() {
                 private_data_dir(&data)?;
                 let path = data.join("trulek.sqlite3");
                 // Ownership MUST precede every app Storage connection/migration.
-                // Write/delete-only Windows credentials; no key reads or live HTTP.
+                // Windows key management + catalog-only reads; inference remains disabled.
                 let chat = Arc::new(Coordinator::open(
                     &path,
                     ManagementCredentialStore,
@@ -343,6 +349,7 @@ pub fn run() {
             credential_policy,
             replace_provider_key,
             delete_provider_key,
+            fetch_provider_models,
             pending_turns,
             start_turn,
             stop_turn,

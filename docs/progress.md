@@ -1104,3 +1104,41 @@ R18 screenshots saved to existing Drive `trulek-ss`:
 Credential screenshots are visibly watermarked synthetic, not installed-native
 evidence; no actual key used. User authorizes merge after completed audit and
 passing exact-head CI. No release/deploy/tag/branch deletion authorized.
+
+## R19 — Provider & Model / API Key / Fetch models
+
+Implemented user-requested naming and explicit model fetching. API Key replaces
+ambiguous OS-credential labels; provider selection now precedes key management,
+model fetch and model selection/manual entry. ID/EN loading, empty, safe auth/
+network/error, selection-without-auto-save and no-auto-fetch/retry are covered.
+
+Windows-only saved-key catalog reads are newly enabled behind a separate narrow
+permission; inference reads/DisabledTransport and Linux gates remain unchanged.
+Fixed GET /v1/models, one coordinator admission, shared bounded HTTP pool, 15s
+deadline/revocation/retained ownership, 1MiB/1024-row/128-byte ID bounds. See
+backend.md for trust/copy/latency limits. No conversation leaves via this path.
+No claim of real-provider, installed-native or tool-capability verification.
+
+Local unit57/browser29/SQL23/build/typecheck/lint/format/diff/licenses PASS; npm
+audit reports zero vulnerabilities. Initial tests failed only on obsolete label
+expectations/new selector/typecheck setup; corrected and rerun, not suppressed.
+Rust/native canonical verification requires exact follow-up CI (no local Cargo).
+Main's PR2 squash was merged into the same working branch before these changes;
+no branch switch, rewrite, deletion, release or deploy. Final CI/audit/merge
+evidence belongs in the follow-up PR, not the historical R18 run.
+
+R19 captures uploaded to existing Drive trulek-ss, all visibly marked synthetic
+IPC (real Chromium UI, no installed-native/live-provider claim, no key):
+
+- [Provider/API Key ID](https://drive.google.com/file/d/12x6r8qr9AaFsXmh0hRSs-2GHfRLURPdi/view)
+- [Provider/API Key EN](https://drive.google.com/file/d/1x8xfib-W2-kwn4kcuQ929WbpV-9EpAVQ/view)
+- [Fetched model selection ID](https://drive.google.com/file/d/1OidQ1JHw_JTN97uAqkATMQa5cheUEjsU/view)
+- [Fetched model selection EN](https://drive.google.com/file/d/1NA4zgvU-VonwsMme7Fx24R_oGYNzd9Js/view)
+
+R19 feature-source verification: **f0e6f98 / CI48572573097 ALL5 SUCCESS**.
+Exact SHA and required native tests, Windows catalog-read lifecycle with inference
+read still rejected, Linux isolated lifecycle, audits, packages/artifacts and
+lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
+strict Clippy pass. Final audit corrected one remaining Indonesian auth error
+label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
+requires its own exact-head CI before merge; PR3 records that final result.

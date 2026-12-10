@@ -37,7 +37,7 @@ function props(bridge = api()) {
   }
 }
 async function field() {
-  const input = screen.getByLabelText('API key')
+  const input = screen.getByLabelText('API Key')
   await waitFor(() => expect(input).toBeEnabled())
   return input
 }
@@ -57,12 +57,12 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
       backend: 'linux_review_required',
     })
     const linux = render(<CredentialControls {...p} />)
-    expect(await screen.findByText(/Pengelolaan credential Linux/)).toBeVisible()
-    expect(screen.getByLabelText('API key')).toBeDisabled()
+    expect(await screen.findByText(/Penyimpanan API key di Linux/)).toBeVisible()
+    expect(screen.getByLabelText('API Key')).toBeDisabled()
     linux.unmount()
     render(<CredentialControls {...props({ ...bridge, environment: 'fixture' })} />)
-    expect(await screen.findByText(/Credential hanya tersedia/)).toBeVisible()
-    expect(screen.getByLabelText('API key')).toBeDisabled()
+    expect(await screen.findByText(/Penyimpanan API key tersedia/)).toBeVisible()
+    expect(screen.getByLabelText('API Key')).toBeDisabled()
     expect(bridge.replaceProviderKey).not.toHaveBeenCalled()
   })
   it('clears before invoking, admits one write and reports only OS acknowledgment, never readiness', async () => {
@@ -73,7 +73,7 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     const input = await field(),
       user = userEvent.setup()
     await user.type(input, 'synthetic-unit-key')
-    const save = screen.getByRole('button', { name: 'Simpan API key ke OS' })
+    const save = screen.getByRole('button', { name: 'Simpan API Key' })
     await user.dblClick(save)
     await waitFor(() => expect(p.bridge.replaceProviderKey).toHaveBeenCalledTimes(1))
     expect(input).toHaveValue('')
@@ -88,14 +88,16 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
       user = userEvent.setup()
     render(<CredentialControls {...p} preset="deep_seek" />)
     await field()
-    await user.click(screen.getByRole('button', { name: 'Hapus API key dari OS' }))
+    await user.click(screen.getByRole('button', { name: 'Hapus API Key' }))
     expect(p.bridge.deleteProviderKey).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Batal' }))
     expect(p.bridge.deleteProviderKey).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Hapus API key dari OS' }))
-    await user.click(screen.getByRole('button', { name: 'Ya, hapus API key' }))
+    await user.click(screen.getByRole('button', { name: 'Hapus API Key' }))
+    await user.click(screen.getByRole('button', { name: 'Ya, hapus API Key' }))
     expect(p.bridge.deleteProviderKey).toHaveBeenCalledWith('deep_seek')
-    expect(await screen.findByRole('status')).toHaveTextContent('Metadata dan riwayat tidak diubah')
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Konfigurasi model dan riwayat tidak diubah',
+    )
   })
   it('clears failed input and shows safe uncertain-write errors without retrying', async () => {
     const p = props(),
@@ -107,8 +109,8 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     render(<CredentialControls {...p} />)
     const input = await field()
     await user.type(input, 'synthetic-denied')
-    await user.click(screen.getByRole('button', { name: 'Simpan API key ke OS' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Akses credential ditolak OS')
+    await user.click(screen.getByRole('button', { name: 'Simpan API Key' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Akses API key ditolak oleh sistem')
     expect(screen.getByRole('alert')).toHaveTextContent('Tidak ada percobaan ulang otomatis')
     expect(input).toHaveValue('')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -124,7 +126,7 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     render(<CredentialControls {...p} />)
     const input = await field()
     await user.type(input, 'synthetic-revoked')
-    await user.click(screen.getByRole('button', { name: 'Simpan API key ke OS' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan API Key' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('tidak tersedia')
     expect(input).toHaveValue('')
     expect(p.bridge.replaceProviderKey).not.toHaveBeenCalled()
@@ -139,7 +141,7 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     const view = render(<CredentialControls {...p} />)
     const input = await field()
     fireEvent.change(input, { target: { value: 'synthetic-no-late-send' } })
-    await user.click(screen.getByRole('button', { name: 'Simpan API key ke OS' }))
+    await user.click(screen.getByRole('button', { name: 'Simpan API Key' }))
     view.unmount()
     expect(input).toHaveValue('')
     await act(async () => pending.resolve(policy))
@@ -151,7 +153,7 @@ describe('write/delete-only credentials (synthetic IPC; never real keys)', () =>
     render(<CredentialControls {...p} />)
     const input = await field()
     fireEvent.change(input, { target: { value: '  invalid secret  ' } })
-    expect(screen.getByRole('button', { name: 'Simpan API key ke OS' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Simpan API Key' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Kosongkan isian' }))
     expect(input).toHaveValue('')
     expect(p.bridge.replaceProviderKey).not.toHaveBeenCalled()

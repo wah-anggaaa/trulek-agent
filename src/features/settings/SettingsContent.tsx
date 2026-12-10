@@ -1,3 +1,4 @@
+import { ModelCatalog } from './ModelCatalog'
 import { CredentialControls } from './CredentialControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Globe2, Info, LockKeyhole, Search, Settings2, SlidersHorizontal } from 'lucide-react'
@@ -41,7 +42,10 @@ export function SettingsContent({
   const [editor, setEditor] = useState<ProviderConfig>(emptyConfig)
   const [pending, setPending] = useState(false)
   const [credentialBusy, setCredentialBusy] = useState(false)
+  const [modelRevision, setModelRevision] = useState(0)
+  const [modelsBusy, setModelsBusy] = useState(false)
   const invalidateCredential = useCallback(() => {
+    setModelRevision((n) => n + 1)
     setStatus(null)
     onStatus(null)
   }, [onStatus])
@@ -92,7 +96,7 @@ export function SettingsContent({
   )
 
   async function update(action: 'save' | 'clear' | 'refresh') {
-    if (locked.current || pending || credentialBusy) return
+    if (locked.current || pending || credentialBusy || modelsBusy) return
     if (action === 'save' && !validModel(editor.model)) return
     locked.current = true
     const token = ++generation.current
@@ -220,18 +224,14 @@ export function SettingsContent({
               <span className="status-dot" />
               {t.metadataOnly}
             </div>
-            <form
-              className="provider-form"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void update('save')
-              }}
-            >
+            <div className="provider-form">
               <label>
                 {t.providerPreset}
                 <select
                   value={editor.preset}
-                  disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
+                  disabled={
+                    pending || credentialBusy || modelsBusy || bridge.environment === 'unavailable'
+                  }
                   onChange={(event) =>
                     edit({ ...editor, preset: event.target.value as ProviderPreset })
                   }
@@ -240,6 +240,34 @@ export function SettingsContent({
                   <option value="deep_seek">DeepSeek</option>
                 </select>
               </label>
+            </div>
+            <CredentialControls
+              key={`${editor.preset}-${open}`}
+              bridge={bridge}
+              open={open}
+              disabled={pending || modelsBusy}
+              locale={locale}
+              preset={editor.preset}
+              onInvalidate={invalidateCredential}
+              onBusy={setCredentialBusy}
+            />
+            <ModelCatalog
+              key={`models-${editor.preset}-${open}-${modelRevision}`}
+              bridge={bridge}
+              preset={editor.preset}
+              selectedModel={editor.model}
+              locale={locale}
+              disabled={pending || credentialBusy || !open}
+              onSelect={(model) => edit({ ...editor, model })}
+              onBusy={setModelsBusy}
+            />
+            <form
+              className="provider-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void update('save')
+              }}
+            >
               <label>
                 {t.modelId}
                 <input
@@ -250,7 +278,9 @@ export function SettingsContent({
                   autoCapitalize="off"
                   aria-describedby="model-hint model-validation"
                   aria-invalid={editor.model !== '' && !validModel(editor.model)}
-                  disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
+                  disabled={
+                    pending || credentialBusy || modelsBusy || bridge.environment === 'unavailable'
+                  }
                   onChange={(event) => edit({ ...editor, model: event.target.value })}
                 />
               </label>
@@ -273,6 +303,7 @@ export function SettingsContent({
                   disabled={
                     pending ||
                     credentialBusy ||
+                    modelsBusy ||
                     !validModel(editor.model) ||
                     bridge.environment === 'unavailable'
                   }
@@ -282,7 +313,7 @@ export function SettingsContent({
                 <button
                   className="secondary-button"
                   type="button"
-                  disabled={pending || credentialBusy || !dirtyView || !status}
+                  disabled={pending || credentialBusy || modelsBusy || !dirtyView || !status}
                   onClick={() => {
                     setEditor(status?.config ?? emptyConfig)
                     dirty.current = false
@@ -298,6 +329,7 @@ export function SettingsContent({
                   disabled={
                     pending ||
                     credentialBusy ||
+                    modelsBusy ||
                     !status?.config ||
                     bridge.environment === 'unavailable'
                   }
@@ -307,16 +339,6 @@ export function SettingsContent({
                 </button>
               </div>
             </form>
-            <CredentialControls
-              key={`${editor.preset}-${open}`}
-              bridge={bridge}
-              open={open}
-              disabled={pending}
-              locale={locale}
-              preset={editor.preset}
-              onInvalidate={invalidateCredential}
-              onBusy={setCredentialBusy}
-            />
             <section className="settings-section">
               <h4>{t.fixedOrigin}</h4>
               <code>
@@ -393,7 +415,9 @@ export function SettingsContent({
         {(section === 'provider' || section === 'connection' || error) && (
           <button
             className="text-action settings-refresh"
-            disabled={pending || credentialBusy || bridge.environment === 'unavailable'}
+            disabled={
+              pending || credentialBusy || modelsBusy || bridge.environment === 'unavailable'
+            }
             onClick={() => void update('refresh')}
           >
             {t.refreshStatus}

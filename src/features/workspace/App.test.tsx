@@ -8,6 +8,7 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    fetchModels: vi.fn().mockRejectedValue({ code: 'provider_unavailable' }),
     credentialPolicy: vi
       .fn()
       .mockResolvedValue({ enabled: false, maxBytes: 2560, backend: 'unavailable' }),
@@ -295,6 +296,41 @@ describe('workspace flow', () => {
     await waitFor(() => expect(within(modal).queryByRole('alert')).not.toBeInTheDocument())
     expect(model).toHaveValue('model-id')
   })
+  it('fetches models for the selected provider and saves only after explicit selection/submit', async () => {
+    const api = bridge(),
+      user = userEvent.setup()
+    vi.mocked(api.credentialPolicy).mockResolvedValue({
+      enabled: true,
+      maxBytes: 2560,
+      backend: 'windows_credential_manager',
+    })
+    vi.mocked(api.fetchModels).mockResolvedValue(['deepseek-chat', 'deepseek-reasoner'])
+    render(<App bridge={api} />)
+    await screen.findByRole('button', { name: 'Pengaturan' })
+    await user.click(screen.getByRole('button', { name: 'Pengaturan' }))
+    const modal = screen.getByRole('dialog')
+    await user.click(within(modal).getByRole('button', { name: 'Provider & Model' }))
+    await waitFor(() =>
+      expect(within(modal).getByRole('combobox', { name: 'Provider' })).toBeEnabled(),
+    )
+    await user.selectOptions(within(modal).getByRole('combobox', { name: 'Provider' }), 'deep_seek')
+    const fetch = within(modal).getByRole('button', { name: 'Ambil daftar model' })
+    await waitFor(() => expect(fetch).toBeEnabled())
+    await user.click(fetch)
+    expect(api.fetchModels).toHaveBeenCalledWith('deep_seek')
+    expect(api.setProviderConfig).not.toHaveBeenCalled()
+    await user.selectOptions(
+      within(modal).getByRole('combobox', { name: 'Model tersedia' }),
+      'deepseek-chat',
+    )
+    expect(within(modal).getByRole('textbox', { name: 'ID model' })).toHaveValue('deepseek-chat')
+    await user.click(within(modal).getByRole('button', { name: 'Simpan konfigurasi' }))
+    expect(api.setProviderConfig).toHaveBeenCalledWith({
+      preset: 'deep_seek',
+      model: 'deepseek-chat',
+    })
+    expect(api.startTurn).not.toHaveBeenCalled()
+  })
   it('clears provider metadata only after readback and does not claim to delete credentials', async () => {
     const api = bridge()
     const base = {
@@ -319,7 +355,7 @@ describe('workspace flow', () => {
     await user.click(clear)
     expect(api.clearProviderConfig).toHaveBeenCalledTimes(1)
     expect(await within(modal).findByRole('status')).toHaveTextContent(
-      'Ini tidak menghapus kredensial',
+      'API key tersimpan tidak dihapus',
     )
     expect(within(modal).getByRole('textbox', { name: 'ID model' })).toHaveValue('')
   })

@@ -389,6 +389,146 @@ impl Sse {
     }
 }
 
+// Catalog requests share the fixed HTTP pool; timed-out native reads or DNS/TLS
+// retain both their pool slot and coordinator admission until actual exit.
+pub(crate) fn fetch_models(
+    control: Control,
+    load: impl FnOnce() -> crate::error::Result<CredentialLease> + Send + 'static,
+    keep_alive: impl Send + 'static,
+) -> crate::error::Result<Vec<String>> {
+    use crate::error::AppError;
+    control.check().map_err(|e| AppError::new(e.code()))?;
+    let (_frames, sender) = Frames::pipe(control.clone());
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    Pool::global()
+        .map_err(|e| AppError::new(e.code()))?
+        .submit(Box::new(move || {
+            let _keep_alive = keep_alive;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sender
+                    .control
+                    .check()
+                    .map_err(|e| AppError::new(e.code()))?;
+                let lease = load()?;
+                let guarded = sender.control.guarded(lease.revocation());
+                produce_models(lease, &guarded).map_err(|e| AppError::new(e.code()))
+            }))
+            .unwrap_or(Err(AppError::new("provider_io")));
+            let _ = tx.send(result);
+        }))
+        .map_err(|e| AppError::new(e.code()))?;
+    loop {
+        control.check().map_err(|e| AppError::new(e.code()))?;
+        match rx.recv_timeout(POLL) {
+            Ok(result) => {
+                control.check().map_err(|e| AppError::new(e.code()))?;
+                return result;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(_) => return Err(AppError::new("provider_io")),
+        }
+    }
+}
+fn produce_models(lease: CredentialLease, control: &JobControl) -> Result<Vec<String>, Failure> {
+    let preset = lease.config().preset();
+    let endpoint =
+        Url::parse(&format!("{}/v1/models", preset.origin())).map_err(|_| Failure::Unavailable)?;
+    let origin = endpoint.origin().ascii_serialization();
+    let key = lease
+        .api_key_for_origin(&origin)
+        .map_err(|_| Failure::Auth)?;
+    let mut bytes = Zeroizing::new(b"Bearer ".to_vec());
+    bytes.extend_from_slice(key);
+    let mut authorization = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
+    authorization.set_sensitive(true);
+    read_models(endpoint, authorization, control, preset)
+}
+fn read_models(
+    endpoint: Url,
+    authorization: HeaderValue,
+    control: &JobControl,
+    preset: super::provider::ProviderPreset,
+) -> Result<Vec<String>, Failure> {
+    control.check()?;
+    let client = HttpTextProvider::client(endpoint.scheme() == "https")?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(2)
+        .build()
+        .map_err(|_| Failure::Unavailable)?;
+    let request = client
+        .get(endpoint)
+        .header(AUTHORIZATION, authorization)
+        .header("accept", "application/json")
+        .timeout(control.remaining()?);
+    let mut response = wait(&rt, control, || request.send())?;
+    match response.status().as_u16() {
+        200 => (),
+        401 | 403 => return Err(Failure::Auth),
+        429 => return Err(Failure::RateLimit),
+        300..=399 => return Err(Failure::Protocol),
+        _ => return Err(Failure::Io),
+    }
+    let mime = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .eq_ignore_ascii_case("application/json")
+    {
+        return Err(Failure::Protocol);
+    }
+    if response.headers().contains_key("content-encoding")
+        || response
+            .content_length()
+            .is_some_and(|n| n > MAX_WIRE as u64)
+    {
+        return Err(Failure::OutputLimit);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = wait(&rt, control, || response.chunk())? {
+        if chunk.len() > MAX_WIRE.saturating_sub(body.len()) {
+            return Err(Failure::OutputLimit);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    control.check()?;
+    parse_models(&body, preset)
+}
+fn parse_models(
+    bytes: &[u8],
+    preset: super::provider::ProviderPreset,
+) -> Result<Vec<String>, Failure> {
+    if bytes.len() > MAX_WIRE {
+        return Err(Failure::OutputLimit);
+    }
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| Failure::Protocol)?;
+    let rows = value
+        .get("data")
+        .and_then(|v| v.as_array())
+        .ok_or(Failure::Protocol)?;
+    if rows.len() > 1024 {
+        return Err(Failure::OutputLimit);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for row in rows {
+        let id = row
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or(Failure::Protocol)?;
+        // Unsupported IDs cannot be saved under the app's model-ID contract.
+        if super::provider::ProviderConfig::new(preset, id).is_ok() {
+            ids.insert(id.to_owned());
+        }
+    }
+    Ok(ids.into_iter().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +538,145 @@ mod tests {
         thread,
         time::Instant,
     };
+    #[test]
+    fn catalog_ids_are_bounded_validated_sorted_and_deduplicated() {
+        use crate::chat::provider::ProviderPreset::OpenAi;
+        assert_eq!(parse_models(br#"{"data":[{"id":"z"},{"id":"a"},{"id":"z"},{"id":"bad id"},{"id":"https://evil"}]}"#, OpenAi).unwrap(), vec!["a", "z"]);
+        assert!(parse_models(br#"{"data":[]}"#, OpenAi).unwrap().is_empty());
+        for invalid in [
+            b"not json".as_slice(),
+            br#"{"models":[]}"#,
+            br#"{"data":[{}]}"#,
+            br#"{"data":[{"id":1}]}"#,
+        ] {
+            assert_eq!(
+                parse_models(invalid, OpenAi).unwrap_err(),
+                Failure::Protocol
+            );
+        }
+        assert_eq!(
+            parse_models(&vec![b' '; MAX_WIRE + 1], OpenAi).unwrap_err(),
+            Failure::OutputLimit
+        );
+        let many = serde_json::to_vec(
+            &serde_json::json!({"data": vec![serde_json::json!({"id":"a"});1025]}),
+        )
+        .unwrap();
+        assert_eq!(
+            parse_models(&many, OpenAi).unwrap_err(),
+            Failure::OutputLimit
+        );
+    }
+    #[test]
+    fn catalog_get_uses_auth_no_body_and_preserves_provider_ids() {
+        let (p, server) = serve(
+            r#"{"data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}"#,
+            200,
+            "application/json",
+        );
+        let mut endpoint = p.endpoint.clone();
+        endpoint.set_path("/v1/models");
+        let (_frames, sender) = Frames::pipe(control());
+        assert_eq!(
+            read_models(
+                endpoint,
+                p.authorization.clone(),
+                &sender.control,
+                crate::chat::provider::ProviderPreset::DeepSeek
+            )
+            .unwrap(),
+            vec!["deepseek-chat", "deepseek-reasoner"]
+        );
+        let request = String::from_utf8(server.join().unwrap())
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(request.starts_with("get /v1/models http/1.1"));
+        assert!(request.contains("authorization: bearer synthetic-loopback-only"));
+        assert!(request.ends_with("\r\n\r\n"));
+        assert!(!request.contains("hello"));
+    }
+    #[test]
+    fn catalog_rejects_auth_rate_limit_redirect_encoding_mime_and_large_body() {
+        use crate::chat::provider::ProviderPreset::OpenAi;
+        for (body, code, mime, expected) in [
+            (
+                "PRIVATE_UPSTREAM_MESSAGE",
+                401,
+                "application/json",
+                Failure::Auth,
+            ),
+            (
+                "PRIVATE_UPSTREAM_MESSAGE",
+                403,
+                "application/json",
+                Failure::Auth,
+            ),
+            (
+                "PRIVATE_UPSTREAM_MESSAGE",
+                429,
+                "application/json",
+                Failure::RateLimit,
+            ),
+            ("", 302, "application/json", Failure::Protocol),
+            ("", 200, "text/html", Failure::Protocol),
+            ("not json", 200, "application/json", Failure::Protocol),
+        ] {
+            let (p, w) = serve(body, code, mime);
+            let (_frames, sender) = Frames::pipe(control());
+            assert_eq!(
+                read_models(
+                    p.endpoint.clone(),
+                    p.authorization.clone(),
+                    &sender.control,
+                    OpenAi
+                )
+                .unwrap_err(),
+                expected
+            );
+            w.join().unwrap();
+        }
+        for extra in ["Content-Encoding: gzip\r\n", "Content-Length: 1048577\r\n"] {
+            let raw = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Connection: close\r\n\r\n");
+            let (p, w) = serve_raw(raw.into_bytes(), Duration::ZERO);
+            let (_frames, sender) = Frames::pipe(control());
+            assert_eq!(
+                read_models(
+                    p.endpoint.clone(),
+                    p.authorization.clone(),
+                    &sender.control,
+                    OpenAi
+                )
+                .unwrap_err(),
+                Failure::OutputLimit
+            );
+            w.join().unwrap();
+        }
+    }
+    #[test]
+    fn catalog_cancel_interrupts_actual_header_wait() {
+        let (p, ready, finished, worker) = stalled_headers();
+        let c = control();
+        let other = c.clone();
+        let canceller = thread::spawn(move || {
+            ready.recv_timeout(Duration::from_secs(5)).unwrap();
+            let at = Instant::now();
+            other.cancel();
+            at
+        });
+        let (_frames, sender) = Frames::pipe(c);
+        let result = read_models(
+            p.endpoint.clone(),
+            p.authorization.clone(),
+            &sender.control,
+            crate::chat::provider::ProviderPreset::OpenAi,
+        );
+        let at = Instant::now();
+        let _ = finished.send(());
+        let cancelled = canceller.join().unwrap();
+        assert!(worker.join().unwrap());
+        assert_eq!(result.unwrap_err(), Failure::Cancelled);
+        assert!(at.duration_since(cancelled) < Duration::from_millis(900));
+    }
     fn context() -> Context {
         Context {
             locale: "id".into(),

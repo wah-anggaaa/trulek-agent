@@ -628,6 +628,13 @@ pub mod service {
         lifecycle: Mutex<Lifecycle>,
         pending: Mutex<HashMap<String, Pending>>,
         closed: Arc<AtomicBool>,
+        model_fetching: Arc<AtomicBool>,
+    }
+    struct ModelAdmission(Arc<AtomicBool>);
+    impl Drop for ModelAdmission {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Release);
+        }
     }
     struct GuardedProvider {
         provider: Box<dyn Provider + Send>,
@@ -685,6 +692,7 @@ pub mod service {
                 }),
                 pending: Mutex::new(HashMap::new()),
                 closed: Arc::new(AtomicBool::new(false)),
+                model_fetching: Arc::new(AtomicBool::new(false)),
             })
         }
         fn gate(&self) -> Result<std::sync::MutexGuard<'_, Lifecycle>> {
@@ -749,6 +757,47 @@ pub mod service {
         }
         pub fn delete_key(&self, preset: ProviderPreset) -> Result<()> {
             self.mutate(|vault, _| vault.delete(preset).map_err(|e| AppError::new(e.code())))
+        }
+        /// Explicit catalog request only. No chat admission, history or config mutation.
+        pub fn fetch_models(self: &Arc<Self>, preset: ProviderPreset) -> Result<Vec<String>>
+        where
+            S: 'static,
+            F: 'static,
+        {
+            let state = self.gate()?;
+            if state.blocked {
+                return Err(AppError::new("provider_unavailable"));
+            }
+            self.model_fetching
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .map_err(|_| AppError::new("busy"))?;
+            let admission = ModelAdmission(self.model_fetching.clone());
+            let control = Control::new(Duration::from_secs(15))
+                .unwrap()
+                .guarded(state.epoch.clone())
+                .guarded(self.closed.clone())
+                .retain_owner(self.runtime.inner.ownership.clone());
+            drop(state);
+            let this = self.clone();
+            let checked = control.clone();
+            crate::chat::http::fetch_models(
+                control,
+                move || {
+                    let state = this.gate()?;
+                    checked.check().map_err(|e| AppError::new(e.code()))?;
+                    if state.blocked {
+                        return Err(AppError::new("provider_unavailable"));
+                    }
+                    let lease = this
+                        .vault
+                        .resolve_models(preset)
+                        .map_err(|e| AppError::new(e.code()))?
+                        .ok_or_else(|| AppError::new("provider_auth"))?;
+                    checked.check().map_err(|e| AppError::new(e.code()))?;
+                    Ok(lease)
+                },
+                admission,
+            )
         }
         pub fn start(&self, session_id: &str, text: &str, timeout: Duration) -> Result<TurnTicket> {
             valid_id(session_id)?;
