@@ -11,7 +11,6 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
-  Circle,
   Monitor,
   GitCompareArrows,
   AppWindow,
@@ -47,6 +46,8 @@ import {
 import {
   readAttachments,
   attachmentPrompt,
+  projectFileAttachment,
+  MAX_PROJECT_ATTACHMENT_BYTES,
   type TextAttachment,
 } from './features/workspace/attachments'
 import { lazy, Suspense, useMemo } from 'react'
@@ -56,7 +57,7 @@ const TerminalWorkspace = lazy(() =>
 import { useChatTurn } from './features/workspace/useChatTurn'
 import { useSessions } from './features/workspace/useSessions'
 import { SessionHistory, SessionList, TurnActivity } from './features/workspace/SessionViews'
-import { messages } from './i18n/messages'
+import { chatGreetings, messages } from './i18n/messages'
 import {
   errorCode,
   allowsAttempt,
@@ -137,6 +138,9 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     'files',
   )
   const [attachments, setAttachments] = useState<TextAttachment[]>([])
+  const [projectContext, setProjectContext] = useState<
+    (TextAttachment & { projectId: string }) | null
+  >(null)
   const [attachmentError, setAttachmentError] = useState(false)
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const attachmentInput = useRef<HTMLInputElement>(null)
@@ -167,11 +171,18 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   useEffect(() => {
     if (chat.completion) acceptTurn(chat.completion)
   }, [chat.completion, acceptTurn])
+  const contextFiles = projectContext ? [...attachments, projectContext] : attachments
+  const fileChatDemo = bridge.environment === 'fixture' && bridge.fileChatDemo === true
+  const canUseFileChat = bridge.environment === 'native' || fileChatDemo
   const canSend =
-    bridge.environment === 'native' &&
-    allowsAttempt(providerStatus) &&
+    canUseFileChat &&
+    (fileChatDemo
+      ? !!project && sessions.selected?.projectId === project.id
+      : allowsAttempt(providerStatus)) &&
     !!sessions.selected &&
-    validInput(attachmentPrompt(draft, attachments)) &&
+    (!projectContext || sessions.selected.projectId === projectContext.projectId) &&
+    (!projectContext || bridge.environment !== 'native' || !!draft.trim()) &&
+    validInput(attachmentPrompt(draft, contextFiles)) &&
     workspaceTab === 'chat' &&
     !attachmentBusy &&
     !chat.locked &&
@@ -179,10 +190,42 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   async function sendDraft() {
     if (!canSend || !sessions.selected || attachmentLock.current) return
     const text = draft,
-      files = attachments
-    if (await chat.start(sessions.selected.id, attachmentPrompt(text, files))) {
+      files = contextFiles
+    const reviewed =
+      projectContext && bridge.environment === 'native'
+        ? {
+            draft: attachmentPrompt(text, attachments),
+            file: {
+              projectId: projectContext.projectId,
+              path: projectContext.name,
+              content: projectContext.content,
+            },
+          }
+        : undefined
+    if (await chat.start(sessions.selected.id, attachmentPrompt(text, files), reviewed)) {
       setDraft((current) => (current === text ? '' : current))
+      setProjectContext((current) =>
+        current && files.some((sent) => sent.id === current.id) ? null : current,
+      )
       setAttachments((current) => current.filter((f) => !files.some((sent) => sent.id === f.id)))
+    }
+  }
+  function askAboutFile() {
+    if (!project || !file || !canUseFileChat || busy || chat.locked || attachmentLock.current)
+      return
+    try {
+      if (new TextEncoder().encode(file.content).byteLength > MAX_PROJECT_ATTACHMENT_BYTES) {
+        setError('project_file_too_large')
+        return
+      }
+      const context = projectFileAttachment(file, attachments)
+      setProjectContext({ ...context, projectId: project.id })
+      setAttachmentError(false)
+      setProjectlessSessions(false)
+      setDraft((current) => (current.trim() ? current : t.explainFilePrompt))
+      setFile(null)
+    } catch {
+      setAttachmentError(true)
     }
   }
   const [sampleDialog, setSampleDialog] = useState(false)
@@ -289,6 +332,18 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const sampleTrigger = useRef<HTMLElement | null>(null)
   const request = useRef(0)
   const t = messages[locale]
+  const welcomeIndex =
+    Array.from(sessions.selected?.id ?? '').reduce(
+      (hash, character) => (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0,
+      0,
+    ) % chatGreetings[locale].length
+  const showWelcome =
+    !file &&
+    !sessions.historyBusy &&
+    !sessions.historyError &&
+    sessions.turns.length === 0 &&
+    !chat.starting &&
+    (!chat.job || chat.job.ticket.sessionId !== sessions.selected?.id)
 
   useEffect(() => {
     document.documentElement.lang = locale
@@ -356,6 +411,8 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     if (!next) return
     // The native activation has already changed its root capability. Keep the UI coherent even
     // if a directory changes between native validation and listing.
+    request.current++
+    setProjectContext(null)
     setProject(next)
     setProjectlessSessions(false)
     markPanelAnimated('right')
@@ -504,7 +561,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             locale={locale}
             project={project}
             projectless={projectlessSessions}
-            onScopeChange={setProjectlessSessions}
+            onScopeChange={(value) => {
+              setProjectContext(null)
+              setProjectlessSessions(value)
+            }}
             unavailable={unavailable}
             onSelect={() => {
               setFile(null)
@@ -515,54 +575,54 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         </aside>
       </div>
       <main id="main" className="main" tabIndex={-1}>
-        <nav className="main-navigation" aria-label={t.mainNavigation}>
-          <button
-            className={`navigation-tab ${workspaceTab === 'chat' ? 'selected' : ''}`}
-            aria-current={workspaceTab === 'chat' ? 'page' : undefined}
-            onClick={() => {
-              setFile(null)
-              setWorkspaceTab('chat')
-            }}
-          >
-            {t.chat}
-          </button>
-          <button
-            className={`navigation-tab ${workspaceTab === 'terminal' ? 'selected' : ''}`}
-            aria-current={workspaceTab === 'terminal' ? 'page' : undefined}
-            onClick={() => {
-              setTerminalVisited(true)
-              setWorkspaceTab('terminal')
-            }}
-          >
-            {t.terminal}
-          </button>
-          <button
-            className={`navigation-tab ${settingsOpen ? 'selected' : ''}`}
-            aria-haspopup="dialog"
-            aria-expanded={settingsOpen}
-            aria-controls="settings-dialog"
-            onClick={(event) => {
-              settingsButton.current = event.currentTarget
-              setSettingsOpen(true)
-            }}
-          >
-            {t.settings}
-          </button>
-        </nav>
-
-        {project && (
-          <div className="workspace-toolbar">
-            <span className="context-eyebrow">{project.name}</span>
-            <span className="read-only">
-              <LockKeyhole size={11} />
-              {workspaceTab === 'terminal' ? t.nativeShell : t.readOnly}
+        <div className="workspace-header">
+          {project && workspaceTab === 'chat' && (
+            <span className="context-eyebrow" title={project.name}>
+              {project.name}
             </span>
-          </div>
-        )}
+          )}
+          <nav className="main-navigation" aria-label={t.mainNavigation}>
+            <button
+              className={`navigation-tab ${workspaceTab === 'chat' ? 'selected' : ''}`}
+              aria-current={workspaceTab === 'chat' ? 'page' : undefined}
+              onClick={() => {
+                setFile(null)
+                setWorkspaceTab('chat')
+              }}
+            >
+              {t.chat}
+            </button>
+            <button
+              className={`navigation-tab ${workspaceTab === 'terminal' ? 'selected' : ''}`}
+              aria-current={workspaceTab === 'terminal' ? 'page' : undefined}
+              onClick={() => {
+                setTerminalVisited(true)
+                setWorkspaceTab('terminal')
+              }}
+            >
+              {t.terminal}
+            </button>
+            <button
+              className={`navigation-tab ${settingsOpen ? 'selected' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              aria-controls="settings-dialog"
+              onClick={(event) => {
+                settingsButton.current = event.currentTarget
+                setSettingsOpen(true)
+              }}
+            >
+              {t.settings}
+            </button>
+          </nav>
+        </div>
+
         {isPreview && (
-          <div className="preview-notice">
-            <span>{t.preview}</span>
-            <p>{unavailable ? t.unavailableNote : t.fixtureNote}</p>
+          <div className="preview-notice" data-demo={fileChatDemo}>
+            <span>{fileChatDemo ? t.fileChatDemoLabel : t.preview}</span>
+            <p>
+              {fileChatDemo ? t.fileChatDemoNote : unavailable ? t.unavailableNote : t.fixtureNote}
+            </p>
           </div>
         )}
         {error && (
@@ -581,16 +641,25 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               project={project}
               locale={locale}
               active={workspaceTab === 'terminal'}
-              onSettings={() => {
-                setSettingsSection('shell')
-                setSettingsOpen(true)
-              }}
             />
           </Suspense>
         )}
-        <div className="main-scroll" aria-busy={busy} hidden={workspaceTab !== 'chat'}>
+        <div className="main-scroll" tabIndex={0} aria-busy={busy} hidden={workspaceTab !== 'chat'}>
           {!file && (
             <>
+              {showWelcome && (
+                <div className="chat-welcome">
+                  <div className="chat-welcome-mark" aria-hidden="true">
+                    <img src="/trulek-mark.svg" alt="" width={64} height={64} />
+                    <pre>
+                      {Array.from({ length: 14 }, (_, row) =>
+                        ['.:+*#@', '++::##', '*#.:+@'][row % 3].repeat(5),
+                      ).join('\n')}
+                    </pre>
+                  </div>
+                  <h1>{chatGreetings[locale][welcomeIndex]}</h1>
+                </div>
+              )}
               <SessionHistory
                 state={sessions}
                 locale={locale}
@@ -609,10 +678,22 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     {project.path}
                   </p>
                 </div>
-                <button className="secondary-button" disabled={busy} onClick={openFolder}>
-                  <FolderPlus size={15} />
-                  {t.openAnother}
-                </button>
+                <div className="reader-actions">
+                  <button className="secondary-button" disabled={busy} onClick={openFolder}>
+                    <FolderPlus size={15} />
+                    {t.openAnother}
+                  </button>
+                  {canUseFileChat && (
+                    <button
+                      className="primary-button"
+                      disabled={busy || chat.locked || attachmentBusy}
+                      onClick={askAboutFile}
+                    >
+                      <Sparkles size={15} />
+                      {t.askAboutFile}
+                    </button>
+                  )}
+                </div>
               </div>
               {file ? (
                 <div className="file-view">
@@ -637,10 +718,6 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                       <span className="meta-dot">·</span>
                       {file.bytes} {t.bytes}
                     </span>
-                    <span>
-                      <LockKeyhole size={11} />
-                      {t.readOnly}
-                    </span>
                   </div>
                 </div>
               ) : (
@@ -650,7 +727,6 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                   </div>
                   <h2>{t.selectFile}</h2>
                   <p>{t.selectFileText}</p>
-                  <span className="mono">{t.limit}</span>
                 </div>
               )}
             </section>
@@ -662,9 +738,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               <span className="device-context">
                 <Monitor size={13} />
                 {t.thisComputer}
-                <ChevronDown size={11} />
               </span>
-              <span className="context-dot">·</span>
               <button
                 ref={sampleButton}
                 className="project-picker"
@@ -673,7 +747,6 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 onClick={openFolder}
                 disabled={busy || unavailable}
               >
-                <FolderOpen size={13} />
                 <span>{project?.name ?? t.noProject}</span>
                 <ChevronDown size={11} />
               </button>
@@ -711,12 +784,13 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               onChange={async (event) => {
                 const files = Array.from(event.target.files ?? [])
                 event.target.value = ''
-                if (attachmentLock.current) return
+                if (fileChatDemo || attachmentLock.current) return
                 attachmentLock.current = true
                 setAttachmentBusy(true)
                 setAttachmentError(false)
                 try {
-                  setAttachments(await readAttachments(files, attachments))
+                  const next = await readAttachments(files, contextFiles)
+                  setAttachments([...attachments, ...next.slice(contextFiles.length)])
                 } catch {
                   setAttachmentError(true)
                 } finally {
@@ -725,31 +799,11 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 }
               }}
             />
-            {attachments.length > 0 && (
-              <ul className="attachment-list" aria-label={t.attachedFiles}>
-                {attachments.map((f) => (
-                  <li key={f.id}>
-                    <span title={f.name}>
-                      {f.name} · {f.bytes} B
-                    </span>
-                    <button
-                      className="icon-button"
-                      disabled={chat.locked || attachmentBusy}
-                      aria-label={`${t.removeAttachment} ${f.name}`}
-                      onClick={() => setAttachments((old) => old.filter((a) => a.id !== f.id))}
-                    >
-                      <X size={13} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {attachmentError && (
-              <p className="composer-error" role="alert">
-                {t.attachmentError}
+            {projectContext && sessions.selected?.projectId !== projectContext.projectId && (
+              <p className="composer-privacy" role="status">
+                {t.fileContextSessionHint}
               </p>
             )}
-            {attachments.length > 0 && <p className="composer-privacy">{t.sendPrivacy}</p>}
             <div className="composer-input-surface">
               <textarea
                 aria-label={t.messageDraft}
@@ -760,13 +814,40 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 title={t.localDraft}
                 spellCheck={false}
               />
+              {contextFiles.length > 0 && (
+                <ul className="attachment-list" aria-label={t.attachedFiles}>
+                  {contextFiles.map((f) => (
+                    <li key={f.id}>
+                      <span title={f.name}>{f.name}</span>
+                      <button
+                        className="icon-button"
+                        disabled={chat.locked || attachmentBusy}
+                        aria-label={`${t.removeAttachment} ${f.name}`}
+                        onClick={() => {
+                          if (f.id === projectContext?.id) setProjectContext(null)
+                          else setAttachments((old) => old.filter((a) => a.id !== f.id))
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {attachmentError && (
+                <p className="composer-error" role="alert">
+                  {t.attachmentError}
+                </p>
+              )}
               <div className="composer-controls">
                 <div className="composer-options">
                   <button
                     className="icon-button"
-                    disabled={chat.locked || attachmentBusy || attachments.length >= 4}
+                    disabled={
+                      fileChatDemo || chat.locked || attachmentBusy || contextFiles.length >= 4
+                    }
                     aria-label={t.attach}
-                    title={t.attachmentHint}
+                    title={t.attach}
                     onClick={() => attachmentInput.current?.click()}
                   >
                     <Plus size={16} />
@@ -807,7 +888,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                       className="icon-button send-button"
                       disabled={!canSend}
                       aria-label={t.send}
-                      title={canSend ? t.sendAttempt : t.chatUnavailable}
+                      title={fileChatDemo ? t.send : canSend ? t.sendAttempt : t.chatUnavailable}
                       onClick={() => void sendDraft()}
                     >
                       <Send size={16} />
@@ -819,17 +900,19 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           </div>
           <div className="composer-footnote" id="chat-availability">
             <span className="status-dot" />
-            {chat.starting
-              ? t.startingTurn
-              : chat.active
-                ? chat.job?.ticket.sessionId !== sessions.selected?.id
-                  ? t.otherSessionTurn
-                  : chat.stopRequested
-                    ? t.stopWaiting
-                    : t.streaming
-                : allowsAttempt(providerStatus)
-                  ? t.sendAttempt
-                  : t.chatUnavailable}
+            {fileChatDemo
+              ? t.fileChatDemoStatus
+              : chat.starting
+                ? t.startingTurn
+                : chat.active
+                  ? chat.job?.ticket.sessionId !== sessions.selected?.id
+                    ? t.otherSessionTurn
+                    : chat.stopRequested
+                      ? t.stopWaiting
+                      : t.streaming
+                  : allowsAttempt(providerStatus)
+                    ? t.sendAttempt
+                    : t.chatUnavailable}
           </div>
         </section>
       </main>
@@ -972,10 +1055,6 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     <p className="list-empty">{filter ? t.noMatches : t.emptyDir}</p>
                   )}
                 </div>
-                <div className="explorer-bottom">
-                  <LockKeyhole size={13} />
-                  <span>{t.limit}</span>
-                </div>
               </>
             ) : (
               <div className="files-empty">
@@ -991,10 +1070,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 <span className="empty-line" />
               </div>
             )}
-            <div className="panel-footer">
-              <Circle size={7} fill="currentColor" />
-              <span className="mono">{t.readOnly}</span>
-            </div>
+            <div className="panel-footer" />
           </div>
           <div
             id="changes-content"

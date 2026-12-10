@@ -53,7 +53,8 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
-  startTurn: (sessionId, text) => invoke<TurnTicket>('start_turn', { sessionId, text }),
+  startTurn: (sessionId, text, projectFile) =>
+    invoke<TurnTicket>('start_turn', { sessionId, text, ...(projectFile ? { projectFile } : {}) }),
   pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
   stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
   acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
@@ -67,7 +68,10 @@ export async function createBridge(): Promise<WorkspaceBridge> {
   // Explicitly opt-in, development-only. Production never fabricates native success.
   if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_PREVIEW_FIXTURES === '1') {
     const { createPreviewBridge } = await import('./preview')
-    return createPreviewBridge()
+    return createPreviewBridge(
+      import.meta.env.VITE_PREVIEW_FILE_CHAT === '1' ||
+        new URLSearchParams(window.location.search).get('demo') === 'file-chat',
+    )
   }
   return {
     environment: 'unavailable',

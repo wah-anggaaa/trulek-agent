@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
+import { createPreviewBridge } from '../../lib/preview'
 import type { WorkspaceBridge, Project, Session, ProviderStatus } from '../../lib/contracts'
 
 const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site' }
@@ -85,7 +86,7 @@ describe('workspace flow', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
     )
-    expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
+    expect(container.querySelector('.main-scroll .session-history')).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Buka folder proyek' }).closest('.composer-box'),
     ).not.toBeNull()
@@ -104,7 +105,7 @@ describe('workspace flow', () => {
     expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
     expect(container.querySelector('#chat-availability')).toHaveTextContent('Agent belum terhubung')
     expect(api.readText).not.toHaveBeenCalled()
-    expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
+    expect(container.querySelector('.main-scroll .session-history')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     await user.click(
       within(screen.getByRole('navigation')).getByRole('button', { name: 'Pengaturan' }),
@@ -125,6 +126,64 @@ describe('workspace flow', () => {
     expect(await screen.findByText('<script>alert("not html")</script>')).toBeVisible()
     expect(document.querySelector('pre script')).toBeNull()
     expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+  })
+  it('stages an explicitly opened project file and only sends it with a project session', async () => {
+    const api = bridge()
+    vi.mocked(api.providerStatus).mockResolvedValue({
+      config: { preset: 'open_ai', model: 'test-model' },
+      liveEnabled: true,
+      blocked: false,
+      closed: false,
+      pendingTickets: 0,
+      recoveredTurns: 0,
+    })
+    vi.mocked(api.listSessions).mockImplementation(async (projectId) =>
+      projectId === 'p1'
+        ? [
+            {
+              id: 'project-session',
+              title: 'Chat proyek',
+              projectId,
+              locale: 'id',
+              backend: 'text',
+              accessMode: 'read_only',
+            },
+          ]
+        : [],
+    )
+    vi.mocked(api.startTurn).mockRejectedValue({ code: 'file_changed' })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await user.click(screen.getByRole('button', { name: 'Tanya tentang file ini' }))
+    expect(api.startTurn).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
+    await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+    expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
+      'project-session',
+      expect.stringContaining('Jelaskan tujuan'),
+      { projectId: 'p1', path: 'README.md', content: '<script>alert("not html")</script>' },
+    )
+    expect(await screen.findByText(/Isi file sudah berubah/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
+    expect(api.readText).toHaveBeenCalledTimes(1)
+  })
+  it('runs the opt-in mock from the sample folder to an explicitly simulated reply', async () => {
+    const user = userEvent.setup()
+    render(<App bridge={createPreviewBridge(true)} />)
+    expect(screen.getByText(/SIMULASI/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Buka folder proyek' }))
+    await user.click(screen.getByRole('button', { name: 'Buka loka-site (contoh)' }))
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await user.click(screen.getByRole('button', { name: 'Tanya tentang file ini' }))
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Demo README' }))
+    await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+    expect(await screen.findByText(/Simulasi \(bukan jawaban AI\): README.md/)).toBeVisible()
   })
   it('keeps the active workspace when folder selection is cancelled', async () => {
     const api = bridge()
@@ -479,7 +538,7 @@ describe('workspace flow', () => {
         'true',
       ),
     )
-    expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
+    expect(container.querySelector('.main-scroll .session-history')).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Tetap lokal')
     expect(api.listTurns).not.toHaveBeenCalled()
   })
@@ -512,7 +571,9 @@ describe('workspace flow', () => {
     await user.click(await screen.findByRole('button', { name: 'Ada pesan' }))
     expect(await screen.findByText('Pesan tersimpan')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Kosong' }))
-    await waitFor(() => expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement())
+    await waitFor(() =>
+      expect(container.querySelector('.main-scroll .session-history')).not.toBeInTheDocument(),
+    )
     expect(screen.queryByRole('heading', { name: 'Kosong' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Bermasalah' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Preferensi lokal')

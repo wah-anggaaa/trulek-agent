@@ -77,7 +77,6 @@ function setup(confirm: boolean) {
       project={{ id: 'p1', name: 'Project', path: '/synthetic/project' }}
       active
       locale="en"
-      onSettings={() => {}}
     />,
   )
   return { api, ...view }
@@ -92,6 +91,9 @@ describe('user-owned terminal renderer (mocked xterm, not native PTY)', () => {
   it('stops the remainder of a multi-chunk paste after uncertain input and never retries or closes on unmount', async () => {
     const { api, unmount } = setup(true)
     await userEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    expect(api.terminalStart).toHaveBeenCalledExactlyOnceWith('p1', null, 80, 24, true)
+    expect(api.shellSettings).not.toHaveBeenCalled()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     await waitFor(() => expect(mock.data).not.toBeNull())
     await act(async () => {
       mock.data?.('x'.repeat(3000))

@@ -34,6 +34,8 @@ describe('IPC adapter contract (not native integration)', () => {
     await bridge.listSessions('p1', 50)
     await bridge.listTurns('s1', 20)
     await bridge.startTurn('s1', 'test input')
+    const projectFile = { projectId: 'p1', path: 'README.md', content: 'reviewed snapshot' }
+    await bridge.startTurn('s1', 'Explain', projectFile)
     await bridge.pollTurn({ sessionId: 's1', turnId: 't1' })
     await bridge.stopTurn({ sessionId: 's1', turnId: 't1' })
     await bridge.acknowledgeTurn({ sessionId: 's1', turnId: 't1' })
@@ -56,6 +58,7 @@ describe('IPC adapter contract (not native integration)', () => {
       ['list_sessions', { projectId: 'p1', offset: 50 }],
       ['list_turns', { sessionId: 's1', afterOrdinal: 20 }],
       ['start_turn', { sessionId: 's1', text: 'test input' }],
+      ['start_turn', { sessionId: 's1', text: 'Explain', projectFile }],
       ['poll_turn', { sessionId: 's1', turnId: 't1' }],
       ['stop_turn', { sessionId: 's1', turnId: 't1' }],
       ['acknowledge_turn', { sessionId: 's1', turnId: 't1' }],

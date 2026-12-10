@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -8,10 +9,6 @@ import {
   type ErrorCode,
   type Locale,
   type Project,
-  type ShellChoice,
-  type ShellDialect,
-  type ShellSelection,
-  type ShellSettings,
   type TerminalInfo,
   type WorkspaceBridge,
 } from '../../lib/contracts'
@@ -20,22 +17,16 @@ export function TerminalWorkspace({
   project,
   locale,
   active,
-  onSettings,
 }: {
   bridge: WorkspaceBridge
   project: Project | null
   locale: Locale
   active: boolean
-  onSettings: () => void
 }) {
   const t = messages[locale],
     host = useRef<HTMLDivElement>(null)
   const [sessions, setSessions] = useState<TerminalInfo[]>([]),
     [selected, setSelected] = useState<string | null>(null),
-    [settings, setSettings] = useState<ShellSettings | null>(null),
-    [choice, setChoice] = useState('default'),
-    [path, setPath] = useState(''),
-    [dialect, setDialect] = useState<ShellDialect>('posix'),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<ErrorCode | null>(null)
   const lock = useRef(false)
@@ -46,14 +37,6 @@ export function TerminalWorkspace({
         .terminalList()
         .then((rows) => {
           if (alive) setSessions(rows)
-        })
-        .catch((e) => {
-          if (alive) setError(errorCode(e))
-        })
-      void bridge
-        .shellSettings()
-        .then((s) => {
-          if (alive) setSettings(s)
         })
         .catch((e) => {
           if (alive) setError(errorCode(e))
@@ -174,13 +157,7 @@ export function TerminalWorkspace({
     setBusy(true)
     setError(null)
     try {
-      const selection: ShellSelection | null =
-        choice === 'default'
-          ? null
-          : choice === 'custom'
-            ? { shell: 'custom', path, dialect }
-            : { shell: choice as ShellChoice }
-      const info = await bridge.terminalStart(project.id, selection, 80, 24, true)
+      const info = await bridge.terminalStart(project.id, null, 80, 24, true)
       setSessions((old) => [...old, info])
       setSelected(info.id)
     } catch (e) {
@@ -208,100 +185,64 @@ export function TerminalWorkspace({
   }
   return (
     <section className="terminal-workspace" hidden={!active} aria-label={t.terminal}>
-      <div className="terminal-toolbar">
-        <label>
-          {t.terminalShell}
-          <select value={choice} onChange={(e) => setChoice(e.target.value)} disabled={busy}>
-            <option value="default">{t.savedDefault}</option>
-            {settings?.options.map((o) => (
-              <option key={o.shell} value={o.shell} disabled={!o.path}>
-                {o.label}
-                {o.path ? '' : ` · ${t.shellUnavailable}`}
-              </option>
-            ))}
-            <option value="custom">{t.shellCustom}</option>
-          </select>
-        </label>
-        <button
-          className="secondary-button"
-          disabled={
-            !project ||
-            busy ||
-            bridge.environment !== 'native' ||
-            sessions.length >= 4 ||
-            (choice === 'custom' && !path)
-          }
-          onClick={() => void start()}
-        >
-          {t.newTerminal}
-        </button>
-        <button className="text-action" onClick={onSettings}>
-          {t.shellSettings}
-        </button>
-      </div>
-      {choice === 'custom' && (
-        <div className="terminal-toolbar">
-          <label>
-            {t.shellPath}
-            <input
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              maxLength={4096}
-              spellCheck={false}
-            />
-          </label>
-          <label>
-            {t.shellDialect}
-            <select value={dialect} onChange={(e) => setDialect(e.target.value as ShellDialect)}>
-              <option value="posix">POSIX</option>
-              <option value="powershell">PowerShell</option>
-              <option value="cmd">CMD</option>
-            </select>
-          </label>
+      <div className="terminal-frame">
+        <div className="terminal-session-list" role="group" aria-label={t.terminalSession}>
+          {sessions.map((s) => (
+            <span key={s.id} className="terminal-session">
+              <button
+                className="terminal-session-title"
+                aria-pressed={selected === s.id}
+                onClick={() => {
+                  setSelected(s.id)
+                  setError(null)
+                }}
+              >
+                {s.shell} · {s.id.slice(0, 6)}
+                {s.exitCode !== null ? ` [${s.exitCode}]` : ''}
+              </button>
+              <button
+                className="icon-button"
+                aria-label={`${t.closeTerminal} ${s.id.slice(0, 6)}`}
+                disabled={busy}
+                onClick={() => void close(s.id)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            className="icon-button terminal-add"
+            aria-label={t.newTerminal}
+            title={t.newTerminal}
+            disabled={!project || busy || bridge.environment !== 'native' || sessions.length >= 4}
+            onClick={() => void start()}
+          >
+            <Plus size={16} />
+          </button>
         </div>
-      )}
-      <p className="terminal-policy">
-        {t.nativeShell} ·{' '}
-        {sessions.find((s) => s.id === selected)?.cwd ?? project?.path ?? t.noProject}
-      </p>
-      <div className="terminal-session-list" role="group" aria-label={t.terminalSession}>
-        {sessions.map((s) => (
-          <span key={s.id}>
-            <button
-              className={`text-action ${selected === s.id ? 'selected' : ''}`}
-              aria-pressed={selected === s.id}
-              onClick={() => {
-                setSelected(s.id)
-                setError(null)
-              }}
-            >
-              {s.shell} · {s.id.slice(0, 6)}
-              {s.exitCode !== null ? ` [${s.exitCode}]` : ''}
-            </button>
-            <button
-              className="icon-button"
-              aria-label={`${t.closeTerminal} ${s.id.slice(0, 6)}`}
-              disabled={busy}
-              onClick={() => void close(s.id)}
-            >
-              ×
-            </button>
-          </span>
-        ))}
+        {error && (
+          <p className="settings-error" role="alert">
+            {t[`error_${error}`]}
+          </p>
+        )}
+        {!selected && (
+          <p className="terminal-empty">
+            {bridge.environment !== 'native'
+              ? t.terminalPreviewOnly
+              : project
+                ? t.terminalEmpty
+                : t.noProject}
+          </p>
+        )}
+        <div
+          ref={host}
+          className="terminal-screen"
+          role="region"
+          hidden={!selected}
+          aria-label={t.terminalOutput}
+        />
       </div>
-      {error && (
-        <p className="settings-error" role="alert">
-          {t[`error_${error}`]}
-        </p>
-      )}
-      {!selected && <p>{t.terminalEmpty}</p>}
-      <div
-        ref={host}
-        className="terminal-screen"
-        role="region"
-        hidden={!selected}
-        aria-label={t.terminalOutput}
-      />
     </section>
   )
 }
