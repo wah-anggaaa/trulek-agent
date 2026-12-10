@@ -445,23 +445,6 @@ select {
   margin-top: auto;
   padding: 0 12px 0 52px;
 }
-.sidebar-settings-action {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 8px;
-  padding: 8px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: #e7e1d8;
-  font-size: 11px;
-  text-align: left;
-}
-.sidebar-settings-action:hover {
-  color: var(--green);
-}
 /* A quiet, reference-inspired composer; local draft only, no fabricated inference. */
 .composer-dock {
   flex-shrink: 0;

@@ -35,7 +35,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Settings,
   X,
 } from 'lucide-react'
 import { messages } from './i18n/messages'
@@ -363,21 +362,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <span>{t.sessions}</span>
             <p>{t.sessionsUnavailable}</p>
           </div>
-          <div className="sidebar-bottom panel-footer navigation-footer">
-            <button
-              className="sidebar-settings-action"
-              aria-haspopup="dialog"
-              aria-expanded={settingsOpen}
-              aria-controls="settings-dialog"
-              onClick={(event) => {
-                settingsButton.current = event.currentTarget
-                setSettingsOpen(true)
-              }}
-            >
-              <Settings size={16} />
-              <span>{t.settings}</span>
-            </button>
-          </div>
+          <div className="sidebar-bottom panel-footer navigation-footer" />
         </aside>
       </div>
       <main id="main" className="main" tabIndex={-1}>

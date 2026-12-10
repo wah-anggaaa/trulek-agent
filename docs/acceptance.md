@@ -357,3 +357,11 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Restore focus to either invoking Settings button without losing the draft.
 - [x] Build/lint/format, unit15/browser17 pass; footer geometry checked at 900/1568px.
 - [ ] Native/manual and live-provider release gates remain outstanding.
+
+## Single Settings entry point — revision 12
+
+- [x] Remove duplicate sidebar Settings; keep PENGATURAN in the top navigation.
+- [x] Preserve collapse icon, unboxed footer, floating dialog, locale persistence and draft.
+- [x] Build/lint/format, unit15/browser17; single-entry and footer checks at 900/1568px.
+- [ ] Adapt the newly supplied full Settings layout in a future scope; not implemented here.
+- [ ] Native/manual and live-provider release gates remain outstanding.

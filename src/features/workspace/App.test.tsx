@@ -72,7 +72,7 @@ describe('workspace flow', () => {
     expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     await user.click(
-      within(screen.getByRole('complementary')).getByRole('button', { name: 'Pengaturan' }),
+      within(screen.getByRole('navigation')).getByRole('button', { name: 'Pengaturan' }),
     )
     await user.selectOptions(within(screen.getByRole('dialog')).getByRole('combobox'), 'en')
     await user.click(screen.getByRole('button', { name: 'Close settings' }))
@@ -132,7 +132,7 @@ describe('workspace flow', () => {
     render(<App bridge={api} />)
     await user.click(await screen.findByRole('button', { name: 'Buka navigasi' }))
     await user.click(
-      within(screen.getByRole('complementary')).getByRole('button', { name: 'Pengaturan' }),
+      within(screen.getByRole('navigation')).getByRole('button', { name: 'Pengaturan' }),
     )
     const modal = screen.getByRole('dialog')
     const picker = within(modal).getByRole('combobox', { name: 'Bahasa antarmuka' })

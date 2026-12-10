@@ -25,7 +25,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R11 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R12 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -252,7 +252,7 @@ test('headerless navigation, sidebar branding/settings and smooth icon-anchored 
   await expect(page.locator('.sidebar .brand')).toBeVisible()
   await expect(page.locator('.sidebar .brand-mark')).toHaveCount(1)
   await expect(page.locator('.sidebar select')).toHaveCount(0)
-  await expect(page.locator('.sidebar-settings-action')).toBeVisible()
+  await expect(page.locator('.sidebar-settings-action')).toHaveCount(0)
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
   await page.evaluate(() => {
     ;(document.querySelector('.left-toggle') as HTMLButtonElement).click()
@@ -462,12 +462,7 @@ for (const width of [900, 1568]) {
     }
     await openSample(page)
     await page.getByRole('button', { name: 'README.md', exact: true }).click()
-    for (const selector of [
-      '.sidebar-settings-action',
-      '.project-row.selected',
-      '.file-row.active',
-      '.search-field',
-    ]) {
+    for (const selector of ['.project-row.selected', '.file-row.active', '.search-field']) {
       expect(
         await page.locator(selector).evaluate((el) => {
           const s = getComputedStyle(el)
@@ -552,7 +547,9 @@ for (const width of [900, 1568]) {
 }
 
 for (const width of [900, 1568]) {
-  test(`sidebar footer is a single borderless Settings row at ${width}px`, async ({ page }) => {
+  test(`sidebar footer has no duplicate Settings or language controls at ${width}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
     await page.goto('/')
     await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf sidebar')
@@ -562,20 +559,15 @@ for (const width of [900, 1568]) {
     )
     await expect(page.locator('.sidebar select')).toHaveCount(0)
     await expect(page.locator('.sidebar-folder-action')).toHaveCount(0)
-    const trigger = page.locator('.sidebar-settings-action')
-    await expect(trigger).toHaveText('Pengaturan')
+    await expect(page.locator('.sidebar [aria-controls="settings-dialog"]')).toHaveCount(0)
+    await expect(page.locator('.navigation-footer')).toBeEmpty()
+    const trigger = page.getByRole('button', { name: 'Pengaturan', exact: true })
+    await expect(trigger).toHaveCount(1)
+    await expect(trigger).toBeVisible()
     const row = (await page.locator('.navigation-footer').boundingBox())!
-    const button = (await trigger.boundingBox())!
     const toggle = (await page.locator('.left-toggle').boundingBox())!
-    expect(button.y).toBeGreaterThanOrEqual(row.y)
-    expect(button.y + button.height).toBeLessThanOrEqual(row.y + row.height)
-    expect(button.x).toBeGreaterThanOrEqual(toggle.x + toggle.width)
-    expect(
-      await trigger.evaluate((el) => {
-        const style = getComputedStyle(el)
-        return [style.borderTopWidth, style.backgroundColor, style.boxShadow]
-      }),
-    ).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none'])
+    expect(toggle.y).toBeGreaterThanOrEqual(row.y)
+    expect(toggle.y + toggle.height).toBeLessThanOrEqual(row.y + row.height)
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
@@ -585,8 +577,8 @@ for (const width of [900, 1568]) {
     await expect(page.getByRole('dialog', { name: 'Pengaturan' })).toBeVisible()
     await page.getByRole('dialog').getByRole('combobox').selectOption('en')
     await page.keyboard.press('Escape')
-    await expect(trigger).toBeFocused()
-    await expect(trigger).toHaveText('Settings')
+    const englishTrigger = page.getByRole('button', { name: 'Settings', exact: true })
+    await expect(englishTrigger).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue('Draf sidebar')
     await page.locator('.left-toggle').click()
     await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')

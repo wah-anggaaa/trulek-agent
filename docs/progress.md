@@ -890,3 +890,17 @@ check absence of the selector/duplicate action, footer bounds, no control overla
 borderless appearance, dialog access, saved language, focus restoration and draft
 preservation. R11 Chromium screenshots are web-preview evidence, not installed-app
 or live-provider verification. No backend/dependency changes or merge/release/deploy.
+
+## UI revision 12 — Settings only in top navigation
+
+Removed the duplicate sidebar Settings shortcut as requested. The footer retains
+only its existing stable collapse control; no language picker, folder duplicate,
+separator or new box. Floating Settings remains accessible from PENGATURAN in the
+top/center navigation, with language persistence, focus restoration and draft
+preservation unchanged. The supplied settings reference is recorded as a future
+layout direction (section navigation plus detail area); its full layout and
+unimplemented features are not claimed as implemented in this revision.
+
+Build/typecheck/lint/format, unit15/browser17 pass, including compact/wide checks
+for a single Settings entry point, empty sidebar footer content and the existing
+collapse icon bounds. Native/manual and live-provider release gates are unchanged.
