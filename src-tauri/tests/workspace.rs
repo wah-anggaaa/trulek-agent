@@ -10,7 +10,7 @@ fn reads_only_relative_utf8_text_and_bounded_directories() {
     fs::create_dir(temp.path().join("src")).unwrap();
     fs::write(temp.path().join("src/hello.txt"), "Halo, Jawa!\n").unwrap();
     let root = Workspace::open(temp.path()).unwrap();
-    assert_eq!(root.list("").unwrap()[0].kind, "directory");
+    assert_eq!(root.list("").unwrap().entries[0].kind, "directory");
     assert_eq!(root.read("src/hello.txt").unwrap().content, "Halo, Jawa!\n");
     assert_eq!(root.read("src").unwrap_err().code, "not_file");
     assert_eq!(root.read("missing.txt").unwrap_err().code, "not_found");
@@ -102,6 +102,7 @@ fn blocks_symlinks_inside_and_outside_and_special_files() {
     assert!(root
         .list("")
         .unwrap()
+        .entries
         .iter()
         .any(|e| e.name == "escape" && e.kind == "blocked"));
 }
@@ -131,7 +132,10 @@ fn limits_directory_entries_and_accepts_empty_text() {
     for index in 0..2001 {
         fs::write(temp.path().join(format!("file-{index}")), "").unwrap();
     }
-    assert_eq!(root.list("").unwrap_err().code, "too_many_entries");
+    root.probe().unwrap();
+    let listing = root.list("").unwrap();
+    assert!(listing.truncated);
+    assert_eq!(listing.entries.len(), 2000);
 }
 
 #[cfg(unix)]
@@ -178,4 +182,34 @@ fn blocks_windows_junctions_outside_the_workspace() {
     );
     // Remove only the junction fixture, not its target.
     fs::remove_dir(junction).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unsupported_names_are_reported_without_losing_valid_siblings() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join(OsString::from_vec(vec![0xff])), "hidden").unwrap();
+    fs::write(temp.path().join("CON.txt"), "unsupported portable name").unwrap();
+    fs::write(temp.path().join("visible.txt"), "visible").unwrap();
+    let root = Workspace::open(temp.path()).unwrap();
+    root.probe().unwrap();
+    let listing = root.list("").unwrap();
+    assert!(!listing.truncated);
+    assert_eq!(listing.skipped_entries, 2);
+    assert_eq!(listing.entries.len(), 1);
+    assert_eq!(listing.entries[0].name, "visible.txt");
+    assert_eq!(root.read("visible.txt").unwrap().content, "visible");
+}
+
+#[test]
+fn exact_directory_limit_is_not_reported_as_truncated() {
+    let temp = tempfile::tempdir().unwrap();
+    for index in 0..2000 {
+        fs::write(temp.path().join(format!("file-{index}")), "").unwrap();
+    }
+    let listing = Workspace::open(temp.path()).unwrap().list("").unwrap();
+    assert!(!listing.truncated);
+    assert_eq!(listing.entries.len(), 2000);
+    assert_eq!(listing.skipped_entries, 0);
 }

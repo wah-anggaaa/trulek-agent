@@ -1,3 +1,5 @@
+> Gerbang aplikasi **terpasang** Windows/Linux: [checklist smoke desktop](desktop-smoke.md). Belum dijalankan pada batch peningkatan ini; checklist dan bukti historis di bawah tidak menggantikannya.
+
 # Slice 1 acceptance checklist
 
 ## R22 current — combined homepage tools (automated checks verified)

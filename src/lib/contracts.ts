@@ -48,6 +48,7 @@ export type ErrorCode =
   | 'credential_revoked'
 export type Project = { id: string; name: string; path: string }
 export type Snapshot = { locale: Locale; projects: Project[]; lastProjectId: string | null }
+export type DirectoryListing = { entries: Entry[]; truncated: boolean; skippedEntries: number }
 export type Entry = { name: string; path: string; kind: 'directory' | 'file' | 'blocked' }
 export type TextFile = { path: string; content: string; bytes: number }
 export const PROVIDERS = [
@@ -217,7 +218,10 @@ export type TerminalPoll = {
   done: boolean
 }
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
+export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
 export interface WorkspaceBridge {
+  getActivity(): Promise<ActivityEntry[]>
+  clearActivity(): Promise<void>
   readonly fileChatDemo?: boolean
   decideDemoRead?(ticket: TurnTicket, approve: boolean): Promise<boolean>
   applyDemoDiff?(ticket: TurnTicket): Promise<DemoApplyResult>
@@ -243,7 +247,7 @@ export interface WorkspaceBridge {
   snapshot(): Promise<Snapshot>
   pickWorkspace(): Promise<Project | null>
   activateRecent(id: string): Promise<Project>
-  listDirectory(projectId: string, path: string): Promise<Entry[]>
+  listDirectory(projectId: string, path: string): Promise<DirectoryListing>
   readText(projectId: string, path: string): Promise<TextFile>
   setLocale(locale: Locale): Promise<void>
   credentialPolicy(): Promise<CredentialPolicy>

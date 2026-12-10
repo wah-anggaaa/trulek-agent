@@ -22,6 +22,7 @@ jobs:
           node-version: '22.22.3'
           cache: npm
       - run: npm ci
+      - run: npm run test:checks
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
@@ -33,6 +34,18 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+  portable-windows:
+    name: Windows check runner and offline data recovery (not desktop smoke)
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.22.3'
+      # Standard-library tests only: no Cargo, desktop, npm install or real app data.
+      - run: node --test scripts/check.test.mjs
+      - run: python -B -m unittest discover -s tests/backend -v
   backend-headless:
     name: Rust backend (no desktop libraries)
     strategy:

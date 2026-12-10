@@ -9,6 +9,8 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    getActivity: vi.fn().mockResolvedValue([]),
+    clearActivity: vi.fn().mockResolvedValue(undefined),
     terminalStart: vi.fn().mockRejectedValue({ code: 'unavailable' }),
     terminalList: vi.fn().mockResolvedValue([]),
     terminalPoll: vi.fn().mockRejectedValue({ code: 'unavailable' }),
@@ -34,9 +36,11 @@ function bridge(): WorkspaceBridge {
     snapshot: vi.fn().mockResolvedValue({ locale: 'id', projects: [], lastProjectId: null }),
     pickWorkspace: vi.fn().mockResolvedValue(project),
     activateRecent: vi.fn().mockResolvedValue(project),
-    listDirectory: vi
-      .fn()
-      .mockResolvedValue([{ name: 'README.md', path: 'README.md', kind: 'file' }]),
+    listDirectory: vi.fn().mockResolvedValue({
+      entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+      truncated: false,
+      skippedEntries: 0,
+    }),
     readText: vi.fn().mockResolvedValue({
       path: 'README.md',
       content: '<script>alert("not html")</script>',
@@ -126,6 +130,26 @@ describe('workspace flow', () => {
     expect(await screen.findByText('<script>alert("not html")</script>')).toBeVisible()
     expect(document.querySelector('pre script')).toBeNull()
     expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+  })
+  it('shows bounded-listing warnings without hiding readable siblings and clears them on refresh', async () => {
+    const api = bridge()
+    vi.mocked(api.listDirectory).mockResolvedValueOnce({
+      entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+      truncated: true,
+      skippedEntries: 2,
+    })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+    expect(await screen.findByText(/maksimal 2.000 entri dipindai/)).toBeVisible()
+    expect(screen.getByText(/nama yang tidak didukung.*\(2\)/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'README.md' }))
+    expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+    await user.click(screen.getByRole('button', { name: 'Muat ulang direktori' }))
+    await waitFor(() =>
+      expect(screen.queryByText(/maksimal 2.000 entri dipindai/)).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/nama yang tidak didukung.*\(2\)/)).not.toBeInTheDocument()
   })
   it('stages an explicitly opened project file and only sends it with a project session', async () => {
     const api = bridge()

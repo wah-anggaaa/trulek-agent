@@ -219,7 +219,7 @@ export function SessionHistory({
           {t[`error_${state.historyError}`]}
         </p>
       )}
-      {state.hasMoreTurns && !state.historyLimited && (
+      {state.hasMoreTurns && (
         <button
           className="secondary-button"
           disabled={state.historyBusy}

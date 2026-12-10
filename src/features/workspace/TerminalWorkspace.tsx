@@ -30,6 +30,9 @@ export function TerminalWorkspace({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<ErrorCode | null>(null)
   const lock = useRef(false)
+  const uncertainInput = useRef(new Set<string>())
+  const [inputWarning, setInputWarning] = useState(false)
+  const [disconnected, setDisconnected] = useState(false)
   useEffect(() => {
     let alive = true
     if (active && bridge.environment === 'native') {
@@ -48,10 +51,12 @@ export function TerminalWorkspace({
   }, [active, bridge])
   useEffect(() => {
     if (!active || !selected || !host.current) return
+    const failedTerminals = uncertainInput.current
     let alive = true,
       cursor = 0,
       queued = 0,
-      inputFailed = false,
+      inputFailed = failedTerminals.has(selected),
+      failures = 0,
       timer: ReturnType<typeof setTimeout> | undefined
     let input = Promise.resolve()
     const terminal = new Terminal({
@@ -62,7 +67,7 @@ export function TerminalWorkspace({
       fontSize: 13,
       theme: { background: '#171614', foreground: '#e7e1d8' },
       allowProposedApi: false,
-      disableStdin: false,
+      disableStdin: true,
       convertEol: false,
     })
     const fit = new FitAddon()
@@ -89,7 +94,12 @@ export function TerminalWorkspace({
     observer.observe(host.current)
     resize()
     const keys = terminal.onData((data) => {
+      if (inputFailed || outputDisconnected) return
       if (queued + data.length > 16384) {
+        inputFailed = true
+        failedTerminals.add(selected)
+        terminal.options.disableStdin = true
+        setInputWarning(true)
         setError('busy')
         return
       }
@@ -107,10 +117,15 @@ export function TerminalWorkspace({
         queued += text.length
         input = input
           .then(async () => {
-            if (alive && !inputFailed) await bridge.terminalInput(selected, text)
+            if (alive && !inputFailed) {
+              if (outputDisconnected) throw { code: 'io' }
+              await bridge.terminalInput(selected, text)
+            }
           })
           .catch((e) => {
             inputFailed = true
+            failedTerminals.add(selected)
+            if (alive) setInputWarning(true)
             terminal.options.disableStdin = true
             if (alive) setError(errorCode(e))
           })
@@ -119,10 +134,16 @@ export function TerminalWorkspace({
           })
       }
     })
+    let outputDisconnected = true
     const poll = async () => {
       try {
         const value = await bridge.terminalPoll(selected, cursor)
         if (!alive) return
+        failures = 0
+        outputDisconnected = false
+        setDisconnected(false)
+        if (!inputFailed) setError(null)
+        terminal.options.disableStdin = inputFailed
         if (value.truncated) terminal.writeln(`\r\n[${t.terminalBufferLost}]`)
         if (value.bytes.length) terminal.write(new Uint8Array(value.bytes))
         cursor = value.cursor
@@ -135,14 +156,25 @@ export function TerminalWorkspace({
           return
         }
       } catch (e) {
-        if (alive) setError(errorCode(e))
+        if (!alive) return
+        outputDisconnected = true
+        setDisconnected(true)
+        terminal.options.disableStdin = true
+        setError(errorCode(e))
+        if (errorCode(e) !== 'not_found' && ++failures <= 3)
+          timer = setTimeout(() => void poll(), 250 * 2 ** (failures - 1))
         return
       }
       if (alive) timer = setTimeout(() => void poll(), 80)
     }
+    setInputWarning(inputFailed)
+    setDisconnected(false)
     void poll()
     terminal.focus()
     return () => {
+      // Cleanup can discard the remainder of a paste while an earlier chunk
+      // is already in flight. Keep that uncertainty across tab/language changes.
+      if (queued > 0) failedTerminals.add(selected)
       alive = false
       if (timer) clearTimeout(timer)
       keys.dispose()
@@ -174,6 +206,7 @@ export function TerminalWorkspace({
     setBusy(true)
     try {
       await bridge.terminalClose(id)
+      uncertainInput.current.delete(id)
       setSessions((old) => old.filter((s) => s.id !== id))
       if (id === selected) setSelected(null)
     } catch (e) {
@@ -221,6 +254,8 @@ export function TerminalWorkspace({
             <Plus size={16} />
           </button>
         </div>
+        {selected && inputWarning && <p role="alert">{t.terminalInputUncertain}</p>}
+        {selected && disconnected && <p role="status">{t.terminalDisconnected}</p>}
         {error && (
           <p className="settings-error" role="alert">
             {t[`error_${error}`]}

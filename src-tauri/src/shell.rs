@@ -282,6 +282,24 @@ impl ShellSettings {
         }
     }
 }
+/// Opaque metadata-only preparation. Validation/detection runs before taking
+/// the desktop storage mutex; persistence itself performs no filesystem probes.
+pub struct PreparedShellPreferences {
+    json: String,
+}
+impl PreparedShellPreferences {
+    pub fn prepare(prefs: ShellPreferences) -> Result<(Self, ShellSettings)> {
+        prefs.terminal.validate()?;
+        prefs.agent.validate()?;
+        let settings = ShellSettings::from_preferences(prefs);
+        if settings.terminal.path.is_none() || settings.agent.path.is_none() {
+            return Err(AppError::new("not_found"));
+        }
+        let json = serde_json::to_string(&settings.preferences)
+            .map_err(|_| AppError::new("invalid_request"))?;
+        Ok((Self { json }, settings))
+    }
+}
 impl Storage {
     pub fn shell_preferences(&self) -> Result<ShellPreferences> {
         let json: Option<String> = self
@@ -307,17 +325,14 @@ impl Storage {
         Ok(prefs)
     }
     pub fn set_shell_preferences(&self, prefs: &ShellPreferences) -> Result<()> {
-        prefs.terminal.validate()?;
-        prefs.agent.validate()?;
-        let options = detect();
-        for selection in [&prefs.terminal, &prefs.agent] {
-            // Never silently fall back when an explicit choice is missing.
-            if resolve(selection, &options).path.is_none() {
-                return Err(AppError::new("not_found"));
-            }
-        }
-        let json = serde_json::to_string(prefs).map_err(|_| AppError::new("invalid_request"))?;
-        self.conn.execute("INSERT INTO preferences(key,value) VALUES ('shell.preferences',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[json])?;
+        let (prepared, _) = PreparedShellPreferences::prepare(prefs.clone())?;
+        self.set_prepared_shell_preferences(&prepared)
+    }
+    pub fn set_prepared_shell_preferences(
+        &self,
+        prepared: &PreparedShellPreferences,
+    ) -> Result<()> {
+        self.conn.execute("INSERT INTO preferences(key,value) VALUES ('shell.preferences',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[&prepared.json])?;
         Ok(())
     }
 }
@@ -385,6 +400,7 @@ mod tests {
         let db_path = temp.path().join("settings.db");
         let db = Storage::open(&db_path).unwrap();
         db.set_shell_preferences(&prefs).unwrap();
+        let (prepared, _) = PreparedShellPreferences::prepare(prefs.clone()).unwrap();
         drop(db);
         let db = Storage::open(&db_path).unwrap();
         assert_eq!(
@@ -392,6 +408,9 @@ mod tests {
             serde_json::to_value(&prefs).unwrap()
         );
         std::fs::remove_file(path).unwrap();
+        // The persistence-only phase does not probe the missing executable.
+        // Launch-time resolution still fails closed for a disappeared shell.
+        db.set_prepared_shell_preferences(&prepared).unwrap();
         assert!(
             ShellSettings::from_preferences(db.shell_preferences().unwrap())
                 .terminal

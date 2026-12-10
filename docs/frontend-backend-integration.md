@@ -1,0 +1,57 @@
+# Status integrasi frontend → backend
+
+Diperbarui: 10 Desember 2026. “Terhubung secara kode” tidak sama dengan lulus native end-to-end. Cargo tidak tersedia di sandbox; perubahan Rust baru belum dikompilasi/diuji native.
+
+## Activity — implementasi koneksi selesai ✅, verifikasi native tertunda
+
+Alur produksi sekarang:
+
+`ActivityPanel → WorkspaceBridge.getActivity/clearActivity → Tauri get_activity/clear_activity → Storage → SQLite preferences[activity.history]`
+
+- Proxy React yang sebelumnya membuat log berdasarkan panggilan bridge dihapus. Frontend tidak lagi menciptakan riwayat native atau mengirim event log buatan sendiri.
+- Backend mencatat operasi dari enum tertutup: pickWorkspace, activateRecent, listDirectory, readText, setLocale, createSession, startTurn, stopTurn, terminalStart, terminalClose, projectChanges, openProjectPreview, setShellPreferences.
+- Maksimal 100 entri terbaru, snapshot JSON dibatasi 32 KiB dan divalidasi kembali saat dibaca. Setiap entri hanya UUID event, waktu epoch milidetik, operasi tetap, dan boolean hasil. Tidak ada argumen, path, pesan, perintah shell, hasil file, API key, atau diagnostik OS.
+- Data tersimpan di SQLite yang sama tanpa migrasi skema, sehingga desainnya bertahan setelah renderer/aplikasi dibuka kembali. Perilaku persistence Rust masih perlu dibuktikan lewat native test; test SQL aktual sudah membuktikan query read/upsert/clear bertahan setelah database dibuka ulang.
+- Read/clear Activity dilindungi permission `activity-history`, hanya untuk jendela `main`. Tidak ada command IPC append/log bebas. Preview remote tidak diberi capability ini.
+- Operasi polling, input/resize terminal, pengelolaan key, dan pembacaan history tidak dicatat. Ini bukan transkrip terminal atau daftar lengkap seluruh IPC.
+- Pencatatan best-effort: kegagalan menyimpan log tidak mengubah hasil operasi utama atau memicu replay. Karena itu riwayat ini **bukan audit keamanan yang dijamin lengkap**. Penulisan log bisa menambah latensi operasi SQLite.
+- Clear menghapus hanya key `activity.history`. Gagal clear tidak menghapus daftar lokal secara optimistis. Clear sukses diikuti readback; operasi lain yang berjalan bersamaan bisa menghasilkan entri baru setelah clear.
+- Tidak ada polling Activity otomatis; pembukaan tab dan tombol muat ulang mengambil data terbaru. Request usang setelah bridge berubah/panel ditutup diabaikan.
+- Preview browser contoh mengembalikan daftar kosong dengan label eksplisit, bukan mengaku membaca perangkat.
+
+### Bukti lokal
+
+- ✅ 95 test Vitest, termasuk enam test panel Activity dan kontrak IPC tanpa payload log.
+- ✅ 28 test SQL/recovery/ACL, termasuk query Activity produksi dan main-only permission.
+- ✅ Tiga test runner Node, format, lint, typecheck, production build.
+- ✅ 43 test browser E2E dijalankan ulang; stub IPC homepage kini menyediakan get/clear Activity dari state backend sintetis.
+- ⏳ Test Rust baru untuk batas 100, persistence/reopen, clear yang menjaga preferensi lain, serta data rusak belum dieksekusi. Formatting/parsing WASM bukan typecheck.
+- ⏳ Aplikasi desktop terpasang Windows/Linux, credential store dan provider nyata belum diuji pada batch ini.
+
+## Matriks koneksi lainnya
+
+| Area                                    | Koneksi kode                           | Verifikasi/batas                                                    |
+| --------------------------------------- | -------------------------------------- | ------------------------------------------------------------------- |
+| Workspace/file reader                   | IPC ke capability workspace Rust       | Listing berbatas; verifikasi perubahan Rust terbaru tertunda        |
+| Sesi/riwayat/bahasa                     | IPC ke SQLite                          | Unit/SQL lulus; bukan bukti WebView native                          |
+| Provider/key/catalog                    | Handler dan OS-store backend tersedia  | Tidak ada uji key/provider nyata baru                               |
+| Chat/stream/Stop                        | Coordinator/ticket backend tersedia    | Browser memakai stub; provider nyata belum diverifikasi             |
+| Terminal                                | IPC PTY/ConPTY tersedia                | Input native bukan sandbox; perubahan terbaru belum lulus test Rust |
+| Git Changes                             | Inspeksi Git backend read-only         | Tidak melakukan stage/commit/write                                  |
+| Preview aplikasi                        | Membuka jendela preview tanpa main IPC | Dev server masih dijalankan sendiri melalui terminal                |
+| Static HTML preview                     | Render scriptless sandboxed lokal      | Sengaja bukan browser aplikasi penuh; aset relatif belum dimuat     |
+| Activity                                | ✅ UI → IPC → backend-recorded SQLite  | Native end-to-end masih tertunda                                    |
+| Demo read approval/apply/check          | Hanya fixture                          | **Belum terhubung ke operasi produksi**                             |
+| Tool model otomatis: baca/tulis/command | Belum terimplementasi secara produksi  | Jangan mengaktifkan hanya dengan mengganti flag demo                |
+| Lifecycle dev server otomatis           | Belum terimplementasi                  | Tidak ada deteksi/eksekusi script proyek otomatis                   |
+
+## Pekerjaan yang masih diperlukan untuk tool produksi
+
+1. Proposal harus dibuat backend dan terikat turn, sesi, project capability, dan snapshot file; renderer/model tidak boleh memilih root ambient.
+2. Persetujuan harus sekali pakai dan spesifik terhadap tindakan yang ditampilkan; perubahan file setelah review wajib membatalkan apply. Demo diff bukan proposal produksi.
+3. Apply perlu penggantian file yang aman terhadap symlink/race, perlindungan file sensitif, batas ukuran, dan penanganan kegagalan parsial yang dapat diuji di Windows/Linux.
+4. Command/check membutuhkan executable/dialect tervalidasi, konfirmasi hak host, pembatasan output/deadline, kill/process ownership, serta larangan replay setelah hasil tidak pasti.
+5. Integrasi protokol tool provider dan lifecycle cancellation/recovery harus ditest sebelum model boleh mengusulkan eksekusi. Penolakan tool pada adapter sekarang tidak dicabut pada batch ini.
+6. Dev-server lifecycle otomatis perlu pemilihan perintah eksplisit, ownership proses, dan penutupan server; jangan menjalankan package scripts dari proyek tanpa persetujuan.
+
+Tidak ada klaim seluruh frontend telah terhubung ke backend nyata. Batch ini menyelesaikan koneksi Activity, bukan menyalakan otomatisasi edit/command AI yang belum mempunyai batas keamanan produksi.

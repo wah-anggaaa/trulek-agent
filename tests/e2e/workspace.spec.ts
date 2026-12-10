@@ -1455,6 +1455,7 @@ for (const width of [900, 1568]) {
             resizes: [] as unknown[],
             closes: 0,
             previews: [] as unknown[],
+            activity: [] as { id: string; timeMs: number; operation: string; ok: boolean }[],
             turns: [] as string[],
             terminals: [] as unknown[],
             acked: false,
@@ -1469,7 +1470,11 @@ for (const width of [900, 1568]) {
                 case 'activate_recent':
                   return project
                 case 'list_directory':
-                  return [{ name: 'index.html', path: 'index.html', kind: 'file' }]
+                  return {
+                    entries: [{ name: 'index.html', path: 'index.html', kind: 'file' }],
+                    truncated: false,
+                    skippedEntries: 0,
+                  }
                 case 'read_text':
                   return {
                     path: 'index.html',
@@ -1570,8 +1575,19 @@ for (const width of [900, 1568]) {
                     diff: 'diff --git a/index.html b/index.html\n-previous\n+homepage fixture',
                     diffUnavailable: false,
                   }
+                case 'get_activity':
+                  return [...state.activity]
+                case 'clear_activity':
+                  state.activity = []
+                  return
                 case 'open_project_preview':
                   state.previews.push(args)
+                  state.activity.unshift({
+                    id: 'synthetic-activity',
+                    timeMs: Date.now(),
+                    operation: 'openProjectPreview',
+                    ok: true,
+                  })
                   return
                 default:
                   throw { code: 'unavailable', message: 'RAW_FIXTURE_ERROR_MUST_NOT_RENDER' }

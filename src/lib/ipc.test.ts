@@ -65,6 +65,24 @@ describe('IPC adapter contract (not native integration)', () => {
       ['pending_turns'],
     ])
   })
+  it('preserves directory truncation and skipped-entry metadata', async () => {
+    mocked.native = true
+    const listing = { entries: [], truncated: true, skippedEntries: 3 }
+    mocked.invoke.mockResolvedValueOnce(listing)
+    const bridge = await createBridge()
+    expect(await bridge.listDirectory('p1', 'large')).toEqual(listing)
+    expect(mocked.invoke).toHaveBeenCalledExactlyOnceWith('list_directory', {
+      projectId: 'p1',
+      path: 'large',
+    })
+  })
+  it('uses backend-owned activity read/clear commands without renderer log payloads', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    await api.getActivity()
+    await api.clearActivity()
+    expect(mocked.invoke.mock.calls).toEqual([['get_activity'], ['clear_activity']])
+  })
   it('passes custom metadata explicitly without changing key targets to model IDs', async () => {
     mocked.native = true
     const bridge = await createBridge(),

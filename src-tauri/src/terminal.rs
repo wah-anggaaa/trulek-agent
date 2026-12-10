@@ -46,10 +46,34 @@ pub struct TerminalPoll {
     pub exit_code: Option<i32>,
     pub done: bool,
 }
+/// Fail closed for the lifetime of a terminal after any uncertain write.
+/// A renderer reload must not re-enable a partially delivered command.
+struct InputWriter<W> {
+    writer: W,
+    failed: bool,
+}
+impl<W: Write> InputWriter<W> {
+    fn send(&mut self, data: &str) -> Result<()> {
+        if self.failed {
+            return Err(AppError::new("invalid_state"));
+        }
+        if data.len() > 4096 {
+            return Err(AppError::new("too_large"));
+        }
+        // Never write_all/retry: an error can follow partial OS delivery.
+        match self.writer.write(data.as_bytes()) {
+            Ok(written) if written == data.len() => Ok(()),
+            _ => {
+                self.failed = true;
+                Err(AppError::new("io"))
+            }
+        }
+    }
+}
 struct Entry {
     info: TerminalInfo,
     pty: Pty,
-    writer: std::fs::File,
+    writer: InputWriter<std::fs::File>,
     output: Arc<Mutex<Output>>,
     #[cfg(unix)]
     stop: Arc<std::sync::atomic::AtomicBool>,
@@ -80,6 +104,20 @@ impl Terminals {
         }
         size(cols, rows)?;
         let selection = selection.unwrap_or(db.shell_preferences()?.terminal);
+        self.start_selected(project_id, cwd, selection, cols, rows)
+    }
+    pub fn start_selected(
+        &mut self,
+        project_id: &str,
+        cwd: &Path,
+        selection: ShellSelection,
+        cols: u16,
+        rows: u16,
+    ) -> Result<TerminalInfo> {
+        if self.entries.len() >= 4 {
+            return Err(AppError::new("busy"));
+        }
+        size(cols, rows)?;
         let (path, dialect) = crate::shell::resolve_selection(&selection)?;
         let (pty, mut reader, writer) = Pty::spawn(&path, dialect, cwd, cols, rows)?;
         let id = uuid::Uuid::new_v4().to_string();
@@ -145,7 +183,10 @@ impl Terminals {
             Entry {
                 info: info.clone(),
                 pty,
-                writer,
+                writer: InputWriter {
+                    writer,
+                    failed: false,
+                },
                 output,
                 #[cfg(unix)]
                 stop,
@@ -200,12 +241,7 @@ impl Terminals {
         if e.pty.status()?.is_some() {
             return Err(AppError::new("invalid_state"));
         }
-        // One attempt; never retry/replay keystrokes after an uncertain native error.
-        let written = e.writer.write(data.as_bytes())?;
-        if written != data.len() {
-            return Err(AppError::new("io"));
-        }
-        Ok(())
+        e.writer.send(data)
     }
     pub fn resize(&mut self, id: &str, cols: u16, rows: u16) -> Result<()> {
         size(cols, rows)?;
@@ -235,6 +271,84 @@ fn size(cols: u16, rows: u16) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct FaultWriter {
+        calls: usize,
+        delivered: Vec<u8>,
+        error: Option<std::io::ErrorKind>,
+        short: bool,
+    }
+    impl Write for FaultWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.calls += 1;
+            if let Some(error) = self.error {
+                return Err(std::io::Error::from(error));
+            }
+            let count = if self.short {
+                bytes.len() / 2
+            } else {
+                bytes.len()
+            };
+            self.delivered.extend_from_slice(&bytes[..count]);
+            Ok(count)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            panic!("input must not flush/retry");
+        }
+    }
+    #[test]
+    fn partial_write_latches_failure_without_replay() {
+        let mut input = InputWriter {
+            writer: FaultWriter {
+                calls: 0,
+                delivered: Vec::new(),
+                error: None,
+                short: false,
+            },
+            failed: false,
+        };
+        input.send("first").unwrap();
+        input.writer.short = true;
+        assert_eq!(input.send("second").unwrap_err().code, "io");
+        assert_eq!(input.writer.delivered, b"firstsec");
+        assert_eq!(input.send("never sent").unwrap_err().code, "invalid_state");
+        assert_eq!(input.writer.calls, 2);
+    }
+    #[test]
+    fn write_errors_including_backpressure_are_not_retried() {
+        for error in [
+            std::io::ErrorKind::WouldBlock,
+            std::io::ErrorKind::Interrupted,
+            std::io::ErrorKind::BrokenPipe,
+        ] {
+            let mut input = InputWriter {
+                writer: FaultWriter {
+                    calls: 0,
+                    delivered: Vec::new(),
+                    error: Some(error),
+                    short: false,
+                },
+                failed: false,
+            };
+            assert_eq!(input.send("command").unwrap_err().code, "io");
+            assert!(input.send("command").is_err());
+            assert_eq!(input.writer.calls, 1);
+        }
+    }
+    #[test]
+    fn oversize_input_does_not_write_or_latch_uncertainty() {
+        let mut input = InputWriter {
+            writer: FaultWriter {
+                calls: 0,
+                delivered: Vec::new(),
+                error: None,
+                short: false,
+            },
+            failed: false,
+        };
+        assert_eq!(input.send(&"x".repeat(4097)).unwrap_err().code, "too_large");
+        assert_eq!(input.writer.calls, 0);
+        input.send("valid").unwrap();
+    }
     #[test]
     fn invalid_sizes_and_unknown_handles_do_not_spawn() {
         let mut t = Terminals::default();

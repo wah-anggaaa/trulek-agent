@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
-  Entry,
+  DirectoryListing,
+  ActivityEntry,
   ShellSettings,
   TerminalInfo,
   TerminalPoll,
@@ -20,6 +21,8 @@ import type {
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
+  getActivity: () => invoke<ActivityEntry[]>('get_activity'),
+  clearActivity: () => invoke<void>('clear_activity'),
   terminalStart: (projectId, selection, cols, rows, confirmed) =>
     invoke<TerminalInfo>('terminal_start', { projectId, selection, cols, rows, confirmed }),
   terminalList: () => invoke<TerminalInfo[]>('terminal_list'),
@@ -37,7 +40,8 @@ const nativeBridge: WorkspaceBridge = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   pickWorkspace: () => invoke<Project | null>('pick_workspace'),
   activateRecent: (id) => invoke<Project>('activate_recent', { id }),
-  listDirectory: (projectId, path) => invoke<Entry[]>('list_directory', { projectId, path }),
+  listDirectory: (projectId, path) =>
+    invoke<DirectoryListing>('list_directory', { projectId, path }),
   readText: (projectId, path) => invoke<TextFile>('read_text', { projectId, path }),
   setLocale: (locale: Locale) => invoke<void>('set_locale', { locale }),
   credentialPolicy: () => invoke<CredentialPolicy>('credential_policy'),
@@ -75,6 +79,8 @@ export async function createBridge(): Promise<WorkspaceBridge> {
   }
   return {
     environment: 'unavailable',
+    getActivity: unavailable,
+    clearActivity: unavailable,
     terminalStart: unavailable,
     terminalList: unavailable,
     terminalPoll: unavailable,

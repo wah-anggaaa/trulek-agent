@@ -65,6 +65,8 @@ export function createPreviewBridge(
   return {
     fileChatDemo,
     environment: 'fixture',
+    getActivity: async () => [],
+    clearActivity: async () => {},
     terminalStart: async () => {
       throw { code: 'unavailable' }
     },
@@ -283,7 +285,7 @@ export function createPreviewBridge(
         public: [],
       }
       if (!(path in rows)) throw { code: 'not_found' }
-      return rows[path]
+      return { entries: rows[path], truncated: false, skippedEntries: 0 }
     },
     readText: async (id, path) => {
       if (!opened || id !== project.id) throw { code: 'outside_workspace' }
