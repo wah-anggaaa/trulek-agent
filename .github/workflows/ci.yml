@@ -328,6 +328,6 @@ jobs:
           raw = pathlib.Path(sys.argv[1]).read_bytes()
           data = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
           print(f"::notice title=Candidate lock sha256::{hashlib.sha256(raw).hexdigest()}")
-          for offset in range(0, len(data), 3500):
-              print(f"::notice title=Candidate lock part {offset // 3500:03d}::{data[offset:offset+3500]}")
+          for offset in range(0, len(data), 12000):
+              print(f"::notice title=Candidate lock part {offset // 12000:03d}::{data[offset:offset+12000]}")
           PYCODE
