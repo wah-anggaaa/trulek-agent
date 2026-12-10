@@ -1425,7 +1425,7 @@ fixtures and existing production SQL tests. They do not certify installed-app
 IPC/keychain/persistence/network operation. The UI/integration slice is complete;
 secure credential activation and live Send/stream/Stop integration are not.
 
-## R15 — explicit ownership lease release, pending Rust CI
+## R15 — explicit ownership lease release
 
 Investigated CI48546438641 Linux headless failure at chat.rs:2088: immediate
 reopen after dropping an idle exclusive runtime returned `busy`. The unchanged
@@ -1457,7 +1457,15 @@ verify cancellation/public owner drop does not unlock while a cloned Control
 still retains the lease. Existing real-child exclusion/crash recovery and
 noncooperating-worker tests remain unchanged. Local Cargo is absent; WASM rustfmt
 is only preparatory formatting, not canonical Cargo/test/Clippy validation.
-Windows/Linux headless and native CI must validate the Rust change before marking
-this slice verified. Credential entry, transport activation, streaming UI and
+At source a4460b2, CI48548984213 headless Linux/Windows pass, including canonical
+fmt, the full tests with both new regressions, strict Clippy and lockfile guards.
+Native Linux passes tests, isolated Secret Service lifecycle, strict Clippy, audit
+and deb/AppImage packaging. Native Windows also passes headless/native tests, ephemeral credential lifecycle,
+strict Clippy, pinned audit-tool build, dependency audit, NSIS packaging, artifact
+uploads and lock guards. **All five jobs in CI48548984213 are SUCCESS** at source
+a4460b2; this documents that exact source, not a later documentation-only run.
+Local build/typecheck/lint/format,
+unit29/browser23/SQL23/diff pass. No local Rust test pass is claimed.
+Credential entry, transport activation, streaming UI and
 installed-native/manual/compliance release gates remain unfinished. No new IPC,
 activation, dependency, schema, merge, release or deploy.

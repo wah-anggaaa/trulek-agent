@@ -988,5 +988,11 @@ lease boundary. Unlock occurs only on the final lease drop, including failure
 paths before runtime construction; active/detached worker Controls retain their
 locks. No timeout/retry policy change or weakened assertions. Added two
 synchronization-free duplicate-descriptor/control-clone regressions and retained
-existing real-child and stuck-worker tests. Rust CI verification is pending;
-local Cargo remains absent. No live provider/secret IPC, merge/release/deploy.
+existing real-child and stuck-worker tests. CI48548984213 at a4460b2 now passes both headless Windows/Linux jobs
+(canonical fmt/full tests/strict Clippy/lock guard) and frontend. Native Linux also
+passes tests/Secret Service lifecycle/Clippy/audit/deb+AppImage packaging; native
+Windows passes tests/credential lifecycle/Clippy/audit/NSIS packaging. **All five
+jobs SUCCESS** on source a4460b2, including artifact uploads and lock guards.
+This result is for that source, not a subsequent documentation-only run.
+Local build/typecheck/lint/format, unit29/browser23/SQL23/diff
+pass. Local Cargo remains absent. No live provider/secret IPC, merge/release/deploy.

@@ -401,5 +401,8 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Implement last-Arc explicit unlock, including failed storage/recovery construction paths.
 - [x] Add deterministic duplicate-descriptor/shared-exclusive and retained-Control regressions.
 - [x] Keep acquisition fail-closed, stuck-worker retention and existing process tests unchanged.
-- [ ] Rust regression execution, canonical Cargo fmt/strict Clippy and native Windows/Linux checks on changed source: CI pending; no local Cargo.
+- [x] Source a4460b2/CI48548984213: both headless Linux/Windows pass full Rust tests (including both new regressions), canonical fmt, strict Clippy and lockfile guards.
+- [x] Same run: frontend and native Linux tests/credential lifecycle/Clippy/audit/deb+AppImage pass; native Windows tests/credential lifecycle/Clippy pass.
+- [x] Source a4460b2/CI48548984213 ALL5 SUCCESS, including Windows pinned audit-tool build, dependency audit, NSIS packaging, artifacts and lock guards. Evidence is for that source, not a later docs-only run.
+- [x] Local build/typecheck/lint/format, unit29/browser23/SQL23/diff pass; no local Cargo test pass claimed.
 - [ ] Exact original CI interleaving unproven; installed-native/live credential/transport/release gates unchanged.
