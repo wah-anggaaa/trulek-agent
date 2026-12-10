@@ -1,6 +1,6 @@
 use super::{
     provider::{Chunk, Context, Control, Failure, Provider},
-    Turn, MAX_OUTPUT_BYTES,
+    OwnershipLock, Turn, MAX_OUTPUT_BYTES,
 };
 use crate::{
     error::{AppError, Result},
@@ -150,8 +150,12 @@ fn run_prepared(
 // backend, no second HTTP server, and no new frontend/native command in this slice.
 use std::{
     collections::HashMap,
+    fs::OpenOptions,
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -164,10 +168,17 @@ struct ActiveTurn {
 struct RuntimeInner {
     path: PathBuf,
     active: Mutex<HashMap<String, ActiveTurn>>,
+    closed: AtomicBool,
+    recovered: usize,
+    // Held by every worker's Arc,not just the public handle. Never unlink this file.
+    ownership: Arc<OwnershipLock>,
 }
 
 /// One headless runtime, bounded to four active provider turns. Multiple runtime/process instances
-/// still rely on the database unique running-turn index; no global crash recovery here.
+/// opened with `open` share a cooperative sidecar lock and never recover globally.
+/// `open_owned` requires an exclusive lock BEFORE migration/recovery. All workers
+/// retain that lock even after the public runtime is dropped. Low-level Storage
+/// writers do not participate:these are trusted backend APIs,not a security sandbox.
 /// Event sinks must be nonblocking. Neither a stuck sink nor provider can be forcibly killed.
 pub struct ChatRuntime {
     inner: Arc<RuntimeInner>,
@@ -188,6 +199,15 @@ pub struct TurnHandle {
 impl TurnHandle {
     pub fn cancel(&self) {
         self.control.cancel();
+    }
+    /// Nonblocking observation only;does not release/consume ownership. Read at
+    /// most once after Some;the coordinator caches the result until explicit ack.
+    pub fn try_result(&self) -> Option<Result<Turn>> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(AppError::new("backend_failed"))),
+        }
     }
     /// Ok(Turn), including failed/cancelled turns, acknowledges reservation release.
     /// backend_cleanup_failed means cleanup could not be confirmed. A wait timeout
@@ -251,18 +271,105 @@ impl Drop for WorkerReservation {
     }
 }
 impl ChatRuntime {
-    /// `path` must come from trusted app-data setup, never directly from the renderer.
+    /// Trusted app-data path only. Shared ownership,NO restart recovery;preserved
+    /// for headless/low-level callers. Conflicts with an exclusive owned runtime.
     pub fn open(path: &Path) -> Result<Self> {
-        // Validate/migrate once before accepting work. Every worker gets its own
-        // connection, avoiding a global lock during provider I/O.
-        drop(Storage::open(path)?);
-        let path = path.canonicalize()?;
+        Self::open_inner(path, false)
+    }
+    /// Acquire exclusive cooperative ownership before migration/recovery. Recovery
+    /// failure returns no runtime and releases the lock;never steal based on PID,
+    /// timestamp,timeout or an apparently abandoned running row.
+    pub fn open_owned(path: &Path) -> Result<Self> {
+        Self::open_inner(path, true)
+    }
+    fn open_inner(path: &Path, exclusive: bool) -> Result<Self> {
+        let path = match std::fs::symlink_metadata(path) {
+            Ok(_) => path.canonicalize()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new("."));
+                parent.canonicalize()?.join(
+                    path.file_name()
+                        .ok_or_else(|| AppError::new("invalid_request"))?,
+                )
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let mut name = path.as_os_str().to_os_string();
+        name.push(".owner.lock");
+        let lock_path = PathBuf::from(name);
+        if let Ok(meta) = std::fs::symlink_metadata(&lock_path) {
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                return Err(AppError::new("io"));
+            }
+        }
+        // Protected local app-data directory is a precondition. Never truncate,
+        // delete/recreate or put PID/paths/secrets in this persistent sidecar.
+        let ownership = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path)?;
+        let lock = if exclusive {
+            ownership.try_lock()
+        } else {
+            ownership.try_lock_shared()
+        };
+        lock.map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => AppError::new("busy"),
+            _ => AppError::new("io"),
+        })?;
+        let ownership = OwnershipLock::from_locked_file(ownership);
+        let store = Storage::open(&path)?;
+        let recovered = if exclusive {
+            store.interrupt_orphaned_turns()?
+        } else {
+            0
+        };
+        drop(store);
         Ok(Self {
             inner: Arc::new(RuntimeInner {
                 path,
                 active: Mutex::new(HashMap::new()),
+                closed: AtomicBool::new(false),
+                recovered,
+                ownership: Arc::new(ownership),
             }),
         })
+    }
+    pub fn recovered_count(&self) -> usize {
+        self.inner.recovered
+    }
+    /// Close admission and request cancellation without joining native/provider
+    /// work. Return active count,NOT a promise of completed shutdown. Workers keep
+    /// the ownership lock until their actual exit,including noncooperating calls.
+    pub fn shutdown(&self) -> Result<usize> {
+        let active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| AppError::new("busy"))?;
+        self.inner.closed.store(true, Ordering::Release);
+        for turn in active.values() {
+            turn.control.cancel();
+        }
+        Ok(active.len())
+    }
+    /// Cancel without closing admission. Coordinator serializes mutation/restart
+    /// admission separately;this does not release live reservations or join.
+    pub fn cancel_all(&self) -> Result<usize> {
+        let active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| AppError::new("busy"))?;
+        for turn in active.values() {
+            turn.control.cancel();
+        }
+        Ok(active.len())
     }
     pub fn active_count(&self) -> Result<usize> {
         Ok(self
@@ -326,12 +433,19 @@ impl ChatRuntime {
         timeout: Duration,
         mut emit: impl FnMut(Event) + Send + 'static,
     ) -> Result<TurnHandle> {
-        let control = Control::new(timeout).ok_or_else(|| AppError::new("invalid_request"))?;
+        // Control clones retained by detached HTTP/native transport work must
+        // keep the OS lock too,even AFTER the turn worker has acknowledged cancel.
+        let control = Control::new(timeout)
+            .ok_or_else(|| AppError::new("invalid_request"))?
+            .retain_owner(Arc::clone(&self.inner.ownership));
         let mut active = self
             .inner
             .active
             .lock()
             .map_err(|_| AppError::new("busy"))?;
+        if self.inner.closed.load(Ordering::Acquire) {
+            return Err(AppError::new("backend_closed"));
+        }
         if active.contains_key(session_id) || active.len() >= MAX_ACTIVE_TURNS {
             return Err(AppError::new("busy"));
         }
@@ -363,34 +477,45 @@ impl ChatRuntime {
                     released: false,
                 };
                 let mut terminal = None;
-                let result = run_prepared(
-                    &mut store,
-                    prepared,
-                    provider.as_ref(),
-                    &worker_control,
-                    |event| {
-                        if matches!(
-                            event.kind,
-                            EventKind::TurnCompleted
-                                | EventKind::TurnCancelled
-                                | EventKind::TurnFailed { .. }
-                        ) {
-                            terminal = Some(event);
-                        } else {
-                            emit(event);
-                        }
-                    },
-                );
-                // Provider/stream resources have returned before reservation cleanup.
-                // Publish the terminal notification only after the slot is reusable.
-                drop(provider);
-                drop(store);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let result = run_prepared(
+                        &mut store,
+                        prepared,
+                        provider.as_ref(),
+                        &worker_control,
+                        |event| {
+                            if matches!(
+                                event.kind,
+                                EventKind::TurnCompleted
+                                    | EventKind::TurnCancelled
+                                    | EventKind::TurnFailed { .. }
+                            ) {
+                                terminal = Some(event);
+                            } else {
+                                emit(event);
+                            }
+                        },
+                    );
+                    // Provider/stream resources have returned before reservation cleanup.
+                    // Publish the terminal notification only after the slot is reusable.
+                    drop(provider);
+                    drop(store);
+                    result
+                }))
+                .unwrap_or_else(|_| Err(AppError::new("backend_failed")));
                 let cleanup = reservation.release(result.is_err());
                 drop(reservation);
                 let result = match cleanup {
                     Ok(()) => {
-                        if let Some(event) = terminal {
-                            emit(event);
+                        if let Some(event) = terminal.filter(|_| result.is_ok()) {
+                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                emit(event)
+                            }))
+                            .is_err()
+                            {
+                                let _ = sender.send(Err(AppError::new("backend_failed")));
+                                return;
+                            }
                         }
                         result
                     }
@@ -416,12 +541,325 @@ impl ChatRuntime {
 }
 impl Drop for ChatRuntime {
     fn drop(&mut self) {
-        // No blocking join on the UI thread. Cancellation is cooperative; a live
-        // non-cooperating provider continues holding its DB running-turn guard.
-        if let Ok(active) = self.inner.active.lock() {
-            for turn in active.values() {
-                turn.control.cancel();
+        // No join. Inner and cooperative ownership survive until all workers exit.
+        let _ = self.shutdown();
+    }
+}
+
+/// App-owned lifecycle boundary. Trusted Rust injection only;no renderer paths,
+/// custom endpoints,activation switches or providers enter this constructor.
+pub mod service {
+    use super::*;
+    use crate::chat::{
+        credentials::{CredentialLease, CredentialStore, CredentialVault, Secret},
+        provider::{ProviderConfig, ProviderPreset, TextStream},
+        MAX_INPUT_BYTES,
+    };
+    const MAX_TICKETS: usize = 4;
+    const POLL_EVENTS: usize = 32;
+    /// build must be local/bounded;network belongs in Provider::open on a worker.
+    /// Native production deliberately installs DisabledTransport,not HTTP yet.
+    pub trait TransportFactory: Send + Sync {
+        fn enabled(&self) -> bool;
+        fn build(
+            &self,
+            lease: CredentialLease,
+        ) -> std::result::Result<Box<dyn Provider + Send>, Failure>;
+    }
+    pub struct DisabledTransport;
+    impl TransportFactory for DisabledTransport {
+        fn enabled(&self) -> bool {
+            false
+        }
+        fn build(
+            &self,
+            _: CredentialLease,
+        ) -> std::result::Result<Box<dyn Provider + Send>, Failure> {
+            Err(Failure::Unavailable)
+        }
+    }
+    struct Lifecycle {
+        epoch: Arc<AtomicBool>,
+        blocked: bool,
+    }
+    struct Pending {
+        handle: TurnHandle,
+        events: mpsc::Receiver<Event>,
+        outcome: Option<Completion>,
+    }
+    impl Pending {
+        fn refresh(&mut self) {
+            if self.outcome.is_none() {
+                self.outcome = self.handle.try_result().map(|r| match r {
+                    Ok(turn) => Completion::Finished { turn },
+                    Err(error) => Completion::Failed { code: error.code },
+                });
             }
+        }
+    }
+    #[derive(Clone, Debug, Serialize)]
+    #[serde(tag = "status", rename_all = "snake_case")]
+    pub enum Completion {
+        Finished { turn: Turn },
+        Failed { code: &'static str },
+    }
+    #[derive(Debug, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Poll {
+        pub events: Vec<Event>,
+        pub outcome: Option<Completion>,
+    }
+    #[derive(Debug, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Status {
+        pub config: Option<ProviderConfig>,
+        /// Compile-time/backend construction policy,NOT keychain readiness.
+        pub live_enabled: bool,
+        pub blocked: bool,
+        pub closed: bool,
+        pub recovered_turns: usize,
+        pub pending_tickets: usize,
+    }
+    /// Never format this object:store/factory may contain secret state.
+    pub struct Coordinator<S: CredentialStore, F: TransportFactory> {
+        runtime: ChatRuntime,
+        vault: CredentialVault<S>,
+        factory: F,
+        lifecycle: Mutex<Lifecycle>,
+        pending: Mutex<HashMap<String, Pending>>,
+        closed: Arc<AtomicBool>,
+    }
+    struct GuardedProvider {
+        provider: Box<dyn Provider + Send>,
+        epoch: Arc<AtomicBool>,
+        shutdown: Arc<AtomicBool>,
+    }
+    struct GuardedStream {
+        stream: Box<dyn TextStream>,
+        control: Control,
+    }
+    impl Provider for GuardedProvider {
+        fn open(
+            &self,
+            context: &Context,
+            control: &Control,
+        ) -> std::result::Result<Box<dyn TextStream>, Failure> {
+            let guarded = control
+                .guarded(self.epoch.clone())
+                .guarded(self.shutdown.clone());
+            guarded.check()?;
+            let stream = self.provider.open(context, &guarded)?;
+            guarded.check()?;
+            Ok(Box::new(GuardedStream {
+                stream,
+                control: guarded,
+            }))
+        }
+    }
+    impl TextStream for GuardedStream {
+        fn next(&mut self, control: &Control) -> std::result::Result<Chunk, Failure> {
+            control.check()?;
+            self.control.check()?;
+            let result = self.stream.next(&self.control);
+            control.check()?;
+            self.control.check()?;
+            result
+        }
+    }
+    fn valid_id(id: &str) -> Result<()> {
+        if id.is_empty() || id.len() > 64 || id.contains('\0') {
+            Err(AppError::new("invalid_request"))
+        } else {
+            Ok(())
+        }
+    }
+    impl<S: CredentialStore, F: TransportFactory> Coordinator<S, F> {
+        pub fn open(path: &Path, store: S, factory: F) -> Result<Self> {
+            Ok(Self {
+                runtime: ChatRuntime::open_owned(path)?,
+                vault: CredentialVault::new(store),
+                factory,
+                lifecycle: Mutex::new(Lifecycle {
+                    epoch: Arc::new(AtomicBool::new(false)),
+                    blocked: false,
+                }),
+                pending: Mutex::new(HashMap::new()),
+                closed: Arc::new(AtomicBool::new(false)),
+            })
+        }
+        fn gate(&self) -> Result<std::sync::MutexGuard<'_, Lifecycle>> {
+            let guard = self
+                .lifecycle
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            Ok(guard)
+        }
+        pub fn status(&self) -> Result<Status> {
+            // Status is also nonblocking with respect to management operations.
+            let state = self
+                .lifecycle
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?;
+            let pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            Ok(Status {
+                config: Storage::open(&self.runtime.inner.path)?.provider_config()?,
+                live_enabled: self.factory.enabled(),
+                blocked: state.blocked,
+                closed: self.closed.load(Ordering::Acquire),
+                recovered_turns: self.runtime.recovered_count(),
+                pending_tickets: pending.len(),
+            })
+        }
+        fn mutate(
+            &self,
+            operation: impl FnOnce(&CredentialVault<S>, &mut Storage) -> Result<()>,
+        ) -> Result<()> {
+            let mut state = self.gate()?;
+            // Fail closed even if storage/native write fails. No automatic retry
+            // or fresh admission until a subsequent explicit mutation succeeds.
+            state.blocked = true;
+            state.epoch.store(true, Ordering::Release);
+            self.runtime.cancel_all()?;
+            self.vault
+                .revoke_all()
+                .map_err(|e| AppError::new(e.code()))?;
+            let mut db = Storage::open(&self.runtime.inner.path)?;
+            operation(&self.vault, &mut db)?;
+            state.epoch = Arc::new(AtomicBool::new(false));
+            state.blocked = false;
+            Ok(())
+        }
+        pub fn set_config(&self, config: ProviderConfig) -> Result<()> {
+            self.mutate(|_, db| db.set_provider_config(&config))
+        }
+        pub fn clear_config(&self) -> Result<()> {
+            self.mutate(|_, db| db.clear_provider_config())
+        }
+        /// Shared revocation path for trusted callers and validated fixed-preset
+        /// native management IPC. Never returns a secret or enables transport.
+        pub fn replace_key(&self, preset: ProviderPreset, secret: Secret) -> Result<()> {
+            self.mutate(|vault, _| {
+                vault
+                    .replace(preset, secret)
+                    .map_err(|e| AppError::new(e.code()))
+            })
+        }
+        pub fn delete_key(&self, preset: ProviderPreset) -> Result<()> {
+            self.mutate(|vault, _| vault.delete(preset).map_err(|e| AppError::new(e.code())))
+        }
+        pub fn start(&self, session_id: &str, text: &str, timeout: Duration) -> Result<TurnTicket> {
+            valid_id(session_id)?;
+            if text.trim().is_empty()
+                || text.len() > MAX_INPUT_BYTES
+                || text.contains('\0')
+                || Control::new(timeout).is_none()
+            {
+                return Err(AppError::new("invalid_request"));
+            }
+            let state = self.gate()?;
+            if state.blocked {
+                return Err(AppError::new("provider_unavailable"));
+            }
+            // Disabled production returns BEFORE touching native store/history.
+            if !self.factory.enabled() {
+                return Err(AppError::new("provider_unavailable"));
+            }
+            let mut pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            if pending.len() >= MAX_TICKETS {
+                return Err(AppError::new("busy"));
+            }
+            let config = Storage::open(&self.runtime.inner.path)?
+                .provider_config()?
+                .ok_or_else(|| AppError::new("provider_unavailable"))?;
+            let lease = self
+                .vault
+                .resolve(config)
+                .map_err(|e| AppError::new(e.code()))?
+                .ok_or_else(|| AppError::new("provider_auth"))?;
+            let provider = self
+                .factory
+                .build(lease)
+                .map_err(|e| AppError::new(e.code()))?;
+            let provider = Box::new(GuardedProvider {
+                provider,
+                epoch: state.epoch.clone(),
+                shutdown: self.closed.clone(),
+            });
+            let (handle, events) = self
+                .runtime
+                .start_buffered(session_id, text, provider, timeout)?;
+            let ticket = handle.ticket.clone();
+            pending.insert(
+                ticket.turn_id.clone(),
+                Pending {
+                    handle,
+                    events,
+                    outcome: None,
+                },
+            );
+            Ok(ticket)
+        }
+        pub fn stop(&self, session_id: &str, turn_id: &str) -> Result<bool> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            self.runtime.stop(session_id, turn_id)
+        }
+        /// Recovery metadata only, bounded by MAX_TICKETS. Does not touch keys,
+        /// drain events, acknowledge results or infer worker completion.
+        pub fn pending_tickets(&self) -> Result<Vec<TurnTicket>> {
+            let pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            let mut tickets: Vec<_> = pending.values().map(|p| p.handle.ticket.clone()).collect();
+            tickets.sort_by(|a, b| a.turn_id.cmp(&b.turn_id));
+            Ok(tickets)
+        }
+        /// Pull-based native delivery,no per-turn forwarding threads/unbounded
+        /// webview push queue. At most4 tickets (INCLUDING completed-unacked),
+        /// 64frames per ticket,32events per poll. History/result is authoritative.
+        pub fn poll(&self, session_id: &str, turn_id: &str) -> Result<Poll> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            let mut pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            let p = pending
+                .get_mut(turn_id)
+                .filter(|p| p.handle.ticket.session_id == session_id)
+                .ok_or_else(|| AppError::new("not_found"))?;
+            let events = p.events.try_iter().take(POLL_EVENTS).collect();
+            p.refresh();
+            Ok(Poll {
+                events,
+                outcome: p.outcome.clone(),
+            })
+        }
+        /// Ack only after actual result receipt,not merely terminal-event receipt.
+        /// Explicitly discards any unread events;never releases a live worker.
+        pub fn acknowledge(&self, session_id: &str, turn_id: &str) -> Result<()> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            let mut pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            let p = pending
+                .get_mut(turn_id)
+                .filter(|p| p.handle.ticket.session_id == session_id)
+                .ok_or_else(|| AppError::new("not_found"))?;
+            p.refresh();
+            if p.outcome.is_none() {
+                return Err(AppError::new("busy"));
+            }
+            pending.remove(turn_id);
+            Ok(())
+        }
+        /// Does not acquire lifecycle/native-operation mutex;stop/shutdown remain
+        /// available while an OS key operation is blocked. No join or false drain.
+        pub fn shutdown(&self) -> Result<usize> {
+            self.closed.store(true, Ordering::Release);
+            self.runtime.shutdown()
+        }
+    }
+    impl<S: CredentialStore, F: TransportFactory> Drop for Coordinator<S, F> {
+        fn drop(&mut self) {
+            let _ = self.shutdown();
         }
     }
 }

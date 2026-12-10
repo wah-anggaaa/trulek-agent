@@ -4,16 +4,20 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **Backend 1 — source audit complete, foundation merge authorized.** Audit found a SQLite NULL/CHECK integrity defect; `f069fbc` fixes it with transactional schema 3 and regression tests. [Post-fix locked CI48397203925](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48397203925) passed all five Windows/Linux/frontend jobs at `11e5bca` (37 Rust chat tests, 23 direct SQL tests). User explicitly chose **“Merge fondasi; smoke wajib sebelum rilis”**: manual native smoke remains unperformed, now a mandatory pre-release gate rather than a claimed pass. Merge still requires green final HEAD checks; [PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) is the source of truth for merge status. No release, live provider, secrets or UI send is enabled. This is not a finished coding agent or a distribution-ready release.
+> **Backend 1 merged; Backend 2 integration remains gated.** [PR #1](https://github.com/wah-anggaaa/trulek-agent/pull/1) merged as `192ceb5`. [Draft PR #2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now includes owned desktop startup/recovery, a guarded config/key coordinator and bounded native turn polling. Credential-management feature source `354e22f` passed **all five jobs** in [CI48560580922](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48560580922), including Windows/Linux native compilation, tests, audit and packaging. Production installs **DisabledTransport** and a **write/delete-only management store** (Windows only; key reads are disabled everywhere): start fails closed before key reads or input persistence. Production sending stays disabled; renderer start/stream/Stop/poll/ack and ticket recovery are now wired behind backend policy, not live readiness. Actual installed-app IPC/manual smoke and full native notices/SBOM remain required before release. No PR2 merge/release/deploy authorized.
 
-TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird mark is original; no reference product assets are shipped.
+TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird silhouette was supplied by the project owner in `trulek-logo/trulek-bird-mark.svg`; its geometry is preserved, with palette-adapted color and app-icon framing. No reference product assets are shipped.
 
 ## This slice
 
-- Reference-aligned chat shell in Indonesian and English: compact top navigation, project sidebar, empty timeline and a bottom message composer. Draft text lives only in React memory (lost on reload); sending, attachments, model/agent selection and Terminal/Settings are visibly disabled until implemented. No fake agent responses or session history.
-- Workspace reader, keyboard-operable controls, collapsible navigation and Files panel (collapsed initially, opened after folder activation).
+- Reference-aligned chat shell in Indonesian and English: preserved palette and headerless center navigation, empty timeline and a bottom floating composer with a project/context strip. Independent icon-anchored expand/collapse panels open from the bottom-left (projects) and bottom-right (context); both reserve layout space and support pointer/keyboard resizing. Continuous 440ms ease-out transitions reverse from the current pose on a second click, with no paper distortion. Composer and panel bottoms share one baseline; borderless icon controls sit flush in open-panel footers, with icon-only controls whenever either panel is open. Panel rows/actions have no nested card styling, and the footer/language regions have no internal divider borders. Settings floats above the chat without layout reflow, with a working persisted language preference and keyboard/outside-click dismissal. TRULEK branding lives inside the left sidebar; its bottom row keeps only the collapse control, with no language picker, duplicate Settings shortcut or duplicate folder action. Settings is accessed from the center navigation. Language selection is available only inside the floating Settings dialog; no top-right controls or boxed header. Draft text lives only in React memory (lost on reload); production sending, attachments, agent selection and Terminal remain visibly disabled. The model control opens provider metadata settings; it does not activate inference. New or existing zero-message sessions leave the timeline completely blank, with no history heading or placeholder. Actual history, loading and safe errors remain visible when relevant. No fake agent responses or fabricated session history.
+- Workspace reader, keyboard-operable controls, Escape/focus restoration and reduced-motion support. Both panels start folded; explicit folder activation opens Files. Changes/Preview/Activity remain visibly unavailable, not simulated.
 - Native commands for folder selection, recent projects, relative directory browsing, bounded UTF-8 reading, and language preferences; transactional SQLite schema v3 (workspace metadata plus local chat sessions/turns).
-- Backend-only session/history commands and a bounded text-turn runner/provider contract are now written. **23 direct SQL tests pass locally; the Rust chat suite has 37 tests after the audit fix (current CI is authoritative).** Headless worker lifecycle and bounded event transport are added, but there is no real HTTP provider/credential store or native send/stop wiring yet; the UI remains unchanged and send stays disabled. See [backend checkpoint and limits](docs/backend.md).
+- Sectioned floating Settings (General, Provider & Model, Connection & Security, About) includes section search, validated preset/model save/clear with readback, dirty-edit preservation and local backend status. Native metadata persists through the existing Coordinator/SQLite commands; the explicit sample preview is memory-only. Metadata saved does **not** mean credentials, a model ID or network connectivity were verified. API-key save/delete is now available only on Windows desktop via a write/delete-only native store. Linux and web preview remain unavailable; provider connection tests and live key reads remain disabled.
+- Session creation/list/history now consume the existing native IPC commands. Sessions are explicitly read-only when created from this UI and scoped to the active project or genuinely projectless sessions. Lists/history page incrementally, ignore stale scope/selection results and render stored turns as plain text. At most 250 session rows and 200 turns / 2 MiB history text are displayed. Unsent draft text is not persisted or sent by creating/switching a session.
+- Windows-only credential management is wired through narrow fixed-preset native commands and Settings: masked uncontrolled input, explicit scoped deletion confirmation, bounded ASCII validation, zeroizing Rust-owned secret buffers and no secret readback. Successful mutation means OS acknowledgment only, not verified key/model/network. No app-managed SQLite/browser fallback; framework/JS/native copies and allocation/latency guarantees remain limited. Linux management remains disabled pending DBus/prompt review.
+- Turn lifecycle UI uses the native ticket contract: a single in-flight renderer admission, 64 KiB input/256 KiB streamed output limits, ordered plain-text deltas, scoped Stop requests, persisted-result reconciliation and result acknowledgment. A failed/lost IPC response never automatically resends the prompt. Bounded pending-ticket discovery can resume monitoring after renderer reload. Session changes preserve the next draft and never display another session's output. This is tested through injected IPC, not live provider access; the development preview still cannot fabricate chat responses.
+- The bounded text runner, real OS credential and fixed-origin HTTP/SSE adapters are implemented in the backend. **87 Rust chat integration tests and 32 HTTP/worker/zeroize unit tests pass in Windows/Linux CI**, alongside SQL23 and platform-native credential tests. Cooperative owned restart recovery, scoped vault revocation, bounded event transport and panic acknowledgment are tested. Native metadata/start/stop/poll/ack handlers are registered behind a narrow local-main-window ACL;full OS-key reads/HTTP adapters remain **not activated**,while the renderer now consumes start/stream/Stop/poll/ack and bounded pending-ticket recovery. Actual production Send remains disabled until native credential/transport gates are satisfied. See [backend checkpoint and limits](docs/backend.md).
 - Read-only project operations: **no shell, editing, model calls, agent, login, or plugins yet**.
 - App-local data only; no telemetry, runtime font CDN, cloud account, remote backend, or auto-updater.
 - Files are plain text, not executed or rendered as HTML. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
@@ -67,6 +71,67 @@ npm run tauri -- build --bundles deb,appimage -- --locked
 
 These installer formats are **targets for validation, not verified release formats**. No macOS target, release workflow, release upload or signing configuration is included in this slice. Native compilation and packaging have passed in GitHub CI; build success does not prove installation, launch, native dialog interaction or accessibility.
 
+## CI-first development in this sandbox
+
+The user selected CI-first work while official Rust download hosts are unreachable
+from the local sandbox. Cargo is a development prerequisite,not a late product
+stage;local Rust is still **not installed**. Windows/Linux CI remains the actual
+compiler/test evidence. CI now caches bounded registry/build outputs and the
+exact-version audit tool,with OS/image/compiler/lock/lane isolation;all tests,
+Clippy,advisory/license checks,locked packaging and lockfile guards still run.
+No credentials/config/advisory database/user data or final bundle is cached.
+Cold/warm verification and current results are tracked on draft PR2;do not assume
+a cache hit or guaranteed speedup. See backend.md for cache boundaries and setup
+evidence. No provider/send/secret integration is enabled by this workflow change.
+
+## Backend2 adapters (not activated)
+
+Backend-only adapters now implement Windows Credential Manager and Linux Secret
+Service (DH-encrypted session),plus fixed-origin HTTPS chat-completions streaming.
+They are **not registered in desktop startup/IPC**;send remains disabled. There is
+no environment/file/SQLite key fallback. Owned Secret buffers zeroize on drop;
+that is not a guarantee about every HTTP/DBus/OS copy or protected process memory.
+Linux Secret Service currently bounds returned keys after upstream DBus decoding;
+strict preallocation bounds remain a pre-activation gate.
+
+HTTP uses system certificate verification,no proxy/redirect/automatic retry or
+auto-decompression,deadline/cancel polling,context/output/event/wire limits,and
+requires SSE `[DONE]` rather than treating EOF as success. Real loopback mock HTTP
+and ephemeral native-store CI tests are separate from manual installed-app smoke.
+Test-only loopback injection is not exposed in production. Caller deadlines/drop
+now use a fixed4-worker pool and bounded4-frame channel,not caller-owned runtime
+teardown. A stuck OS DNS/TLS call retains its slot;no replacement-worker storm or
+unbounded queue. This is not forced OS termination or immediate wire abort;app
+shutdown/drain and real platform fault coverage remain gates.
+
+`ChatRuntime::open_owned` takes a cooperative exclusive OS sidecar lock BEFORE
+migration/recovery;legacy `open` holds a shared lock without recovery. Turn and
+transport Control clones retain the lock through actual exit,even after runtime
+Drop;shutdown closes admission and requests cancellation without joining. Only
+trusted local app-data paths are supported,not hostile sidecar replacement,
+hardlink aliases,network filesystems or bypassing raw SQLite writers. Desktop
+startup now acquires this ownership BEFORE any app Storage connection. Unix
+app-owned data-directory permissions are tightened to0700;final symlink/reparse/
+non-directory rejected. Windows inherited ACL/ancestor/local-FS policy and actual
+installed-app behavior still require review.
+
+Replace/delete through the SAME vault revoke prior leases and already-built HTTP
+transports before the native attempt,including failed/uncertain writes. The app-owned
+coordinator serializes config/key mutations,revokes epoch+cancels before mutation,
+and blocks admission after failure until a subsequent explicit successful mutation.
+A shared shutdown token also revokes detached completed-turn Controls without
+waiting for the management/native-operation mutex. This is NOT global
+cross-vault/external revocation,an atomic config/key transaction,forced wire abort
+or memory erasure of upstream copies. Fresh resolve reads actual native state.
+Worker panic acknowledgment/targeted cleanup is tested;panic-hook redaction,
+abort/double-panic containment and live native IPC/platform smoke remain open.
+Native event delivery is pull-based:4tickets including completed-unacknowledged,
+64frames/ticket,32events/poll,explicit ID-scoped acknowledgment after actual worker
+result. No per-turn forwarding threads or unbounded webview push queue. Overflow
+requests cancellation;history/result is authoritative,not missing terminal events.
+Production start stays provider_unavailable;no secret/URL/activation IPC exists. See [backend](docs/backend.md),[acceptance](docs/acceptance.md)
+and draft PR2 for exact latest-head evidence and remaining release gates.
+
 ## Checks
 
 ```sh
@@ -92,4 +157,4 @@ No project writes or process execution are exposed in this slice. Future TRULEK 
 
 ## License
 
-Original TRULEK code and mark: [MIT](LICENSE). Dependencies and fonts retain their own licenses and notices. No proprietary reference screenshots/assets are distributed.
+Original TRULEK code: [MIT](LICENSE). The owner-supplied bird artwork has no separate license declaration supplied with the SVG; do not infer an MIT grant for it. Dependencies and fonts retain their own licenses and notices. No proprietary reference screenshots/assets are distributed.

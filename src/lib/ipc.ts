@@ -1,5 +1,18 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { Entry, Locale, Project, Snapshot, TextFile, WorkspaceBridge } from './contracts'
+import type {
+  Entry,
+  Locale,
+  Project,
+  Snapshot,
+  TextFile,
+  WorkspaceBridge,
+  ProviderStatus,
+  CredentialPolicy,
+  Session,
+  Turn,
+  TurnTicket,
+  TurnPoll,
+} from './contracts'
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
@@ -9,6 +22,20 @@ const nativeBridge: WorkspaceBridge = {
   listDirectory: (projectId, path) => invoke<Entry[]>('list_directory', { projectId, path }),
   readText: (projectId, path) => invoke<TextFile>('read_text', { projectId, path }),
   setLocale: (locale: Locale) => invoke<void>('set_locale', { locale }),
+  credentialPolicy: () => invoke<CredentialPolicy>('credential_policy'),
+  replaceProviderKey: (preset, key) => invoke<void>('replace_provider_key', { preset, key }),
+  deleteProviderKey: (preset) => invoke<void>('delete_provider_key', { preset }),
+  providerStatus: () => invoke<ProviderStatus>('provider_status'),
+  setProviderConfig: (config) => invoke<void>('set_provider_config', config),
+  clearProviderConfig: () => invoke<void>('clear_provider_config'),
+  createSession: (input) => invoke<Session>('create_session', input),
+  listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
+  listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
+  startTurn: (sessionId, text) => invoke<TurnTicket>('start_turn', { sessionId, text }),
+  pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
+  stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
+  acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
+  pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {
   throw { code: 'unavailable' }
@@ -28,5 +55,19 @@ export async function createBridge(): Promise<WorkspaceBridge> {
     listDirectory: unavailable,
     readText: unavailable,
     setLocale: unavailable,
+    credentialPolicy: unavailable,
+    replaceProviderKey: unavailable,
+    deleteProviderKey: unavailable,
+    providerStatus: unavailable,
+    setProviderConfig: unavailable,
+    clearProviderConfig: unavailable,
+    createSession: unavailable,
+    listSessions: unavailable,
+    listTurns: unavailable,
+    startTurn: unavailable,
+    pollTurn: unavailable,
+    stopTurn: unavailable,
+    acknowledgeTurn: unavailable,
+    pendingTurns: unavailable,
   }
 }

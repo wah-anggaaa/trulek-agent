@@ -5,6 +5,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+# Cache only build inputs/outputs, never credentials, Cargo config or advisory DBs.
+env:
+  CARGO_INCREMENTAL: '0'
 concurrency:
   group: validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -44,6 +47,37 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
+      - name: Fingerprint Rust and hosted runner image
+        id: rust-fingerprint
+        shell: bash
+        run: |
+          image="${ImageOS:-uncached-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
+          version="${ImageVersion:-uncached-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
+          fingerprint="$( { rustc -vV && cargo -V && printf '%s\n' "$image" "$version"; } | sha256sum | cut -d' ' -f1)"
+          echo "value=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore headless Cargo registry and build cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            src-tauri/target/debug/.fingerprint
+            src-tauri/target/debug/build
+            src-tauri/target/debug/deps
+          key: cargo-v1-${{ matrix.os }}-${{ runner.arch }}-headless-${{ steps.rust-fingerprint.outputs.value }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', '.github/workflows/ci.yml') }}-${{ hashFiles('src-tauri/src/**', 'src-tauri/tests/**', 'src-tauri/migrations/**', 'src-tauri/build.rs', 'src-tauri/tauri.conf.json', 'src-tauri/permissions/**', 'src-tauri/capabilities/**', 'src-tauri/icons/**', 'src/**', 'public/**', 'index.html', 'package-lock.json', 'vite.config.ts', 'rustfmt.toml') }}
+          restore-keys: |
+            cargo-v1-${{ matrix.os }}-${{ runner.arch }}-headless-${{ steps.rust-fingerprint.outputs.value }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', '.github/workflows/ci.yml') }}-
+      - name: Report headless cache state (tests still always run)
+        shell: bash
+        env:
+          BUILD_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
+          BUILD_MATCH: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+        run: |
+          restored=false
+          if [ -n "$BUILD_MATCH" ]; then restored=true; fi
+          echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
@@ -66,6 +100,18 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
       - name: Verify the committed lockfile was not changed
         run: git diff --exit-code -- src-tauri/Cargo.lock
+      - name: Save successful headless Cargo registry and build cache
+        if: success() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            src-tauri/target/debug/.fingerprint
+            src-tauri/target/debug/build
+            src-tauri/target/debug/deps
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -73,6 +119,8 @@ jobs:
           path: src-tauri/Cargo.lock
           if-no-files-found: error
   native:
+    env:
+      CARGO_DENY_VERSION: '0.22.3'
     strategy:
       fail-fast: false
       matrix:
@@ -95,8 +143,61 @@ jobs:
           components: rustfmt, clippy
       - if: runner.os == 'Linux'
         name: Install Linux desktop build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf dbus-x11 gnome-keyring
       - run: npm ci
+      - name: Fingerprint Rust and hosted runner image
+        id: rust-fingerprint
+        shell: bash
+        run: |
+          image="${ImageOS:-uncached-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
+          version="${ImageVersion:-uncached-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
+          fingerprint="$( { rustc -vV && cargo -V && printf '%s\n' "$image" "$version"; } | sha256sum | cut -d' ' -f1)"
+          echo "value=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore native Cargo registry and build cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            src-tauri/target/debug/.fingerprint
+            src-tauri/target/debug/build
+            src-tauri/target/debug/deps
+            src-tauri/target/release/.fingerprint
+            src-tauri/target/release/build
+            src-tauri/target/release/deps
+          key: cargo-v1-${{ matrix.os }}-${{ runner.arch }}-native-${{ steps.rust-fingerprint.outputs.value }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', '.github/workflows/ci.yml') }}-${{ hashFiles('src-tauri/src/**', 'src-tauri/tests/**', 'src-tauri/migrations/**', 'src-tauri/build.rs', 'src-tauri/tauri.conf.json', 'src-tauri/permissions/**', 'src-tauri/capabilities/**', 'src-tauri/icons/**', 'src/**', 'public/**', 'index.html', 'package-lock.json', 'vite.config.ts', 'rustfmt.toml') }}
+          restore-keys: |
+            cargo-v1-${{ matrix.os }}-${{ runner.arch }}-native-${{ steps.rust-fingerprint.outputs.value }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', '.github/workflows/ci.yml') }}-
+      - name: Prepare isolated audit-tool paths
+        id: audit-tool-path
+        shell: bash
+        run: |
+          root="$RUNNER_TEMP/trulek-cargo-deny"
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            root="$(cygpath -u "$RUNNER_TEMP")/trulek-cargo-deny"
+            suffix=".exe"
+          fi
+          echo "root=$root" >> "$GITHUB_OUTPUT"
+          echo "binary=$root/bin/cargo-deny$suffix" >> "$GITHUB_OUTPUT"
+      - name: Restore exact pinned audit-tool binary
+        id: audit-tool-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trulek-cargo-deny/bin
+          key: cargo-deny-v1-${{ matrix.os }}-${{ runner.arch }}-${{ steps.rust-fingerprint.outputs.value }}-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', '.github/workflows/ci.yml') }}
+      - name: Report native cache state (all validation still runs)
+        shell: bash
+        env:
+          BUILD_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
+          BUILD_MATCH: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+          TOOL_HIT: ${{ steps.audit-tool-cache.outputs.cache-hit }}
+        run: |
+          restored=false
+          if [ -n "$BUILD_MATCH" ]; then restored=true; fi
+          echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored; audit tool exact=${TOOL_HIT:-false}"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
@@ -116,15 +217,84 @@ jobs:
             printf '::error title=Backend check detail::%s\n' "$details"
           fi
           exit "$result"
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo install cargo-deny --version 0.22.3 --locked
-      - name: Dependency audit with failure annotations
+      - name: Native tests with failure annotations
         shell: bash
         run: |
           set +e
           export CARGO_TERM_COLOR=never
-          cargo deny --locked --manifest-path src-tauri/Cargo.toml check > "$RUNNER_TEMP/backend-check.log" 2>&1
+          cargo test --manifest-path src-tauri/Cargo.toml --locked > "$RUNNER_TEMP/backend-native-test.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/backend-native-test.log"
+          if [ "$result" -ne 0 ]; then
+            details="$(tail -50 "$RUNNER_TEMP/backend-native-test.log" | tail -c 3200)"
+            details="${details//'%'/'%25'}"
+            details="${details//$'\r'/'%0D'}"
+            details="${details//$'\n'/'%0A'}"
+            printf '::error title=Native test detail::%s\n' "$details"
+          fi
+          exit "$result"
+      - name: Native credential lifecycle on ephemeral Windows runner
+        if: runner.os == 'Windows'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
+      - name: Native Secret Service lifecycle in isolated ephemeral session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          test_home="$(mktemp -d "$RUNNER_TEMP/trulek-keychain.XXXXXX")"
+          chmod 700 "$test_home"
+          export XDG_DATA_HOME="$test_home/data"
+          export XDG_CONFIG_HOME="$test_home/config"
+          mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
+          dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "synthetic-ci-keyring-password" | gnome-keyring-daemon --unlock --components=secrets
+            cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
+            cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::locked_test::native_locked_fails_closed -- --ignored --exact
+          '
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Install pinned cargo-deny on exact cache miss (with diagnostics)
+        if: steps.audit-tool-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          AUDIT_TOOL_ROOT: ${{ steps.audit-tool-path.outputs.root }}
+        run: |
+          set +e
+          export CARGO_TERM_COLOR=never
+          cargo install cargo-deny --version "$CARGO_DENY_VERSION" --locked --root "$AUDIT_TOOL_ROOT" > "$RUNNER_TEMP/backend-install.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/backend-install.log"
+          if [ "$result" -ne 0 ]; then
+            details="$(tail -25 "$RUNNER_TEMP/backend-install.log")"
+            details="${details//'%'/'%25'}"
+            details="${details//$'\r'/'%0D'}"
+            details="${details//$'\n'/'%0A'}"
+            printf '::error title=Cargo deny installation detail::%s\n' "$details"
+          fi
+          exit "$result"
+      - name: Verify exact audit-tool version even on cache hit
+        shell: bash
+        env:
+          AUDIT_TOOL: ${{ steps.audit-tool-path.outputs.binary }}
+        run: |
+          actual="$("$AUDIT_TOOL" --version)"
+          echo "$actual"
+          if [ "$actual" != "cargo-deny $CARGO_DENY_VERSION" ]; then
+            echo "::error::Cached/installed audit-tool version does not match the pin"
+            exit 1
+          fi
+      - name: Save verified pinned audit-tool binary
+        if: success() && steps.audit-tool-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trulek-cargo-deny/bin
+          key: ${{ steps.audit-tool-cache.outputs.cache-primary-key }}
+      - name: Dependency audit with failure annotations
+        shell: bash
+        env:
+          AUDIT_TOOL: ${{ steps.audit-tool-path.outputs.binary }}
+        run: |
+          set +e
+          export CARGO_TERM_COLOR=never
+          "$AUDIT_TOOL" --locked --manifest-path src-tauri/Cargo.toml check > "$RUNNER_TEMP/backend-check.log" 2>&1
           result=$?
           cat "$RUNNER_TEMP/backend-check.log"
           if [ "$result" -ne 0 ]; then
@@ -154,3 +324,18 @@ jobs:
           name: validated-cargo-lock-${{ runner.os }}
           path: src-tauri/Cargo.lock
           if-no-files-found: error
+      - name: Save successful native Cargo registry and build cache
+        if: success() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            src-tauri/target/debug/.fingerprint
+            src-tauri/target/debug/build
+            src-tauri/target/debug/deps
+            src-tauri/target/release/.fingerprint
+            src-tauri/target/release/build
+            src-tauri/target/release/deps
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}

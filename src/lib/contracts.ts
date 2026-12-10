@@ -1,4 +1,12 @@
 export type Locale = 'id' | 'en'
+export type CredentialPolicy = {
+  enabled: boolean
+  maxBytes: number
+  backend: 'windows_credential_manager' | 'linux_review_required' | 'unavailable'
+}
+export function validCredential(key: string, maxBytes = 2560): boolean {
+  return key.length > 0 && key.length <= Math.min(maxBytes, 2560) && /^[\x21-\x7e]+$/.test(key)
+}
 export type ErrorCode =
   | 'invalid_path'
   | 'outside_workspace'
@@ -14,10 +22,102 @@ export type ErrorCode =
   | 'io'
   | 'unavailable'
   | 'busy'
+  | 'invalid_request'
+  | 'invalid_state'
+  | 'backend_closed'
+  | 'backend_failed'
+  | 'provider_unavailable'
+  | 'provider_auth'
+  | 'provider_rate_limit'
+  | 'provider_io'
+  | 'provider_protocol'
+  | 'timeout'
+  | 'cancelled'
+  | 'output_limit'
+  | 'backend_cleanup_failed'
+  | 'credential_invalid'
+  | 'credential_unavailable'
+  | 'credential_locked'
+  | 'credential_denied'
+  | 'credential_storage'
+  | 'credential_corrupt'
+  | 'credential_origin_mismatch'
+  | 'credential_revoked'
 export type Project = { id: string; name: string; path: string }
 export type Snapshot = { locale: Locale; projects: Project[]; lastProjectId: string | null }
 export type Entry = { name: string; path: string; kind: 'directory' | 'file' | 'blocked' }
 export type TextFile = { path: string; content: string; bytes: number }
+export type ProviderPreset = 'open_ai' | 'deep_seek'
+export type ProviderConfig = { preset: ProviderPreset; model: string }
+// Metadata / backend construction policy only. This never certifies keychain or network readiness.
+export type ProviderStatus = {
+  config: ProviderConfig | null
+  liveEnabled: boolean
+  blocked: boolean
+  closed: boolean
+  recoveredTurns: number
+  pendingTickets: number
+}
+export type Session = {
+  id: string
+  projectId: string | null
+  title: string
+  locale: string
+  backend: string
+  accessMode: string
+}
+export type Turn = {
+  id: string
+  sessionId: string
+  ordinal: number
+  state: string
+  userText: string
+  assistantText: string
+  errorCode: string | null
+}
+export type TurnTicket = { sessionId: string; turnId: string }
+export type TurnEvent = TurnTicket & {
+  sequence: number
+  kind:
+    | { type: 'turn_started' }
+    | { type: 'text_delta'; text: string }
+    | { type: 'turn_completed' }
+    | { type: 'turn_cancelled' }
+    | { type: 'turn_failed'; code: string }
+}
+export type Completion = { status: 'finished'; turn: Turn } | { status: 'failed'; code: string }
+export type TurnPoll = { events: TurnEvent[]; outcome: Completion | null }
+export function validInput(text: string): boolean {
+  return (
+    text.trim().length > 0 &&
+    !text.includes('\0') &&
+    new TextEncoder().encode(text).length <= 65_536
+  )
+}
+// Backend policy permits an ATTEMPT, not a claim that a key/model/network is verified.
+export function allowsAttempt(status: ProviderStatus | null): boolean {
+  return (
+    !!status?.liveEnabled &&
+    !!status.config &&
+    !status.blocked &&
+    !status.closed &&
+    status.pendingTickets < 4
+  )
+}
+export type NewSession = {
+  projectId: string | null
+  title: string
+  locale: Locale
+  accessMode: 'read_only'
+}
+export function validModel(model: string): boolean {
+  return (
+    model.length <= 128 && /^[A-Za-z0-9][A-Za-z0-9_.:/-]*$/.test(model) && !model.includes('://')
+  )
+}
+export function validSessionTitle(title: string): boolean {
+  return title.trim().length > 0 && [...title.trim()].length <= 120 && !/\p{Cc}/u.test(title)
+}
 export interface WorkspaceBridge {
   readonly environment: 'native' | 'fixture' | 'unavailable'
   snapshot(): Promise<Snapshot>
@@ -26,6 +126,20 @@ export interface WorkspaceBridge {
   listDirectory(projectId: string, path: string): Promise<Entry[]>
   readText(projectId: string, path: string): Promise<TextFile>
   setLocale(locale: Locale): Promise<void>
+  credentialPolicy(): Promise<CredentialPolicy>
+  replaceProviderKey(preset: ProviderPreset, key: string): Promise<void>
+  deleteProviderKey(preset: ProviderPreset): Promise<void>
+  providerStatus(): Promise<ProviderStatus>
+  setProviderConfig(config: ProviderConfig): Promise<void>
+  clearProviderConfig(): Promise<void>
+  createSession(input: NewSession): Promise<Session>
+  listSessions(projectId: string | null, offset: number): Promise<Session[]>
+  listTurns(sessionId: string, afterOrdinal: number): Promise<Turn[]>
+  startTurn(sessionId: string, text: string): Promise<TurnTicket>
+  pollTurn(ticket: TurnTicket): Promise<TurnPoll>
+  stopTurn(ticket: TurnTicket): Promise<boolean>
+  acknowledgeTurn(ticket: TurnTicket): Promise<void>
+  pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : null
@@ -48,4 +162,25 @@ const ERROR_CODES: ErrorCode[] = [
   'io',
   'unavailable',
   'busy',
+  'invalid_request',
+  'invalid_state',
+  'backend_closed',
+  'backend_failed',
+  'provider_unavailable',
+  'provider_auth',
+  'provider_rate_limit',
+  'provider_io',
+  'provider_protocol',
+  'timeout',
+  'cancelled',
+  'output_limit',
+  'backend_cleanup_failed',
+  'credential_invalid',
+  'credential_unavailable',
+  'credential_locked',
+  'credential_denied',
+  'credential_storage',
+  'credential_corrupt',
+  'credential_origin_mismatch',
+  'credential_revoked',
 ]

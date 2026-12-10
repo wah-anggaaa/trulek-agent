@@ -8,3 +8,15 @@ commands.allow = ["snapshot", "pick_workspace", "activate_recent", "list_directo
 identifier = "chat-sessions"
 description = "Local session metadata and bounded history only. No provider request, secret access or tool execution."
 commands.allow = ["create_session", "list_sessions", "list_turns"]
+
+
+[[permission]]
+identifier = "chat-turn-control"
+description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Production transport disabled; no secret, custom URL, filesystem or tool arguments."
+commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "pending_turns", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]
+
+
+[[permission]]
+identifier = "credential-management"
+description = "Fixed-preset write/delete-only OS credential management. No key readback or live transport activation. Windows only; Linux fails closed."
+commands.allow = ["credential_policy", "replace_provider_key", "delete_provider_key"]

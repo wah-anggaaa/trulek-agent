@@ -1,21 +1,25 @@
 # Implementation progress
 
-Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`.
-[PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) records live merge status.
+Updated: 2026-12-09. Active branch: `arena/a5926a40-trulek-agent`.
 
-**Current: SOURCE AUDIT COMPLETE; FOUNDATION MERGE AUTHORIZED SUBJECT TO FINAL CI.**
-A1 SQLite NULL/CHECK integrity bug fixedf069fbc via transactional schema3;A2 README
-privacy/CI/lock contradictions fixed11e5bca. Post-fix CI48397203925 at11e5bca all5
-PASS,including chat37/SQL23/frontend13/browser5/native tests/Clippy/deny/bundles.
-Local SQL23/frontend13/browser5/lint/typecheck/build/licenses/npm audit pass.
-After explicit disclosure, user chose **“Merge fondasi; smoke wajib sebelum rilis”**.
-Manual install/native IPC/picker/restart/accessibility remains NOT EXECUTED, now a
-mandatory pre-release gate by user decision, not a fabricated pass. This supersedes
-older pre-merge manual-blocker wording below. Final docs HEAD checks must be green
-before direct authorized merge; no further merge authorization needed. No release,
-deploy, live provider, credential store or UI send is enabled. Full native artifact
-notices/SBOM/compliance still required before distribution. Actual merge is recorded
-by the PR, not preclaimed by this pre-merge documentation commit.
+**Current: BACKEND1 MERGED; BACKEND2 METADATA IN DRAFT PR2, HEADLESS VERIFIED.**
+PR1 squash192ceb5 verified on main; exact final PR CI48401213491 all5PASS and main
+pushCI48403561616 SUCCESS. Source audit fixed A1 SQLite NULL/CHECK via schema3 and
+A2 README privacy/CI contradictions. User explicitly deferred still-unperformed
+native/manual smoke to mandatory BEFORE RELEASE,not a pass;native distribution
+notices/SBOM/compliance also pending. No release/deploy/live provider/send enabled.
+
+Backend2 now adds bounded preset/model metadata and atomic/revalidated persistence
+in existing provider.rs/repository.rs,plus5 Rust tests in existing chat.rs (42total).
+Fresh CI48469939056 at f8f73bb headless Windows+Linux both SUCCESS (42chat,
+canonical fmt,strict Clippy,lock guard);frontend SUCCESS including SQL23/unit13/
+browser5/full gates. Native jobs at this checkpoint still running;latest PR2
+checks authoritative. Local Cargo remains absent(exit127),but new Rust now really
+compiled/ran in CI. No OS credential store/HTTP-SSE/send-stop IPC yet.
+[PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) OPEN DRAFT,7changed existing
+files. Feature321adca + ancestry-only main syncf8f73bb verified no content changes;
+main ancestor of feature after sync. No new branch/force-push/PR2 merge/release.
+Details/limits/next slice in existing backend.md. Backend2 is NOT complete.
 
 Everything in the original status/checkpoint log below is historical, superseded
 by this current summary and subsequent audit evidence. Preserve the chronology,
@@ -383,3 +387,720 @@ once final checks pass, NOT to mark tests executed. Installer/native launch/pick
 restart/accessibility and distribution notices remain unchecked. Earlier requests
 for audit-first and no release still apply; audit code complete after A1/A2 fixes,
 manual release verification outstanding. PR1 is authoritative for merge status.
+
+## Backend2 local configuration slice
+
+Five production Rust tests added (42chat total),currently UNRUN because local Cargo
+absent. Added fixed HTTPS presets OpenAI/DeepSeek and conservative128byte model
+validation;private fields/no Deserialize bypass,Debug redacted. Existing SQLite
+preferences stores only preset/model in one transaction;one-statement getter
+revalidates/never mixes snapshots,scoped clear preserves chat/locale. Injected
+second-write rollback and fail-closed adapter tests written. No credentials,
+network,IPC,UI/dependency/lock/schema/doc files added. Existing SQL23/frontend13,
+lint/typecheck/format/diff pass;literal production config-SQL smoke passes,not a
+Rust pass. Await permission for commit/push/draftPR2 and main-into-current-branch
+sync so fresh CI can execute the new Rust code without duplicating Backend1 diff.
+
+### Backend2 publication authorization received
+
+User selected “Ya,buka draft PR#2”:commit/push and local main sync on the same
+branch approved to obtain actual Rust CI. No PR2 merge/release or force-push.
+This checkpoint precedes publication/check results; live draft PR checks are
+current evidence,not the earlier Backend1 run.
+
+### Backend2 actual headless verification
+
+User-approved publication completed:321adca feature,f8f73bb ancestry sync,PR2 open
+draft with7file Backend2-only diff. Run48469939056 new-source headless Windows/Linux
+both PASS (42chat/fmt/strict Clippy/lock guard) and frontend PASS(SQL23/unit13/browser5).
+This supersedes unrun/unpublished source checkpoints above. Native/final docs HEAD
+results follow live PR2 checks;Backend2 still incomplete,not authorized for merge.
+
+### Windows native tool-install failure
+
+1727de1/run48470452459 headless Windows/Linux and frontend PASS;Windows native
+tests/Clippy PASS,but cargo-deny installation exit1 before app audit/packaging.
+Only exit annotation available,root cause not yet known. Do not call all5 green.
+6a0dda8 adds bounded25line escaped diagnostics to the existing pinned/locked tool
+install,no bypass/retry/version change/continue-on-error. PR2 now8existing-file
+delta (workflow added),not7. Await diagnostic/latest checks;no PR2 merge/release.
+
+## Local toolchain setup check after user correction
+
+Cargo belongs at development setup,not the final stage. Actual installation
+preflight now performed:Rust/Cargo/rustup absent;C/C++/make present;no apt candidates
+in local metadata or cached Debian archives. Official static.rust-lang.org pinned
+manifest and sh.rustup.rs both failed curl35 SSL_ERROR_SYSCALL. Official GitHub
+Rust1.100.1 release has no binary assets. Therefore local installation is BLOCKED,
+NOT completed;no installer executed,TLS bypass,unverified mirror,pin/dependency/
+lock/system-package change. Need official download access or verified official
+Linux x86_64 toolchain archives,then run local --locked core tests/fmt/Clippy.
+Details in backend.md. Existing Backend2 CI48471493248 at108c1cb ALL5PASS remains
+remote evidence,not a local pass;PR2 draft unchanged. Setup note saved locally,
+not committed/pushed just to trigger another native rebuild.
+
+## Option1 — CI-first and cache validation
+
+User selected CI-first continuation. Publish earlier official-host setup blocker
+notes with current cache work,not as a claimed local install. Existing workflow
+adds pinned official cache6.1.0 restore/save,OS/image/compiler/lock/lane isolation,
+bounded registry/target directories and exact-version isolated cargo-deny binary
+cache. No credentials/config/advisory/user-data/final-bundle cache,no broader
+permissions. All five jobs/tests/fmt/Clippy/locked audit/package/lock guards remain;
+only pinned tool compilation can be skipped on exact cache hit after which its
+version and actual audit still run. Build cache save only on success.
+
+Local YAML/Bash/static gate preservation and synthetic tool-version/failure-exit
+tests PASS,format/diff PASS;no local Rust pass. Next observe cold run then same
+commit successful warm rerun/cache notices and timings;no unmeasured speed claim.
+PR2 remains draft,Backend2 incomplete. Next functional work is OS secret store,
+origin binding/no plaintext fallback,then HTTP-SSE/recovery/native event wiring.
+
+### Option1 cache verification result
+
+Commit3e99c1c,Actions48475073112 attempts1 and2 both ALL5 SUCCESS. Confirmed
+same-commit warm exact build hits Linux headless plus Linux/Windows native;
+both native cargo-deny0.22.3 binary caches exact-hit,version checks and actual
+locked audits successful,packages rebuilt/uploaded. Native elapsed cold→warm:
+Linux9m17→3m45,Windows9m20→4m15. One observed pair,not guaranteed future speed.
+Windows headless missed under a different runner/compiler fingerprint and
+passed normal build/tests(2m05→2m19);cause within fingerprint not proven because
+job-log blob egress fails. No cache-scope weakening to manufacture a hit.
+Linux headless52→35s;frontend53→64s. Cache tradeoffs/size documented in backend.md.
+All mandatory gates remain. Local Cargo absent;Backend2 still incomplete;
+PR2 draft/no merge/release/manual smoke claim. Docs follow-up does not modify
+the workflow/application inputs tested at3e99c1c;latest-head CI tracked on PR2.
+
+## Backend2 — credential boundary continuation
+
+Implemented trusted injected CredentialStore/Vault,redacted non-Clone/non-Serde
+Secret and origin-bound immutable config/secret lease,with separate fixed
+OpenAI/DeepSeek account identities. No raw OS errors,no plaintext fallback,no
+startup/native-store/HTTP adapter registration.18 new Rust tests in chat.rs
+(60total) plus4 compile-fail doctests cover bounded/header-safe input,redaction,
+rotation/delete failures,missing vs locked/denied/corrupt,uncached reads,strict
+origin mismatch and config-edit/SQLite-no-secret integration.
+
+Local SQL23/frontend13/lint/typecheck/format/diff PASS;WASM source formatting only.
+Real Rust60+4doctests/fmt/strict Clippy/locked audit/native packages need actual CI
+on this change. Dependency/lock/schema/IPC/UI/workflow unchanged. Existing latest
+baseline a4f6d64/run48477022128 ALL5 SUCCESS predates these new source changes.
+
+Still NOT done:actual Windows/Linux OS stores/native smoke,secret zeroization and
+native-buffer hygiene,HTTP-SSE/mockHTTP+deadline/cancel,active-lease revocation,
+exclusive-owner recovery and native send/stop/events. An immutable lease is a
+snapshot,NOT deletion-triggered cancellation. Backend2 stays incomplete;PR2 draft,
+no merge/release/provider activation. No model/key secrets used in testing.
+
+### Credential-boundary CI result
+
+Source d5d0936/run48479753028 ALL5 SUCCESS,verified by API and watcher exit0.
+60chat Rust tests plus4 compile-fail doctests run in real headless/native CI
+Windows+Linux;canonical fmt/strict Clippy/locked audit and native bundles/artifact/
+lock guards all pass. Frontend SQL23/unit13/browser5 and existing checks pass.
+Native Linux4m03,Windows4m54. Local Cargo remains absent,no local Rust-pass claim.
+Boundary slice complete for stated scope,NOT OS credential implementation or
+Backend2 completion. Existing app remains unavailable/send disabled;no secret
+store is registered,zeroization/native stores/HTTP/lifecycle still open. PR2
+OPEN DRAFT,no merge/release. Existing documents updated,no new report file.
+
+## Backend2 larger batch — native credentials + bounded HTTP/SSE (CI pending)
+
+Implementation in progress:explicit Windows Credential Manager and Linux Secret
+Service DH-encrypted-session adapters (no startup/IPC registration);owned Secret
+buffers now use pinned zeroize;reqwest async transport behind existing synchronous
+Provider/TextStream with deadline/cancel polling,no proxy/redirect/automatic retry,
+fixed preset HTTPS destinations,bounded SSE/text/context and real loopback tests.
+Adds explicit ephemeral native credential roundtrip CI and Linux locked/missing-bus
+tests. No live credentials/external inference calls or UI activation.
+
+Local Cargo remains absent. Read-only temporary CI resolver generated a candidate
+in RUNNER_TEMP,without altering checkout or locked required gates. Candidate
+annotations initially hit GitHub10-notices/step and4096-character/message limits;
+reporting corrected,then gzip/base64 reconstruction checked against job SHA256.
+Resolver at92b1dc0/run48482238472 generated lock
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0:
+442→515packages,no removals/all prior checksums unchanged;new TLS/crypto/DBus
+features account for added graph. Earlier resolver-stage required jobs FAIL
+--locked intentionally while manifest/lock differed,NOT source/test success.
+Temporary resolver removed after obtaining candidate;normal locked gates remain.
+Actual new-source Cargo/fmt/Clippy/audit/package/native-store results PENDING CI.
+
+Linux library decodes DBus payload before app4096-byte check;strict preallocation
+bound remains a gate. Zeroize protects owned buffers,NOT all upstream HTTP/DBus/
+OS copies. Config leases still snapshots;no global revocation/exclusive-owner
+recovery/native send-stop-events integration yet. Batch not Backend2 completion;
+PR2 remains draft,no merge/release/deploy. Existing manual native smoke and native
+artifact notice/SBOM/compliance gates remain before release.
+
+### Larger-batch source CI verified
+
+Source d94c514/run48485497781 ALL5 SUCCESS,API verified+watcher0. Windows actual
+Credential Manager save/read/rotate/delete test PASS;Linux isolated DH Secret
+Service roundtrip and locked-store tests PASS,missing-bus child PASS.18new HTTP/
+zeroize unit tests plus60chat/4doctests,canonical fmt,strict Clippy,locked audit,
+frontend SQL23/unit13/browser5 and native deb/AppImage/NSIS/artifact/lock guards PASS.
+Local Cargo remains absent;these are real REMOTE tests,not local compilation.
+
+Debugged actual failures:send() initialized reactor outside runtime (fixed1614f6f);
+Windows accepted mock sockets inherited nonblocking mode,WouldBlock closed the
+fixture and yielded Io (diagnosed759feba,fixed d94c514). No skipped assertion,
+retry,timeout relaxation,dependency downgrade or audit waiver. Resolver diagnostics
+and native test diagnostics preserve failure statuses;temporary resolver removed.
+
+Batch implements native credentials and an HTTP/SSE candidate with real local
+fault tests;Backend2 is STILL INCOMPLETE/live registration blocked. Known gates:
+Linux DBus preallocation,DNS/TLS/teardown hard cancellation and bounded blocking
+resolver resources,upstream-copy/native-prompt/latency review,exclusive owner/
+recovery/active-key revocation/native send-stop-events. Installed-app smoke and
+native notice/SBOM/compliance still required before release. PR2 draft,no merge/
+release/deploy,UI/send unchanged. Follow-up evidence commit docs-only.
+
+## Backend2 continuation — bounded caller cancellation / transport workers
+
+User asked to push first;git push confirmed be01290 already current on remote,
+working tree clean before new work. Continue on same branch/draftPR2,no merge.
+
+Refactor HTTP so caller never owns/drops/joins a Tokio runtime. A fixed global
+4-slot worker pool owns client/TLS setup,DNS,stream reads and teardown. No pending
+queue beyond one handoff to an idle slot,no automatic retry/replacement worker;
+all slots blocked→provider_unavailable. Runtime blocking helpers capped2per slot.
+Frames bounded4;producer backpressure checks original deadline/own abandon flag.
+Consumer recv_timeout polls25ms and checks Control before/after. Stream Drop only
+sets its own abort flag,does not cancel shared turn Control or join any worker.
+Client creation is deferred to worker too. No manifest/lock/workflow/UI/IPC change.
+
+Adds10 regressions:pool saturation/no queued retries,blocked initialization,
+actual Runtime::drop waiting for a blocked spawn_blocking task,header/body caller
+cancel,nonjoining Drop,backpressure exit,shared-Control success semantics,panic/
+same-thread reuse,disconnect/frame ordering and sync API invoked in async caller.
+Test fixtures use isolated pools;production uses one fixed global pool only.
+WASM parse/format and Prettier/diff PASS,not local Rust. Real tests/Clippy/native
+checks PENDING new-source CI. Prior be01290/48487642828 ALL5 predates this refactor.
+
+This bounds USER-VISIBLE wait/drop and retained worker count,NOT forced termination
+of OS resolver/TLS calls. Noninterruptible work may outlive the caller and hold a
+slot until it returns;capacity is deliberately not recycled early. Native key
+store preallocation/prompt/latency,upstream-copy hygiene,exclusive ownership/
+recovery/revocation/IPC-events remain gates. No live provider registration/send,
+Backend2 not complete. Native installed-app smoke/notices/SBOM still before release.
+
+### Fixed-worker source CI result
+
+b7dcab2/run48491255701 ALL5 SUCCESS,API verified+watcher0.10new regressions pass
+(28HTTP/worker/zeroize tests now),60chat/4doctests,Windows+Linux native credentials,
+locked audit/fmt/Clippy/frontend checks/packages/artifacts/lock guards all pass.
+No dependency/lock/workflow/frontend/native IPC change;new source only transport
+worker isolation plus tests. Caller no longer joins TLS/DNS/runtime destruction;
+4fixed slots fail unavailable under saturation,2blocking helpers per runtime,
+4frames bounded. Stuck native work HOLDS slot;no claim of forced OS termination,
+immediate wire abort,global revocation or unrestricted async-safe UI invocation.
+App shutdown/native memory/owner-recovery/IPC gates remain;send disabled,PR2 draft.
+Evidence follow-up is existing docs/README only,not a new report/source change.
+
+## Backend2 large continuation — owned recovery / scoped revocation (CI pending)
+
+Implementing on same active branch after user “Lanjutkan dengan batch besar”.
+No frontend/send/IPC/startup activation,dependency/manifest/lock/workflow changes.
+
+- `ChatRuntime::open_owned` gets a std OS exclusive sidecar lock BEFORE DB creation,
+  migration or orphan recovery. Legacy `open` holds shared lock and never recovers;
+  both modes conflict with exclusive owner. Sidecar never truncated/unlinked and
+  contains no PID/secret. Canonical DB path handles normal/symlink aliases;trusted
+  protected local app-data directory required. This is cooperative ownership,not
+  protection against raw Storage/SQLite,hostile replacement,hardlink aliases or
+  network filesystem semantics. Desktop-wide startup ownership not yet wired.
+- Every worker keeps Arc ownership through actual exit,including after runtime
+  Drop/shutdown. Shutdown closes admission+cancels,never joins or reports that
+  native work died. Recovery is atomic,fails closed,only runs after exclusive lock;
+  low-level global recovery method is now crate-private. No PID/age-based stealing.
+- Turn-worker catch_unwind converts ordinary provider/stream/drop/sink panics to
+  backend_failed acknowledgment with ID-targeted interruption/release,no false
+  terminal success. Persisted terminal state is not undone by later Drop/sink
+  faults. Does NOT suppress/redact process panic hook,handle abort/double panic or
+  forcibly kill blocked providers. Panic diagnostics remain activation gate.
+- Vault serializes same-instance reads/mutations and invalidates origin generation
+  BEFORE replace/delete attempts,even failed/uncertain writes. Existing leases
+  reject revoked key access;already-built HTTP headers/worker+caller controls share
+  generation guard. revoke_all is explicit before future config mutations. Fresh
+  resolve still reads actual native state,no write retry/cached success. Not global
+  cross-vault/external revocation or erasure of in-flight OS/HTTP secret copies;
+  centralized config/lifecycle/IPC coordinator remains to wire before activation.
+
+Adds integration regressions for actual child-process exclusive/shared lock conflict,
+real process exit without destructors/recovery preserving partial+terminal history,
+lock before DB create,atomic recovery fault rollback,noncooperating worker ownership,
+shutdown admission,canonical aliases/unsafe sidecars,provider/sink panic acknowledgment,
+failed mutation/scope revocation. Unit tests cover real loopback header cancellation,
+buffered text/Done rejection and real vault→constructed HTTP header token propagation.
+Local SQL23/frontend13/lint/typecheck/format/diff PASS;WASM Rust syntax/format PASS.
+Rust compiler/tests/native packaging PENDING new-source CI,not claimed from prior runs.
+Backend2 incomplete;PR2 stays OPEN DRAFT,no merge/release/deploy. Installed-app smoke,
+full native notices/SBOM/compliance remain before release,not passed.
+
+### Ownership review follow-up (pending CI)
+
+While source925bbf8 CI is running,review found that HTTP pool work may outlive the
+turn worker acknowledgment. Retaining ownership only on RuntimeInner would release
+it too early after runtime Drop. Bind a separate Arc<File> lease into turn Control:
+all clones,including HTTP Frames/JobControl,keep the OS lock through actual teardown.
+No Arc<RuntimeInner> in Control,so no active-map ownership cycle. Add a regression
+retaining a detached transport Control beyond successful turn acknowledgment and
+runtime Drop:exclusive re-open must stay busy until that last clone is dropped.
+This is a conservative lease,not evidence that native work has been killed.
+
+Initial source925bbf8/run48494044518 ALL5 SUCCESS,API exact-head/all5 verified and
+watcher exit0. Includes72chat integrations and32HTTP/worker/zeroize unit tests
+plus unchanged compile-fail/native/frontend/audit/Clippy/packages/lock guards.
+The ownership-lease review follow-up below is additional source,NOT yet covered
+by that run. No claim of global app lifecycle/IPC activation.
+
+### Large batch source + retained-ownership fix verified
+
+fe81e4dc5fa4fde5cc69b17d0bde985223df7d22/run48495004091 ALL5 SUCCESS,
+API exact-head/required native credential steps verified and watcher exit0.
+73chat+32HTTP/worker/zeroize+4doctests;17new tests vs preceding batch. Native
+Windows/Linux credential tests,fmts/strict Clippy,locked fetch/pinned audit,
+SQL23/frontend13/browser5,deb-AppImage-NSIS artifacts/lock guards all PASS.
+Initial925bbf8/run48494044518 also all5,but only fe81e4d includes Control-owned
+file lease through detached HTTP work. No source/lock/workflow change in upcoming
+evidence-doc follow-up. README/backend/acceptance now distinguish current scope
+from historical metadata/snapshot-only descriptions. Backend2 still incomplete:
+no startup/IPC/send activation;central config/vault coordination,secret-safe
+panic/abort/spawn/native latency/memory/OS fault gates remain. No merge/release.
+
+## Backend2 next large batch — desktop owner/coordinator/native polling (pending CI)
+
+User “Gas lagi batch besar”. Same branch,no merge/release. Existing source only;
+no dependency/schema/lock/new report/module file. Live adapters remain disabled.
+
+- Desktop startup now constructs the owned Coordinator BEFORE its app SQLite
+  connection,so migration/recovery cannot precede lock. Local app-data final
+  symlink/reparse/non-directory rejected;Unix app-owned directory tightened0700.
+  Windows inherited app-data ACL/ancestor/local-FS policy still needs review;
+  no adversarial filesystem or arbitrary raw-SQLite ownership guarantee.
+- Coordinator privately owns runtime/vault/factory. Serialized try-lock management
+  gate revokes epoch+cancels active work BEFORE config/key mutation;failed/uncertain
+  mutation blocks fresh admission until an explicit later successful mutation.
+  Stop/poll/shutdown bypass that native-operation gate. No key+DB atomicity claim.
+  Control guard preserves epoch and ownership through detached transport clones.
+- Native commands:provider_status,set/clear_provider_config,start/stop/poll/ack turn.
+  Build manifest+local main-window ACL updated. No IPC key,URL,provider,path,timeout
+  or activation flag. Native factory is FIXED DisabledTransport with unavailable
+  store;start returns provider_unavailable BEFORE key read/input/ticket insertion.
+  Metadata commands do not enable live HTTP or UI send. No frontend bridge/UI edit.
+- Pull-based events avoid per-turn forwarder threads/unbounded webview push queue.
+  Max4tickets INCLUDING completed-unacknowledged,64frames/ticket,32events/poll.
+  Actual worker result cached until explicit ID-scoped ack;early ack fails busy.
+  Queue overflow cancels without blocking;history/result authoritative,events may
+  omit terminal. Dropped/forgotten tickets consume quota rather than auto-recycling
+  live work. ExitRequested/Exit closes admission+requests cancel without join.
+
+Adds14coordinator Rust regressions(real runtime/SQLite,injected synthetic store/
+factory),plus native startup path tests1Windows/2Unix. Cover disabled preflight,
+owner/recovery,config/key revocation/failed mutation/blocking native operation,
+bounded ticket/poll/overflow,ID-scoped ack/stale stop,detached epoch+owner retention,
+corrupt/absent metadata/key,no key payload,static native manifest/ACL consistency.
+Static handler/ACL checks and native compilation are NOT installed-app IPC E2E.
+WASM Rust syntax/format+Prettier/diff pass;real Rust/Clippy/native CI PENDING.
+Backend2 incomplete:real OS read/preallocation/latency/copy/diagnostic gates,
+actual native IPC/manual installed-app smoke/full notices/SBOM still outstanding.
+
+### Coordinator review / first CI failure
+
+4fc657d/run48512418951:Linux headless/native+frontend PASS,both Windows jobs FAIL
+one new coordinator overflow fixture(86/87chat pass):expected cancelled,got failed.
+Available bounded annotations do not include row.error_code;full log egress failed.
+Failure is consistent with short5s deadline over64durable SQLite commits;existing
+buffered-runtime overflow test already documents Windows fsync and uses90s/120s.
+Align ONLY the new write-heavy queue fixture with those existing bounds and add
+error-code assertion diagnostic. No production timeout/storage durability/queue
+capacity/assertion/cancellation-deadline gate changed. No test ignored or retry.
+New-source Windows results still required;do not call initial run all5 green.
+
+Review also adds shared shutdown token to all coordinator guarded Controls. This
+revokes detached completed-turn work even when active_count0 or management mutex
+is occupied,without acquiring that mutex. Existing detached epoch/owner regression
+now exercises BOTH config mutation and shutdown. New source needs fresh CI.
+
+### Coordinator/native polling source verified
+
+5e271ddd2cb91f71bfe5ab2a5a1f0f43507dffa0/run48513368760 ALL5 SUCCESS,
+API exact-head+required native credential/audit/Clippy/packages/artifacts/lock steps
+verified;watcher exit0.87chat(14new coordinator tests),32HTTP/worker/zeroize,
+4doctests;1Windows/2Linux new startup path unit cases. Actual native stores,
+SQL23/frontend13/browser5 and locked fresh audit/packaging all PASS. Local Cargo
+still absent;Rust evidence is remote. New fixture budget alignment passed on both
+Windows lanes;initial error code/root cause not proven beyond recorded state fail.
+No product timeout/assertion/storage-durability/queue gate bypass.
+
+Startup owner/coordinator/native metadata/start-stop-poll-ack now IMPLEMENTED,
+not live-activated. Production DisabledTransport/UnavailableCredentialStore,UI send
+still disabled. Current README banner/backend/acceptance updated to remove stale
+metadata-only/no-IPC claims;historical checkpoints retained and labelled. Existing
+reports only,no new module/dependency/schema/lock/workflow/frontend files.
+Actual installed IPC/platform smoke/Windows ACL/native-memory-latency-copy/OS fault/
+panic diagnostics and release notices/SBOM gates remain. PR2 OPEN DRAFT,no merge/
+release/deploy. Final docs-only head will be revalidated separately.
+
+## UI revision 05 — floating paper-fold workspace (2026-12-09)
+
+Implemented the approved reference layout while retaining TRULEK colors and
+CHAT / TERMINAL / PENGATURAN navigation. Initial center stays blank. Independent
+bottom-left project navigation and bottom-right context panels start folded,
+reserve grid space when open, and resize by pointer or arrow/Home/End keys.
+Paper-fold transitions respect reduced motion; hidden controls are inert; Escape
+closes and restores focus. The bottom composer follows the remaining center width,
+with project/context above its local-memory draft. Project browsing/file reading
+reuse the existing bridge. Session history and Changes/Preview/Activity are honest
+unavailable placeholders; sending, attachments, model selection, Terminal and
+Settings remain disabled. No backend, IPC, dependencies or lockfiles changed.
+
+Verification: build/typecheck, lint, format, 14 unit tests, seven Playwright tests,
+ID/EN and compact-layout Axe checks, no remote runtime requests, npm license check,
+and npm audit (zero vulnerabilities) pass. Browser regression includes independent
+folds, draft retention, pointer/keyboard resize, opposite-panel stability after
+viewport clamping, 900×640 non-overlap, focus/inert and reduced motion. Screenshots
+were captured locally and reviewed; they are synthetic web-preview evidence, not
+native desktop or live-agent proof. Native/manual release gates remain unchanged.
+
+## UI revision 06 — paper crumple, no header box (2026-12-09)
+
+Applied the user's correction: paper is squeezed/crumpled rather than hinged or
+folded. Both panels animate through irregular silhouettes, nonuniform compression,
+wrinkled content displacement and transient crease lighting toward their bottom
+corner; reopening reverses the material effect. At rest filters/clipping are absent
+for crisp text and usable resize handles. Initially closed panels do not animate;
+reduced motion removes the effect. Independent resize/inert/Escape behavior remains.
+
+Removed the header container and all upper-right controls. CHAT / TERMINAL /
+PENGATURAN now belongs directly to the center canvas; TRULEK bird/wordmark and
+language selector moved into the sidebar. No palette/backend/provider changes.
+Local build/typecheck/lint/format, unit14 and browser8 pass, including ID/EN Axe,
+no remote runtime requests, jagged mid-animation shape, rapid reversal, sidebar
+branding and header removal. An actual Chromium UI recording was exported as
+`artifacts/trulek-paper-crumple.gif` (1100×720, 81 frames, 25fps motion segments,
+looping with reading pauses); generated frames/GIF stay outside Git. This is web
+preview evidence, not native desktop/live-agent validation. No merge/release.
+
+## UI revision 07 — panel/toggle overlap fix and readable captures (2026-12-09)
+
+Reproduced the reported sidebar-icon interaction with the right context panel
+already open. Two distinct visual failures were confirmed by failing browser
+regressions: animated material could paint beyond its shrinking grid track, and
+fixed corner buttons could overlap the composer after a single panel shifted it
+sideways. Each card now has an overflow-clipped reserved slot with inner/outer
+14px gutters; resize handles/focus stay reachable. The composer and footnote stay
+above the fixed corner-button row at all desktop widths. The minimum-width budget
+matches the 560px horizontally scrollable canvas. Paper crumple is retained.
+
+Added pixel comparisons of the composer with/without panels AND toggles at five
+points in five open/close actions, at 900px and 1100px. Also assert both corner
+buttons keep their exact geometry throughout. These checks failed before the
+corresponding fixes and now pass. Build/typecheck/lint, unit14 and browser10
+(including existing resize/focus/inert/reduced-motion and ID/EN Axe) pass. Native
+installed-app/performance/live-provider validation is still outstanding.
+
+Capture names now use `TRULEK - R07 - <Tampilan>.png`; older Drive R04/R06 images
+and the R06 GIF were renamed in place without deletion or content replacement.
+A fresh R07 UI GIF (121 frames, 1100×720) and representative screenshots were
+captured for the same trulek-ss folder; these are synthetic web-preview evidence,
+not native desktop proof. No backend/IPC/dependency/lock changes or merge/release.
+
+## UI revision 08 — smooth expansion from corner icons (2026-12-09)
+
+Replaced paper crumpling with the approved icon-anchored expand/collapse. Both
+cards grow upward/inward from their own SVG icon center and shrink back there.
+Removed SVG turbulence/displacement, crease overlays, rotation/skew and crumple
+keyframes. Continuous 440ms ease-out CSS transitions share the grid's timing;
+retargeting during motion preserves the current pose rather than restarting.
+A quiet 52px closed icon rail keeps the final small pose visible inside its slot
+without reintroducing composer overlap. Pointer/keyboard resize, inert/focus,
+Escape, reduced motion, TRULEK palette and headerless navigation remain intact.
+
+Build/typecheck/lint, unit14 and browser11 pass. New tests verify both transform
+origins against actual SVG icon centers, no pose jump on reversal, and distortion-
+free intermediate scaling. Existing pixel overlap regression at 900/1100px,
+resize/draft/focus and ID/EN Axe checks still pass. Actual Chromium recording:
+`TRULEK - R08 - Animasi Expand dari Ikon.gif` (1100×720, 139 frames with 20ms motion
+sampling and reading pauses). R08 screenshots use the same readable names. These
+are web-preview evidence, not native performance/installed-app/live-provider proof.
+No backend/IPC/dependency changes or merge/release/deploy.
+
+## UI revision 09 — aligned baseline and unified panel controls (2026-12-09)
+
+Aligned the composer card with both panel bottoms; the local-draft footnote sits
+outside that baseline so wrapping does not move the card. Borderless toggle icons
+occupy each open panel's footer below its separator, with no background/shadow or
+nested button box. The same control nodes remain mounted to preserve focus and
+smooth animation anchors. Labels disappear from BOTH controls whenever either
+panel is open; a closed panel's icon remains accessible in its corner. Removed the
+duplicate context-header close control. Unboxed folder actions, project/file rows
+and search field; selection remains visible through text color/underline, and
+keyboard focus rings remain. Panel outer borders and composer surfaces retained.
+
+Build/typecheck/lint, unit14 and browser13 pass. Added 900/1568px coverage for all
+panel combinations, exact bottom alignment, icons within footer bounds, icon-only
+states and transparent/borderless panel content. Existing 900/1100px animated
+pixel-overlap, actual SVG-anchor/reversal, resize, ID/EN Axe and reduced-motion
+checks pass. Fixed a test race by waiting for the existing React viewport clamp
+before recording a resize baseline (no product resize assertions removed).
+R09 screenshots and an actual UI GIF were captured outside Git with readable names.
+No backend/IPC/dependency changes; native/manual/live-provider gates unchanged.
+
+## UI revision 10 — remove footer dividers, floating Settings, supplied logo
+
+Removed the actual internal separator borders above both panel footers and above
+the sidebar language/folder region (the remaining R09 issue identified in the
+user's crops). Outer panel frames, footer icon placement, shared composer baseline
+and reserved-space/resizable panel animation remain unchanged.
+
+Settings now opens as a native top-layer modal over chat without reflow. It has a
+persisted ID/EN preference, safe in-dialog save errors, Tab/Shift+Tab wrapping,
+background inertness, Escape/close/outside-click dismissal and trigger focus
+restoration. Closing preserves the chat draft and panel state. Reduced motion is
+respected. Agent/model settings remain explicitly unavailable, not fake controls.
+
+Replaced the hand-drawn mark with the owner-supplied silhouette from
+`trulek-logo/trulek-bird-mark.svg`; geometry retained, sage palette applied.
+Sidebar and favicon share the SVG; configured desktop PNG/ICO assets were rebuilt
+with the Tauri icon tool and palette framing. Notices no longer claim original
+artwork or an unverified MIT grant; artwork redistribution terms remain a release
+check.
+
+Build/typecheck/lint, unit15 and browser15 pass. Browser coverage includes actual
+zero-width footer borders, overlay/no-reflow, focus/inert/draft, dismissal, language,
+reduced motion and ID/EN Axe at 900/1568px, plus prior overlap/resize/reversal tests.
+R10 screenshots captured from Chromium outside Git. No backend/IPC/dependency
+changes; native installed-app/manual/live-provider gates remain outstanding.
+
+## UI revision 11 — quiet sidebar bottom row
+
+Followed the supplied sidebar reference: removed the sidebar language selector and
+redundant bottom folder action. A single borderless gear-and-label Settings shortcut
+now shares the bottom footer with the collapse control, without separators or a
+nested card. Folder access remains in the project heading/composer; language stays
+available in the floating Settings dialog. The CHAT/TERMINAL/PENGATURAN navigation
+is retained, including Settings access when the sidebar is closed. Both entry
+points restore focus to the actual invoking button. Existing panel animation,
+resize, baseline and draft behavior are unchanged.
+
+Build/typecheck/lint/format and unit15/browser17 pass. New compact/wide footer tests
+check absence of the selector/duplicate action, footer bounds, no control overlap,
+borderless appearance, dialog access, saved language, focus restoration and draft
+preservation. R11 Chromium screenshots are web-preview evidence, not installed-app
+or live-provider verification. No backend/dependency changes or merge/release/deploy.
+
+## UI revision 12 — Settings only in top navigation
+
+Removed the duplicate sidebar Settings shortcut as requested. The footer retains
+only its existing stable collapse control; no language picker, folder duplicate,
+separator or new box. Floating Settings remains accessible from PENGATURAN in the
+top/center navigation, with language persistence, focus restoration and draft
+preservation unchanged. The supplied settings reference is recorded as a future
+layout direction (section navigation plus detail area); its full layout and
+unimplemented features are not claimed as implemented in this revision.
+
+Build/typecheck/lint/format, unit15/browser17 pass, including compact/wide checks
+for a single Settings entry point, empty sidebar footer content and the existing
+collapse icon bounds. Native/manual and live-provider release gates are unchanged.
+
+## R13 large batch — sectioned Settings, provider metadata and local session UI
+
+Implemented the supplied settings direction as a floating two-column workspace:
+searchable section navigation and scrollable General, Provider & Model, Connection
+& Security and About details. Section changes reset detail scroll. The modal stays
+over chat with no layout reflow; focus wrapping includes search/form fields and
+returns to either top navigation or the composer model shortcut. Locale persistence,
+reduced motion, panel baseline/animation, sidebar cleanup and unsent drafts remain.
+
+Connected the frontend to existing native commands (no new IPC authority):
+`provider_status`, `set_provider_config`, `clear_provider_config`, `create_session`,
+`list_sessions`, `list_turns`. Provider presets are only OpenAI/DeepSeek, with
+backend-owned fixed origins. Model IDs mirror the backend's conservative 128-byte
+ASCII grammar. Save/clear only report success after status readback; failed or
+uncertain writes invalidate displayed status, preserve editor input and show safe
+localized errors. Unsaved edits survive section/modal changes. Clearing metadata
+explicitly does not claim to delete OS credentials. Refresh reads local status,
+not a remote connection test. Status/metadata never enable Send.
+
+Replaced the session placeholder with user-created/read-back local sessions,
+explicit `read_only` creation, title validation, active-project/projectless scope,
+refresh/pagination and plain-text stored turn history. New sessions contain no
+fabricated assistant replies. Scope/selection tokens reject late responses;
+create admission is single-flight. Pagination advances backend offsets even when
+rows deduplicate. Display limits are 250 sessions and 200 turns / 2 MiB history
+text; continuations use returned ordinals (including short byte-bounded pages).
+The explicit sample preview mirrors metadata/session operations in isolated memory,
+never localStorage or network, and resets on reload. Native persistence is wired
+to existing SQLite commands, not certified by browser fixture tests.
+
+Verified locally: build/typecheck/lint/format/diff, **28 unit tests**, **23 Chromium
+E2E tests**, SQL23 and npm runtime-license inventory. Coverage includes all four
+settings pages with ID/EN Axe at 900/1568px, model validation/save/discard/clear,
+no remote settings requests, projectless/project session separation, draft/focus,
+late request races, safe text/error rendering, paging and count/byte limits. R13
+screenshots are actual web-preview captures outside Git, not native proof.
+
+**Not finished:** API-key input, native key-store/HTTP activation, provider/model
+verification, Send/stream/Stop UI and live chat. Production still installs
+UnavailableCredentialStore + DisabledTransport, with no secret IPC. Existing
+native credential allocation/prompt/latency, Windows ACL, installed-app IPC/manual
+and release-compliance gates are not bypassed. Local Cargo remains unavailable;
+this batch changes no Rust, native policy, permissions, migrations or dependencies.
+No merge/release/deploy. This closes the Settings-metadata/session UI slice, NOT the
+full live-connection/chat plan.
+
+## R14 — blank sessions and quieter copy
+
+Completed the requested empty-session correction: a selected zero-message session
+renders no timeline markup after loading, not even a history title, icon or note.
+Real stored messages, loading/errors, refresh/retry and nonempty-history controls
+remain. Creating and switching sessions preserves the unsent draft and disabled Send.
+Removed repetitive session-scope/empty-list prose, the generic Settings introduction,
+a duplicate About storage note and the repeated composer draft footnote (draft
+lifetime remains available as a field tooltip). Kept preview, connection, security
+and error disclosures. Removed unused locale keys/styles; no native/backend changes.
+
+Local validation: build/typecheck/lint/format/diff, **29 unit / 23 Chromium E2E**,
+SQL23 and runtime-license inventory pass. Regression tests cover new and existing
+empty sessions, switching from real history, safe errors and 900/1568px scopes;
+Settings accessibility checks still pass in both locales. R14 web-preview captures
+are local ignored evidence, not native screenshots.
+
+Previous R13 CI48546438641 is **not all green**: frontend, both native packaging
+jobs and Windows headless pass; Linux headless fails at chat.rs:2088 in
+`owned_runtime_excludes_shared_and_exclusive_instances_before_recovery` with
+unexpected `busy` (86 pass, 1 fail). Annotation inspected; cause not established.
+Do not mark native/backend CI complete or weaken its assertions. Follow-up diagnosis
+and current-head CI remain outstanding. No merge/release/deploy or live activation.
+
+## R15 — investigate intermittent ownership busy and retain worker safety
+
+R14 CI48548215514 headless Linux/Windows and frontend pass (native packaging was
+still running when inspected). This does not erase the R13 intermittent failure.
+Reproduced a matching close-only inherited-descriptor lock lifetime on Linux;
+explicit unlock permits immediate reacquisition while the duplicate stays open.
+Original CI scheduling is not proven. See backend.md for the mechanism and limits.
+
+Implemented an Arc-owned explicit-unlock guard at the existing runtime/Control
+lease boundary. Unlock occurs only on the final lease drop, including failure
+paths before runtime construction; active/detached worker Controls retain their
+locks. No timeout/retry policy change or weakened assertions. Added two
+synchronization-free duplicate-descriptor/control-clone regressions and retained
+existing real-child and stuck-worker tests. CI48548984213 at a4460b2 now passes both headless Windows/Linux jobs
+(canonical fmt/full tests/strict Clippy/lock guard) and frontend. Native Linux also
+passes tests/Secret Service lifecycle/Clippy/audit/deb+AppImage packaging; native
+Windows passes tests/credential lifecycle/Clippy/audit/NSIS packaging. **All five
+jobs SUCCESS** on source a4460b2, including artifact uploads and lock guards.
+This result is for that source, not a subsequent documentation-only run.
+Local build/typecheck/lint/format, unit29/browser23/SQL23/diff
+pass. Local Cargo remains absent. No live provider/secret IPC, merge/release/deploy.
+
+## R16 — work backend and frontend together: turn lifecycle
+
+Finished the renderer gap for existing native start/stop/poll/ack contracts and
+added bounded non-consuming pending-ticket discovery on both sides. Reviewed and
+retained the initial unfinished workspace draft, then fixed completion/history
+races, independent pagination cursors, pre-commit double admission, stale Stop
+replies and retry controls while another session/file is visible. New sessions
+remain blank; no onboarding copy or simulated production response was introduced.
+See backend.md for detailed contract, bounds and recovery limitations.
+
+**Local verified:** build/typecheck/lint/format/diff, 44 unit tests, 25 Chromium
+browser tests (including injected lifecycle + Axe at 900/1568px), SQL23 and license
+inventory. **Pending at source publication:** Rust canonical fmt/full tests/Clippy,
+Windows/Linux native validation via CI; local Cargo remains absent. Browser
+synthetic IPC is not installed-native/live-provider evidence. Production adapters
+remain unavailable/disabled and Send is not live. No merge/release/deploy.
+
+### Acceleration approach / next vertical slices
+
+1. Reuse backend primitives and pair each exposed command with UI + contract tests;
+   avoid another backend-only/frontend-only waterfall and do not rewrite working
+   shell/panels. This batch closes that gap for turn control/recovery.
+2. Secure credential management next: native boundary + replace/delete/status UI
+   together, keeping keys out of SQLite/browser persistence/logs, with uncertain
+   outcomes and OS-store latency/allocation reviewed before activation.
+3. Explicit live transport admission + honest provider checks + installed-native
+   end-to-end Send/stream/Stop; do not equate metadata or construction policy with
+   verified connectivity. Keep the disabled default until gates are demonstrated.
+4. Add coding tools/terminal as separate bounded vertical slices, not one huge
+   unauditable activation. Manual platform smoke/compliance stays before release.
+
+No calendar ETA is claimed from UI/fixture progress: remaining OS/security/live
+checks are material work. Run independent tests together and report completion
+per working slice; update these existing docs rather than creating new reports.
+
+R16 final CI evidence: **cec9702 / CI48557221099 ALL5 SUCCESS**: both headless
+Windows/Linux jobs, frontend and both native platform jobs. Canonical Rust fmt,
+full tests (including pending-ticket discovery), strict Clippy, OS credential
+lifecycle tests, dependency audit, platform packages/artifacts and lock guards
+pass. This supersedes the publication-time CI-pending note for that exact source;
+it does not certify later docs-only CI, installed-native/manual operation or live
+inference. No merge/release/deploy; secure credentials and activation remain next.
+
+## R17 large backend + frontend batch — credential management only
+
+Implemented Windows write/delete-only native credential management with matching
+Settings controls, capability/error contracts, dedicated narrow ACL, revocation
+path and tests. Actual desktop constructor now uses ManagementCredentialStore
+(read always unavailable) + DisabledTransport; full native reads/inference remain
+gated. Linux is explicitly disabled pending DBus/prompt review, not silently
+activated to make UI appear complete. See backend.md for the security limits.
+
+Masked uncontrolled input is cleared on send/close/preset or section changes;
+no React key state/readback/browser persistence. Fixed preset, 2560-byte ASCII
+limit, explicit deletion confirmation, capability revalidation, unknown-result
+warning/no auto-retry, and metadata-operation exclusion are implemented. OS write
+acknowledgment never claims the key or connection is verified. Existing blank
+session, draft, panel/focus and language behavior remains covered.
+
+Local build/typecheck/lint/format/diff, **unit50/browser29/SQL23/licenses PASS**.
+Native/Rust CI is pending at publication (no local Cargo). Added isolated Windows
+wrapper lifecycle assertions and generic fail-closed/read/validation/SQLite tests;
+only CI can execute these Rust/native changes. Remaining Linux gates, live key
+reads/transport, real-provider/installed-native manual tests and release/security
+checks are still unfinished. Existing docs updated; no merge/release/deploy.
+
+R17 verification update: **354e22f / CI48560580922 ALL5 SUCCESS**, including
+Windows management wrapper OS lifecycle, full Rust/native tests/canonical fmt/
+strict Clippy, frontend and both platform audits/packages/artifacts/lock guards.
+A visual review caught the browser-default password styling; the follow-up reuses
+existing model-field styling and passed build/format/diff plus four focused
+ID/EN/size credential browser contracts. This CSS/docs follow-up has separate CI;
+no backend Rust changed after the verified source. Local source evidence remains
+unit50/browser29/SQL23/licenses; no actual user key was used in any test.
+
+## R18 — pre-merge audit and evidence
+
+Reviewed the whole PR boundary: desktop startup/ownership and ACL/command manifest,
+coordinator/runtime revocation and bounded HTTP workers, credential adapters and
+Settings mutation lifecycle, session/turn IPC reconciliation, CI and notices.
+Production remains ManagementCredentialStore + DisabledTransport: Windows key
+write/delete only, no reads/inference; Linux management stays gated. This is a
+mergeable foundation, not completed live chat or release approval.
+
+Audit remediations: discard now clears any nonempty credential field, including
+invalid/whitespace input, with a regression test and no IPC. Exact-head e078479
+CI48561837486 failed Ubuntu native because the 100ms header-timeout fixture
+required a TCP connection even when the deadline expired before connect; the
+other four jobs passed. Replaced that assumption with a stoppable bounded fixture,
+synchronized cancellation/revocation after actual request receipt, and an explicit
+expired-before-connect regression. Kept product deadlines and <900ms assertions;
+body timeout starts after headers. No product transport change, ignored test,
+CI retry or gate bypass. Canonical Rust fmt/tests/Clippy require the new-head CI.
+
+Local audit validation: **51 unit / 29 browser / 23 SQL**, build/typecheck/lint/
+Prettier/diff and 274-package license inventory PASS. No local Cargo available.
+Final exact-head CI and merge status are recorded in PR2, not inferred from R17.
+
+R18 screenshots saved to existing Drive `trulek-ss`:
+
+- [Blank-session web preview](https://drive.google.com/file/d/1f0phnqnJHBYORLYVmAVfq0WIuIMVYGvS/view).
+- [Windows credential synthetic IPC](https://drive.google.com/file/d/1Vt-i2Un_7MADPoyBD4rhNv3Rkj1rQ6TT/view).
+- [Linux gated synthetic IPC](https://drive.google.com/file/d/1iCnZvZ7yv68zAoUmtroYTzqf4TdXGx75/view).
+
+Credential screenshots are visibly watermarked synthetic, not installed-native
+evidence; no actual key used. User authorizes merge after completed audit and
+passing exact-head CI. No release/deploy/tag/branch deletion authorized.

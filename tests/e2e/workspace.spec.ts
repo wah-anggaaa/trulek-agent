@@ -3,13 +3,38 @@ import AxeBuilder from '@axe-core/playwright'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
+const screenshotTitles: Record<string, string> = {
+  'workspace_web-preview_id_empty': 'Awal ID',
+  'workspace_web-preview_id_reader': 'Pembaca Berkas ID',
+  'workspace_web-preview_id_error': 'Pesan Kesalahan ID',
+  'workspace_web-preview_id_collapsed': 'Pembaca Berkas Compact',
+  'workspace_web-preview_en_empty': 'Awal EN',
+  'workspace_web-preview_en_reader': 'Pembaca Berkas EN',
+  'chat-shell_web-preview_id_reference-size': 'Tampilan Awal',
+  'chat-shell_web-preview_en_draft-compact': 'Draf Compact EN',
+  'floating-panels_both-open_compact': 'Panel Terbuka Compact',
+  'panel_mid-close': 'Panel Mengecil',
+  footer_unified_compact: 'Panel Menyatu Compact',
+  footer_unified_reader: 'Panel Menyatu dan Berkas',
+  settings_id: 'Pengaturan Floating ID',
+  settings_en: 'Pengaturan Floating EN',
+}
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
   await mkdir(process.env.EVIDENCE_DIR, { recursive: true })
   await page.screenshot({
-    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-04.png`),
+    path: path.join(
+      process.env.EVIDENCE_DIR,
+      `TRULEK - R14 - ${screenshotTitles[name] ?? name}.png`,
+    ),
     fullPage: true,
   })
+}
+async function selectLocale(page: Page, locale: 'id' | 'en') {
+  await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
+  await page.getByRole('dialog').getByRole('combobox').selectOption(locale)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
 }
 async function openSample(page: Page) {
   await page.getByRole('button', { name: 'Buka folder proyek' }).click()
@@ -32,7 +57,7 @@ test('preview is explicit; keyboard opens sample dialog; cancel leaves workspace
   await expect(page.getByRole('dialog')).not.toBeVisible()
   await expect(open).toBeFocused()
   await openSample(page)
-  await page.getByRole('button', { name: 'Buka folder', exact: true }).click()
+  await page.getByRole('button', { name: 'Pilih proyek', exact: true }).click()
   await page.getByRole('button', { name: 'Batal', exact: true }).click()
   await expect(page.locator('.context-eyebrow')).toHaveText('loka-site')
 })
@@ -56,6 +81,7 @@ test('browse nested directories, filter, read and report binary error', async ({
   await evidence(page, 'workspace_web-preview_id_error')
   await page.getByRole('button', { name: 'Tutup pesan kesalahan' }).click()
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
   await page.getByRole('button', { name: 'Ciutkan navigasi' }).click()
   await page.setViewportSize({ width: 1000, height: 760 })
   await evidence(page, 'workspace_web-preview_id_collapsed')
@@ -69,7 +95,7 @@ for (const locale of ['id', 'en'] as const) {
         remote.push(request.url())
     })
     await page.goto('/')
-    if (locale === 'en') await page.getByRole('combobox').selectOption('en')
+    if (locale === 'en') await selectLocale(page, 'en')
     await expect(page.locator('html')).toHaveAttribute('lang', locale)
     await page.evaluate(() => document.fonts.ready)
     expect(
@@ -77,10 +103,10 @@ for (const locale of ['id', 'en'] as const) {
         .violations,
     ).toEqual([])
     if (locale === 'en') await evidence(page, 'workspace_web-preview_en_empty')
-    if (locale === 'en') await page.getByRole('combobox').selectOption('id')
+    if (locale === 'en') await selectLocale(page, 'id')
     await openSample(page)
     await page.getByRole('button', { name: 'README.md', exact: true }).click()
-    if (locale === 'en') await page.getByRole('combobox').selectOption('en')
+    if (locale === 'en') await selectLocale(page, 'en')
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
@@ -105,7 +131,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await draft.press('Enter')
   await expect(draft).toHaveValue('Tinjau struktur proyek ini.\n')
   await expect(page.locator('.main-scroll')).toBeEmpty()
-  await page.getByRole('combobox').selectOption('en')
+  await selectLocale(page, 'en')
   await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
     'Tinjau struktur proyek ini.\n',
   )
@@ -119,3 +145,901 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await expect(page.getByRole('textbox', { name: 'Message draft' })).toBeVisible()
   await evidence(page, 'chat-shell_web-preview_en_draft-compact')
 })
+
+test('floating panels reserve space, resize by pointer and keyboard, expand independently and preserve the draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const composer = page.locator('.composer-box')
+  const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+  await draft.fill('Jangan hilangkan draf ini.')
+  const initial = (await composer.boundingBox())!
+  const left = page.locator('.left-toggle')
+  await left.click()
+  await expect(left).toHaveAttribute('aria-expanded', 'true')
+  const right = page.locator('.right-toggle')
+  await right.click()
+  await expect(right).toHaveAttribute('aria-expanded', 'true')
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  const handle = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
+  const old = Number(await handle.getAttribute('aria-valuenow'))
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 48, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect(handle).toHaveAttribute('aria-valuenow', String(old + 48))
+  await handle.focus()
+  await page.keyboard.press('Home')
+  await expect(handle).toHaveAttribute('aria-valuenow', '180')
+  await page.keyboard.press('Escape')
+  await expect(left).toBeFocused()
+  await expect(left).toHaveAttribute('aria-expanded', 'false')
+  await expect(right).toHaveAttribute('aria-expanded', 'true')
+  const rightHandle = page.getByRole('separator', { name: 'Ukuran panel konteks' })
+  const rightWidth = Number(await rightHandle.getAttribute('aria-valuenow'))
+  await rightHandle.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(rightHandle).toHaveAttribute('aria-valuenow', String(rightWidth + 10))
+  await page.keyboard.press('ArrowRight')
+  await expect(rightHandle).toHaveAttribute('aria-valuenow', String(rightWidth))
+  await expect(draft).toHaveValue('Jangan hilangkan draf ini.')
+  await page.getByRole('button', { name: 'Buka navigasi', exact: true }).click()
+  await page.getByRole('separator', { name: 'Ukuran panel navigasi' }).dblclick()
+  await page.setViewportSize({ width: 900, height: 640 })
+  const narrowLeft = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
+  const narrowRight = page.getByRole('separator', { name: 'Ukuran panel konteks' })
+  // Wait for the React viewport clamp before taking a resize baseline.
+  await expect
+    .poll(
+      async () =>
+        Number(await narrowLeft.getAttribute('aria-valuenow')) +
+        Number(await narrowRight.getAttribute('aria-valuenow')),
+    )
+    .toBeLessThanOrEqual(520)
+  const beforeLeft = Number(await narrowLeft.getAttribute('aria-valuenow'))
+  const beforeRight = Number(await narrowRight.getAttribute('aria-valuenow'))
+  await narrowLeft.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(narrowLeft).toHaveAttribute('aria-valuenow', String(beforeLeft - 10))
+  await expect(narrowRight).toHaveAttribute('aria-valuenow', String(beforeRight))
+  await page.keyboard.press('ArrowRight')
+  await expect(narrowLeft).toHaveAttribute('aria-valuenow', String(beforeLeft))
+  await expect(async () => {
+    const l = (await page.locator('.sidebar').boundingBox())!
+    const r = (await page.locator('.files-panel').boundingBox())!
+    const c = (await composer.boundingBox())!
+    expect(c.x).toBeGreaterThanOrEqual(l.x + l.width)
+    expect(c.x + c.width).toBeLessThanOrEqual(r.x)
+    expect(c.y + c.height).toBeLessThan(640)
+    expect(c.width).toBeLessThan(initial.width)
+  }).toPass()
+  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
+  expect(
+    (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+      .violations,
+  ).toEqual([])
+  await evidence(page, 'floating-panels_both-open_compact')
+})
+
+test('reduced motion disables expansion; closing panels removes hidden controls from keyboard navigation', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const toggle = page.getByRole('button', { name: 'Buka panel berkas', exact: true })
+  await toggle.click()
+  expect(
+    await page.locator('.files-panel').evaluate((el) => getComputedStyle(el).transitionDuration),
+  ).toBe('0s')
+  expect(
+    await page.locator('.files-panel').evaluate((el) => getComputedStyle(el).animationName),
+  ).toBe('none')
+  await page.getByRole('button', { name: 'Tutup panel konteks' }).click()
+  await expect(toggle).toBeFocused()
+  await expect(page.locator('.files-panel')).toHaveAttribute('inert', '')
+  await expect(page.locator('.files-panel')).not.toBeVisible()
+})
+
+test('headerless navigation, sidebar branding/settings and smooth icon-anchored expansion', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.locator('header')).toHaveCount(0)
+  await expect(page.locator('main > nav')).toBeVisible()
+  await page.locator('.left-toggle').click()
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
+  await expect(page.locator('.sidebar .brand-mark')).toHaveCount(1)
+  await expect(page.locator('.sidebar select')).toHaveCount(0)
+  await expect(page.locator('.sidebar-settings-action')).toHaveCount(0)
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await page.evaluate(() => {
+    ;(document.querySelector('.left-toggle') as HTMLButtonElement).click()
+  })
+  await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
+  const pose = await page.locator('.sidebar').evaluate((el) => {
+    document.getAnimations().forEach((animation) => {
+      animation.pause()
+      animation.currentTime = 180
+    })
+    const style = getComputedStyle(el)
+    const matrix = new DOMMatrix(style.transform)
+    return {
+      clip: style.clipPath,
+      filter: style.filter,
+      x: matrix.a,
+      y: matrix.d,
+      skewX: matrix.b,
+      skewY: matrix.c,
+    }
+  })
+  expect(pose.clip).toBe('none')
+  expect(pose.filter).toBe('none')
+  expect(pose.x).toBeGreaterThan(0.025)
+  expect(pose.x).toBeLessThan(1)
+  expect(pose.y).toBeGreaterThan(0.025)
+  expect(pose.y).toBeLessThan(1)
+  expect(pose.skewX).toBe(0)
+  expect(pose.skewY).toBe(0)
+  await evidence(page, 'panel_mid-close')
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+  await expect(page.locator('.sidebar')).not.toBeVisible()
+  // Reversing a transition must continue from its current pose, not snap to an endpoint.
+  await page.locator('.left-toggle').click()
+  await page.locator('.left-toggle').click()
+  await page.locator('.left-toggle').click()
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  expect(await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).clipPath)).toBe(
+    'none',
+  )
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
+})
+
+for (const width of [900, 1100]) {
+  test(`corner toggles and animated panels never paint over the composer at ${width}px`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 720 })
+    await page.goto('/')
+    const composer = page.locator('.composer-box')
+    await page.locator('.right-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const toggles = await page.locator('.corner-toggle').evaluateAll((elements) =>
+      elements.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }),
+    )
+    for (const selector of [
+      '.left-toggle',
+      '.left-toggle',
+      '.left-toggle',
+      '.right-toggle',
+      '.right-toggle',
+    ]) {
+      await page.evaluate(async (selector) => {
+        ;(document.querySelector(selector) as HTMLButtonElement).click()
+        await new Promise(requestAnimationFrame)
+        document.getAnimations().forEach((a) => {
+          a.pause()
+          a.currentTime = 0
+        })
+      }, selector)
+      for (const ms of [40, 120, 220, 340, 439]) {
+        await page.evaluate(
+          (ms) =>
+            document.getAnimations().forEach((a) => {
+              a.currentTime = ms
+            }),
+          ms,
+        )
+        const actual = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+        const hidePanels = await page.addStyleTag({
+          content: '.floating-panel, .corner-toggle { opacity: 0 !important; }',
+        })
+        const unobstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+        await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
+        expect(actual.equals(unobstructed), `${selector} at ${ms}ms paints over the composer`).toBe(
+          true,
+        )
+        const current = await page.locator('.corner-toggle').evaluateAll((elements) =>
+          elements.map((el) => {
+            const r = el.getBoundingClientRect()
+            return { x: r.x, y: r.y, width: r.width, height: r.height }
+          }),
+        )
+        expect(current).toEqual(toggles)
+      }
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+    }
+  })
+}
+
+test('each expansion is anchored to its icon and reverses without a pose jump', async ({
+  page,
+}) => {
+  await page.goto('/')
+  for (const [toggle, panel] of [
+    ['.left-toggle', '.sidebar'],
+    ['.right-toggle', '.files-panel'],
+  ]) {
+    await page.locator(toggle).click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const anchor = await page.locator(panel).evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const [x, y] = getComputedStyle(el).transformOrigin.split(' ').map(Number.parseFloat)
+      return { x: rect.x + x, y: rect.y + y }
+    })
+    const icon = (await page.locator(`${toggle} svg`).boundingBox())!
+    expect(anchor.x).toBeCloseTo(icon.x + icon.width / 2, 0)
+    expect(anchor.y).toBeCloseTo(icon.y + icon.height / 2, 0)
+    await page.locator(toggle).click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const scales = await page.evaluate(
+      async ({ toggle, panel }) => {
+        const button = document.querySelector(toggle) as HTMLButtonElement
+        const card = document.querySelector(panel)!
+        button.click()
+        await new Promise(requestAnimationFrame)
+        document.getAnimations().forEach((a) => {
+          a.pause()
+          a.currentTime = 100
+        })
+        const before = new DOMMatrix(getComputedStyle(card).transform)
+        button.click()
+        const after = new DOMMatrix(getComputedStyle(card).transform)
+        return { before: [before.a, before.d], after: [after.a, after.d] }
+      },
+      { toggle, panel },
+    )
+    expect(scales.before[0]).toBeGreaterThan(0.025)
+    expect(scales.before[0]).toBeLessThan(1)
+    expect(scales.after[0]).toBeCloseTo(scales.before[0], 4)
+    expect(scales.after[1]).toBeCloseTo(scales.before[1], 4)
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+  }
+})
+
+for (const width of [900, 1568]) {
+  test(`shared bottom baseline, flush footer icons and unboxed panel content at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    const left = page.locator('.left-toggle')
+    const right = page.locator('.right-toggle')
+    await expect(left.locator('span')).toHaveText('Proyek')
+    await expect(right.locator('span')).toHaveText('Konteks')
+    for (const toggle of [right, left, right, left, left, right]) {
+      await toggle.click()
+      await page.waitForFunction(() =>
+        document.getAnimations().every((a) => a.playState !== 'running'),
+      )
+      const leftOpen = (await left.getAttribute('aria-expanded')) === 'true'
+      const rightOpen = (await right.getAttribute('aria-expanded')) === 'true'
+      await expect(page.locator('.corner-toggle > span')).toHaveCount(leftOpen || rightOpen ? 0 : 2)
+      const composer = (await page.locator('.composer-box').boundingBox())!
+      for (const [selector, button, isOpen] of [
+        ['.sidebar', left, leftOpen],
+        ['.files-panel', right, rightOpen],
+      ] as const) {
+        if (!isOpen) continue
+        const panel = (await page.locator(selector).boundingBox())!
+        expect(panel.y + panel.height).toBeCloseTo(composer.y + composer.height, 0)
+        const footer = (await page.locator(`${selector} .panel-footer`).boundingBox())!
+        const icon = (await button.boundingBox())!
+        expect(icon.x).toBeGreaterThanOrEqual(footer.x)
+        expect(icon.x + icon.width).toBeLessThanOrEqual(footer.x + footer.width)
+        expect(icon.y).toBeGreaterThanOrEqual(footer.y)
+        expect(icon.y + icon.height).toBeLessThanOrEqual(footer.y + footer.height)
+        expect(
+          await button.evaluate((el) => {
+            const s = getComputedStyle(el)
+            return [s.borderWidth, s.backgroundColor, s.boxShadow]
+          }),
+        ).toEqual(['0px', 'rgba(0, 0, 0, 0)', 'none'])
+      }
+    }
+    for (const selector of ['.sidebar-bottom', '.panel-footer']) {
+      for (const element of await page.locator(selector).all()) {
+        expect(
+          await element.evaluate((el) => {
+            const s = getComputedStyle(el)
+            return [s.borderTopWidth, s.borderBottomWidth, s.backgroundColor, s.boxShadow]
+          }),
+        ).toEqual(['0px', '0px', 'rgba(0, 0, 0, 0)', 'none'])
+      }
+    }
+    await openSample(page)
+    await page.getByRole('button', { name: 'README.md', exact: true }).click()
+    for (const selector of ['.project-row.selected', '.file-row.active', '.search-field']) {
+      expect(
+        await page.locator(selector).evaluate((el) => {
+          const s = getComputedStyle(el)
+          return [s.backgroundColor, s.borderTopWidth, s.borderRadius]
+        }),
+      ).toEqual(['rgba(0, 0, 0, 0)', '0px', '0px'])
+    }
+    await evidence(page, width === 900 ? 'footer_unified_compact' : 'footer_unified_reader')
+  })
+}
+
+for (const width of [900, 1568]) {
+  test(`settings floats above chat, traps focus, saves language and closes safely at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf tidak boleh hilang')
+    await page.locator('.left-toggle').click()
+    await page.locator('.right-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    expect(
+      await page.locator('.brand-mark').evaluate((el) => getComputedStyle(el).maskImage),
+    ).toContain('/trulek-mark.svg')
+    const logo = await page.request.get('/trulek-mark.svg')
+    expect(await logo.text()).toContain('M 493 28 L 463 27')
+    const before = await page.locator('main').boundingBox()
+    const trigger = page.locator('.main-navigation [aria-controls="settings-dialog"]')
+    await trigger.click()
+    const modal = page.getByRole('dialog', { name: 'Pengaturan' })
+    await expect(modal).toBeVisible()
+    expect(await modal.evaluate((el) => el.matches(':modal'))).toBe(true)
+    expect(await page.locator('main').boundingBox()).toEqual(before)
+    await expect(modal.getByRole('button', { name: 'Tutup pengaturan' })).toBeFocused()
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
+        true,
+      )
+    }
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(modal.getByRole('combobox')).toBeFocused()
+    await page.locator('.left-toggle').evaluate((el: HTMLButtonElement) => el.focus())
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
+      true,
+    )
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 900) await evidence(page, 'settings_id')
+    await modal.getByRole('combobox').selectOption('en')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 1568) await evidence(page, 'settings_en')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await expect(trigger).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
+      'Draf tidak boleh hilang',
+    )
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    await trigger.click()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(trigger).toBeFocused()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await trigger.click()
+    expect(
+      await page.locator('#settings-dialog').evaluate((el) => getComputedStyle(el).animationName),
+    ).toBe('none')
+    await page.mouse.click(5, 5)
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await expect(trigger).toBeFocused()
+  })
+}
+
+for (const width of [900, 1568]) {
+  test(`sidebar footer has no duplicate Settings or language controls at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf sidebar')
+    await page.locator('.left-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    await expect(page.locator('.sidebar select')).toHaveCount(0)
+    await expect(page.locator('.sidebar-folder-action')).toHaveCount(0)
+    await expect(page.locator('.sidebar [aria-controls="settings-dialog"]')).toHaveCount(0)
+    await expect(page.locator('.navigation-footer')).toBeEmpty()
+    const trigger = page.getByRole('button', { name: 'Pengaturan', exact: true })
+    await expect(trigger).toHaveCount(1)
+    await expect(trigger).toBeVisible()
+    const row = (await page.locator('.navigation-footer').boundingBox())!
+    const toggle = (await page.locator('.left-toggle').boundingBox())!
+    expect(toggle.y).toBeGreaterThanOrEqual(row.y)
+    expect(toggle.y + toggle.height).toBeLessThanOrEqual(row.y + row.height)
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    await evidence(page, width === 900 ? 'Sidebar Bawah Compact' : 'Sidebar Bawah')
+    await trigger.click()
+    await expect(page.getByRole('dialog', { name: 'Pengaturan' })).toBeVisible()
+    await page.getByRole('dialog').getByRole('combobox').selectOption('en')
+    await page.keyboard.press('Escape')
+    const englishTrigger = page.getByRole('button', { name: 'Settings', exact: true })
+    await expect(englishTrigger).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue('Draf sidebar')
+    await page.locator('.left-toggle').click()
+    await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
+    await expect(
+      page.locator('.main-navigation').getByRole('button', { name: 'Settings', exact: true }),
+    ).toBeVisible()
+  })
+}
+
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`sectioned settings saves metadata honestly and remains accessible in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+      const remote: string[] = []
+      page.on('request', (request) => {
+        if (!['127.0.0.1', 'localhost'].includes(new URL(request.url()).hostname))
+          remote.push(request.url())
+      })
+      await page.goto('/')
+      if (locale === 'en') await selectLocale(page, 'en')
+      const en = locale === 'en'
+      await page
+        .getByRole('textbox', { name: en ? 'Message draft' : 'Draf pesan' })
+        .fill('Draft survives settings')
+      const before = await page.locator('main').boundingBox()
+      await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
+      const modal = page.getByRole('dialog')
+      const search = modal.getByRole('searchbox')
+      await search.fill('zzzz')
+      await expect(
+        modal.getByText(en ? 'No matching sections.' : 'Tidak ada bagian yang cocok.'),
+      ).toBeVisible()
+      await search.clear()
+      for (const name of [
+        en ? 'General' : 'Umum',
+        'Provider & Model',
+        en ? 'Connection & Security' : 'Koneksi & Keamanan',
+        en ? 'About TRULEK' : 'Tentang TRULEK',
+      ]) {
+        await modal.getByRole('button', { name, exact: true }).click()
+        expect(
+          (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+            .violations,
+        ).toEqual([])
+        expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      }
+      await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
+      const model = modal.getByRole('textbox', { name: en ? 'Model ID' : 'ID model' })
+      await expect(model).toBeEnabled()
+      await model.fill('https://invalid.example')
+      const save = modal.getByRole('button', {
+        name: en ? 'Save configuration' : 'Simpan konfigurasi',
+        exact: true,
+      })
+      await expect(save).toBeDisabled()
+      await modal.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('deep_seek')
+      await model.fill('deepseek-chat')
+      await save.click()
+      await expect(modal.getByRole('status')).toContainText(
+        en ? 'The connection is not activated.' : 'Koneksi belum diaktifkan.',
+      )
+      await expect(model).toHaveValue('deepseek-chat')
+      if (width === 1568 && en) await evidence(page, 'Provider Model Tersimpan EN')
+      await model.fill('unsaved-model')
+      await page.keyboard.press('Escape')
+      expect(await page.locator('main').boundingBox()).toEqual(before)
+      await page.locator('.model-option').click()
+      await expect(model).toHaveValue('unsaved-model')
+      await modal
+        .getByRole('button', { name: en ? 'Discard changes' : 'Batalkan perubahan' })
+        .click()
+      await expect(model).toHaveValue('deepseek-chat')
+      await modal
+        .getByRole('button', { name: en ? 'Connection & Security' : 'Koneksi & Keamanan' })
+        .click()
+      await expect(
+        modal.getByText(en ? 'Production transport disabled' : 'Transport produksi nonaktif', {
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(modal.locator('input[type=password]')).toHaveCount(0)
+      if (width === 900 && !en) await evidence(page, 'Koneksi Native Nonaktif ID')
+      await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
+      await modal
+        .getByRole('button', {
+          name: en ? 'Clear configuration' : 'Hapus konfigurasi',
+          exact: true,
+        })
+        .click()
+      await expect(modal.getByRole('status')).toContainText(
+        en ? 'does not delete credentials' : 'tidak menghapus kredensial',
+      )
+      await expect(model).toHaveValue('')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.model-option')).toBeFocused()
+      await expect(
+        page.getByRole('button', { name: en ? 'Send message' : 'Kirim pesan' }),
+      ).toBeDisabled()
+      await expect(
+        page.getByRole('textbox', { name: en ? 'Message draft' : 'Draf pesan' }),
+      ).toHaveValue('Draft survives settings')
+      expect(remote).toEqual([])
+    })
+  }
+  test(`local sessions separate project scopes without fake replies at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Unsent session draft')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
+    const title = page.getByRole('textbox', { name: 'Judul sesi' })
+    await title.fill('Tanpa proyek pertama')
+    await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }),
+    ).toHaveAttribute('aria-current', 'true')
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.history-turn')).toHaveCount(0)
+    await openSample(page)
+    await expect(page.locator('.session-row')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Judul sesi' }).fill('Tinjau struktur loka-site')
+    await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Tinjau struktur loka-site', exact: true }),
+    ).toHaveAttribute('aria-current', 'true')
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue(
+      'Unsent session draft',
+    )
+    await expect(page.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 1568) await evidence(page, 'Sesi Lokal Proyek')
+    await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('none')
+    await expect(page.locator('.session-row')).toHaveText('Tanpa proyek pertama')
+    await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('project')
+    await expect(page.locator('.session-row')).toHaveText('Tinjau struktur loka-site')
+  })
+}
+
+// Browser-only injected native IPC contract. Not an installed Tauri app, provider
+// request or live response; this test seam is never shipped in application code.
+for (const width of [900, 1568]) {
+  test(`injected IPC turn lifecycle: streaming, session isolation, Stop and safe retry at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.addInitScript(() => {
+      const state = {
+        starts: 0,
+        polls: 0,
+        acks: 0,
+        stops: 0,
+        active: false,
+        complete: false,
+        failPoll: true,
+        emitted: false,
+      }
+      Reflect.set(window, 'turnContractTest', state)
+      Reflect.set(window, 'isTauri', true)
+      Reflect.set(window, '__TAURI_INTERNALS__', {
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          const ticket = { sessionId: 's1', turnId: 't1' }
+          switch (command) {
+            case 'snapshot':
+              return { locale: 'id', projects: [], lastProjectId: null }
+            case 'provider_status':
+              return {
+                config: { preset: 'open_ai', model: 'synthetic-contract-model' },
+                liveEnabled: true,
+                blocked: false,
+                closed: false,
+                pendingTickets: state.active ? 1 : 0,
+                recoveredTurns: 0,
+              }
+            case 'pending_turns':
+              return state.active ? [ticket] : []
+            case 'list_sessions':
+              return ['s1', 's2'].map((id, index) => ({
+                id,
+                title: index ? 'Empty contract session' : 'Contract session',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              }))
+            case 'list_turns':
+              return []
+            case 'start_turn': {
+              if (args.sessionId !== 's1') throw { code: 'invalid_request' }
+              state.starts++
+              state.active = true
+              return ticket
+            }
+            case 'stop_turn':
+              state.stops++
+              return true
+            case 'poll_turn': {
+              state.polls++
+              if (state.failPoll) {
+                state.failPoll = false
+                throw { code: 'busy', message: 'RAW_CONTRACT_ERROR_MUST_NOT_RENDER' }
+              }
+              const events = state.emitted
+                ? []
+                : [
+                    {
+                      ...ticket,
+                      sequence: 1,
+                      kind: { type: 'text_delta', text: 'Synthetic contract partial' },
+                    },
+                    {
+                      ...ticket,
+                      sequence: 1,
+                      kind: { type: 'text_delta', text: 'DUPLICATE_MUST_NOT_RENDER' },
+                    },
+                    {
+                      sessionId: 's2',
+                      turnId: 'foreign',
+                      sequence: 99,
+                      kind: { type: 'text_delta', text: 'FOREIGN_MUST_NOT_RENDER' },
+                    },
+                  ]
+              state.emitted = true
+              return {
+                events,
+                outcome: state.complete
+                  ? {
+                      status: 'finished',
+                      turn: {
+                        id: 't1',
+                        sessionId: 's1',
+                        ordinal: 1,
+                        state: 'cancelled',
+                        userText: 'Synthetic contract prompt',
+                        assistantText: '<img src=x onerror=alert(1)> authoritative stored partial',
+                        errorCode: 'cancelled',
+                      },
+                    }
+                  : null,
+              }
+            }
+            case 'acknowledge_turn':
+              state.acks++
+              state.active = false
+              return
+            default:
+              throw { code: 'unavailable' }
+          }
+        },
+      })
+    })
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+    await draft.fill('Synthetic contract prompt')
+    await page.getByRole('button', { name: 'Kirim pesan' }).click()
+    await expect(draft).toHaveValue('')
+    await expect(page.getByRole('button', { name: 'Lanjutkan pemantauan' })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('RAW_CONTRACT_ERROR_MUST_NOT_RENDER')
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.composer-error [role="alert"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Lanjutkan pemantauan' }).click()
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await expect(page.getByText('Synthetic contract partial', { exact: true })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('DUPLICATE_MUST_NOT_RENDER')
+    await expect(page.locator('body')).not.toContainText('FOREIGN_MUST_NOT_RENDER')
+    await draft.fill('Keep next draft')
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('#chat-availability')).toHaveText('Giliran sesi lain masih dipantau')
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await page.getByRole('button', { name: 'Hentikan respons' }).click()
+    await expect(page.getByRole('button', { name: 'Hentikan respons' })).toBeVisible()
+    await expect(page.locator('#chat-availability')).toHaveText(
+      'Stop diminta; menunggu backend selesai',
+    )
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    await page.evaluate(() => {
+      Reflect.get(window, 'turnContractTest').complete = true
+    })
+    await expect(
+      page.getByText('<img src=x onerror=alert(1)> authoritative stored partial', { exact: true }),
+    ).toBeVisible()
+    await expect(page.locator('.live-turn img')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Hentikan respons' })).toHaveCount(0)
+    await expect(draft).toHaveValue('Keep next draft')
+    const counts = await page.evaluate(() => {
+      const s = Reflect.get(window, 'turnContractTest')
+      return { starts: s.starts, stops: s.stops, acks: s.acks }
+    })
+    expect(counts).toEqual({ starts: 1, stops: 1, acks: 1 })
+    const baseline = await page.evaluate(() => ({
+      composer: document.querySelector('.composer-box')!.getBoundingClientRect().bottom,
+      panel: document.querySelector('.sidebar')!.getBoundingClientRect().bottom,
+    }))
+    expect(Math.abs(baseline.composer - baseline.panel)).toBeLessThanOrEqual(1)
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+  })
+}
+
+// Synthetic management IPC only: never write to the browser host OS key store.
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`credential management contract clears secrets and keeps Send disabled in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+      const remote: string[] = []
+      page.on('request', (request) => {
+        if (!new URL(request.url()).hostname.match(/^(127\.0\.0\.1|localhost)$/))
+          remote.push(request.url())
+      })
+      await page.addInitScript(
+        ({ locale }) => {
+          const state = { writes: 0, deletes: 0, fail: false, preset: '', enabled: true }
+          Reflect.set(window, 'credentialContractTest', state)
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [], lastProjectId: null }
+                case 'pending_turns':
+                  return []
+                case 'list_sessions':
+                  return []
+                case 'provider_status':
+                  return {
+                    config: { preset: 'open_ai', model: 'synthetic-model' },
+                    liveEnabled: false,
+                    blocked: false,
+                    closed: false,
+                    recoveredTurns: 0,
+                    pendingTickets: 0,
+                  }
+                case 'credential_policy':
+                  return {
+                    enabled: state.enabled,
+                    maxBytes: 2560,
+                    backend: state.enabled ? 'windows_credential_manager' : 'linux_review_required',
+                  }
+                case 'replace_provider_key':
+                  state.writes++
+                  state.preset = String(args.preset)
+                  // Do not retain even the synthetic key in the test state.
+                  if (state.fail)
+                    throw { code: 'credential_denied', message: 'RAW_ERROR_MUST_NOT_RENDER' }
+                  return
+                case 'delete_provider_key':
+                  state.deletes++
+                  state.preset = String(args.preset)
+                  return
+                default:
+                  throw { code: 'unavailable' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      await page.goto('/')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Provider & Model', exact: true })
+        .click()
+      const input = page.getByLabel('API key', { exact: true })
+      await expect(input).toBeEnabled()
+      await input.fill('synthetic-browser-contract-only')
+      await page.keyboard.press('Escape')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await expect(input).toHaveValue('')
+      await input.fill('synthetic-provider-switch')
+      await page
+        .getByRole('combobox', { name: locale === 'id' ? 'Provider' : 'Provider' })
+        .selectOption('deep_seek')
+      await expect(input).toHaveValue('')
+      await input.fill('synthetic-os-write')
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          exact: true,
+        })
+        .click()
+      await expect(input).toHaveValue('')
+      await expect(page.locator('.credential-controls [role="status"]')).toContainText(
+        locale === 'id' ? 'chat live tetap nonaktif' : 'live chat remains disabled',
+      )
+      await input.fill('synthetic-rejected')
+      await page.evaluate(() => {
+        Reflect.get(window, 'credentialContractTest').fail = true
+      })
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('.credential-controls [role="alert"]')).toBeVisible()
+      await expect(input).toHaveValue('')
+      await expect(page.locator('body')).not.toContainText('RAW_ERROR_MUST_NOT_RENDER')
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Hapus API key dari OS' : 'Delete API key from OS',
+          exact: true,
+        })
+        .click()
+      expect(await page.evaluate(() => Reflect.get(window, 'credentialContractTest').deletes)).toBe(
+        0,
+      )
+      await page
+        .getByRole('button', {
+          name: locale === 'id' ? 'Ya, hapus API key' : 'Yes, delete API key',
+          exact: true,
+        })
+        .click()
+      await expect(page.locator('.credential-controls [role="status"]')).toContainText(
+        locale === 'id' ? 'penghapusan' : 'deletion',
+      )
+      expect(
+        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+          .violations,
+      ).toEqual([])
+      const counts = await page.evaluate(() => Reflect.get(window, 'credentialContractTest'))
+      expect(counts).toMatchObject({ writes: 2, deletes: 1, preset: 'deep_seek' })
+      await page.evaluate(() => {
+        Reflect.get(window, 'credentialContractTest').enabled = false
+      })
+      await page.keyboard.press('Escape')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      await expect(input).toBeDisabled()
+      await expect(page.locator('.credential-controls')).toContainText(
+        locale === 'id' ? 'credential Linux' : 'Linux credential',
+      )
+      await page.keyboard.press('Escape')
+      await expect(
+        page.getByRole('button', {
+          name: locale === 'id' ? 'Kirim pesan' : 'Send message',
+          exact: true,
+        }),
+      ).toBeDisabled()
+      expect(remote).toEqual([])
+    })
+  }
+}

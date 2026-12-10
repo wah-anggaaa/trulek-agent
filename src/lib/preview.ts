@@ -1,4 +1,13 @@
-import type { Entry, Locale, Project, WorkspaceBridge } from './contracts'
+import {
+  validModel,
+  validSessionTitle,
+  type Entry,
+  type Locale,
+  type Project,
+  type WorkspaceBridge,
+  type ProviderConfig,
+  type Session,
+} from './contracts'
 // Synthetic, in-memory fixtures ONLY. No filesystem, localStorage or network access.
 const project: Project = { id: 'sample-loka', name: 'loka-site', path: '/contoh/loka-site' }
 const content: Record<string, string> = {
@@ -15,8 +24,28 @@ const content: Record<string, string> = {
 export function createPreviewBridge(): WorkspaceBridge {
   let opened = false
   let locale: Locale = 'id'
+  let config: ProviderConfig | null = null
+  const sessions: Session[] = []
   return {
     environment: 'fixture',
+    credentialPolicy: async () => ({ enabled: false, maxBytes: 2560, backend: 'unavailable' }),
+    replaceProviderKey: async () => {
+      throw { code: 'credential_unavailable' }
+    },
+    deleteProviderKey: async () => {
+      throw { code: 'credential_unavailable' }
+    },
+    startTurn: async () => {
+      throw { code: 'provider_unavailable' }
+    },
+    pollTurn: async () => {
+      throw { code: 'not_found' }
+    },
+    stopTurn: async () => false,
+    acknowledgeTurn: async () => {
+      throw { code: 'not_found' }
+    },
+    pendingTurns: async () => [],
     snapshot: async () => ({
       locale,
       projects: opened ? [project] : [],
@@ -55,6 +84,53 @@ export function createPreviewBridge(): WorkspaceBridge {
       if (path === 'studio.png') throw { code: 'binary_file' }
       if (!(path in content)) throw { code: 'not_found' }
       return { path, content: content[path], bytes: new TextEncoder().encode(content[path]).length }
+    },
+    providerStatus: async () => ({
+      config: config && { ...config },
+      liveEnabled: false,
+      blocked: false,
+      closed: false,
+      recoveredTurns: 0,
+      pendingTickets: 0,
+    }),
+    setProviderConfig: async (next) => {
+      if (!['open_ai', 'deep_seek'].includes(next.preset) || !validModel(next.model))
+        throw { code: 'invalid_request' }
+      config = { ...next }
+    },
+    clearProviderConfig: async () => {
+      config = null
+    },
+    createSession: async (input) => {
+      if (
+        !validSessionTitle(input.title) ||
+        !['id', 'en'].includes(input.locale) ||
+        input.accessMode !== 'read_only'
+      )
+        throw { code: 'invalid_request' }
+      if (input.projectId !== null && (!opened || input.projectId !== project.id))
+        throw { code: 'not_found' }
+      const session: Session = {
+        id: crypto.randomUUID(),
+        projectId: input.projectId,
+        title: input.title.trim(),
+        locale: input.locale,
+        backend: 'disabled',
+        accessMode: 'read_only',
+      }
+      sessions.unshift(session)
+      return { ...session }
+    },
+    listSessions: async (projectId, offset) => {
+      if (projectId !== null && (!opened || projectId !== project.id)) throw { code: 'not_found' }
+      return sessions
+        .filter((s) => s.projectId === projectId)
+        .slice(offset, offset + 50)
+        .map((s) => ({ ...s }))
+    },
+    listTurns: async (sessionId) => {
+      if (!sessions.some((s) => s.id === sessionId)) throw { code: 'not_found' }
+      return [] // No generated assistant replies, even in the explicit sample preview.
     },
     setLocale: async (value) => {
       locale = value

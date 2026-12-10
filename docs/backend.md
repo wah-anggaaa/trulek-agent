@@ -1,21 +1,268 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+Latest R17: desktop now uses ManagementCredentialStore + DisabledTransport.
+Only Windows credential write/delete is enabled; reads and inference remain
+unavailable everywhere. Linux management is disabled pending DBus/prompt review.
+The older UnavailableCredentialStore/no-secret-IPC descriptions below are historical;
+R17 at the end records the current narrow management boundary and limitations.
+
 Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
-has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
+has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on draft PR2;the earlier PR1 evidence below is historical. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
-## Scope and current status
+## Current Backend2 batch — owned desktop coordinator / bounded native polling
 
-| Component                                                                     | Status                                                                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Local session/turn repository and schema v3                                   | Rust source implemented; production SQL tested directly with SQLite     |
-| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React      |
-| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                 |
-| SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                   |
-| Rust mock-provider/repository tests                                           | **37 chat tests after audit fix; read current CI for post-fix results** |
-| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                          |
-| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled       |
-| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                         |
+Source **5e271ddd2cb91f71bfe5ab2a5a1f0f43507dffa0 / CI48513368760 ALL5 SUCCESS**,
+API exact-head/required native credential,Clippy,audit,package/artifact/lock steps
+verified,watcher exit0.87chat integrations (14new coordinator tests),32HTTP/worker/
+zeroize,4compile-fail doctests;startup path unit tests1Windows/2Linux added.
+SQL23/frontend13/browser5 and full locked native Windows/Linux test/build/audit
+lanes PASS. Rust evidence is remote CI,not local Cargo. Final docs-only head is
+revalidated on PR2. Backend2 INCOMPLETE,PR2 OPEN DRAFT,no merge/release/deploy.
+
+### Startup now owns before storage / recovery
+
+Desktop initializes private app-data path,then Coordinator::open(open_owned),THEN
+its workspace Storage connection. No app connection can migrate/recover before
+cooperative lock acquisition. Initialization failure retains a safe code (including
+busy for second instance),not fallback DB/reset. Single local main-window ACL only.
+ExitRequested/Exit requests coordinator shutdown without joining providers.
+
+Final app-data symlink/reparse/non-directory rejected. Unix creation uses0700,
+existing app-owned directory tightened0700 after UID check. This is ONLY app-data,
+never the user-selected workspace. Windows inherited app-data ACL,ancestor/local-FS
+policy and adversarial filesystem races remain review gates. Cooperative sidecar
+is not raw SQLite/hardlink/hostile replacement/network-FS protection. Actual
+installed two-instance/restart/dialog behavior is NOT certified by CI packaging.
+
+### One owner/config/key lifecycle coordinator
+
+Coordinator privately holds runtime,vault,transport factory,management gate and
+pending tickets. No renderer can inject a factory/store/path/endpoint/activation
+flag. Config read/write/clear revalidate existing metadata;key mutation methods
+remain trusted Rust ONLY,not native IPC accepting secret strings.
+
+Management uses a separate try-lock from workspace Service;provider/native I/O
+never holds the workspace-wide mutex. Before config/key mutation:mark blocked,
+revoke epoch,cancel active controls,then revoke vault generations and attempt one
+operation. Failure/uncertain write leaves admission blocked;status/reads do NOT
+retry or unblock. Only a subsequent explicit successful mutation does. Config
+writes retain existing transaction/rollback semantics;key deletion does not clear
+metadata/history. This is NOT an atomic keychain+SQLite transaction.
+
+Start gate checks closed/blocked/fixed backend policy and ticket quota BEFORE key
+read/history insertion. Fresh validated config+lease resolved inside serialized
+admission;factory build must be local/bounded,provider I/O stays on worker. Wrapped
+provider/stream retains epoch+shared shutdown token with Control/file ownership.
+Shutdown closes admission and revokes even detached completed-turn Controls without
+management-mutex acquisition. Stop/poll/ack also bypass that native-operation gate;
+SQLite/runtime mutex latency is not universally zero. Native blocked work may live
+on;no forced wire abort,thread kill or complete upstream-copy scrubbing claim.
+
+**Production is deliberately Coordinator<UnavailableCredentialStore,
+DisabledTransport>.** Native start returns provider_unavailable BEFORE native key
+read,user-input append or ticket allocation. Valid config is NOT readiness/live
+permission. No environment/config/model switch enables real credentials/HTTP.
+Separate vaults/external keychain/raw SQLite edits still bypass coordinator;this
+is an app-mediated boundary,not a sandbox. Native key/preallocation/prompt-latency/
+copy/secret-safe diagnostics gates remain before installing live adapters.
+
+### Native command contract — polling,not forwarding threads
+
+Build manifest,generated command registration,workspace.toml chat-turn-control
+permission and main capability updated together for:
+
+- provider_status:validated config+policy/blocked/closed/recovery/ticket counts,
+  NOT keychain presence or credential readiness.
+- set_provider_config/clear_provider_config:validated fixed preset+model metadata,
+  no URL/key/secret;all mutations use coordinator revocation boundary.
+- start_turn(sessionId,text):fixed backend120s budget,no caller timeout/provider/
+  access escalation. Disabled production rejects as above.
+- stop_turn(sessionId,turnId):ID-scoped cooperative stop,never reservation release.
+- poll_turn(sessionId,turnId):at most32events and cached optional actual result.
+- acknowledge_turn(sessionId,turnId):only after actual worker result;early ack busy,
+  mismatch/stale ID not_found. Explicitly discards unread events on successful ack.
+
+No frontend bridge/composer change or UI activation. No renderer key/URL/provider/
+path/activation argument,remote origins,generic filesystem or tools permission.
+Native commands run in spawn_blocking using an Arc coordinator,not the workspace
+Service mutex and not the UI thread. Native handler compilation/ACL tests are NOT
+Tauri invocation E2E or a manual installed-app pass.
+
+At most4tickets INCLUDING completed-unacknowledged,64frames/ticket,32events/poll.
+No per-turn forwarding threads/unbounded webview PUSH queue. Ordinary invoke
+concurrency/framework JSON preallocation is not newly certified. Forgetting ack
+exhausts quota/fails busy instead of silently recycling live work. Queue overflow/
+disconnect requests cancel without blocking;persisted history/actual result remain
+authoritative,terminal events may be lost. Result can accompany a partial event
+batch;drain further or reload history before ack. Actual outcome cached until ack;
+no false inference from terminal-event receipt/silence. Turn/transport Control
+clones continue retaining OS ownership through actual exit/last clone drop.
+
+### Tests and observed initial failure
+
+14new real coordinator/runtime/SQLite tests inject synthetic store/factory ONLY:
+disabled preflight(no key/input/ticket),owned recovery/cross-process exclusion,
+ordered persisted events/cached outcome,4completed ticket cap,early/ID-scoped ack,
+metadata/key cancellation+failed mutation blockade/no retry,atomic config rollback,
+absent/corrupt metadata/key,bounded inputs,poll32/queue overflow,stop/shutdown while
+native mutation blocked,detached epoch/shutdown/file lease,scoped key deletion,
+static native manifest/ACL consistency.1Windows/2Linux native startup path tests
+validate private path/non-directory and Unix symlink/permission behavior.
+
+Initial4fc657d/CI48512418951:Linux/frontend PASS,both Windows FAIL one NEW overflow
+fixture(expected cancelled,got failed;86/87pass). Available annotations omit exact
+error category;do not claim proven fsync root cause. New fixture had5s for64durable
+commits;existing overflow test already documents Windows fsync and uses90s/120s.
+5e271dd aligns ONLY this write-heavy queue fixture to that established budget,
+adds error-code diagnostic,and independently fixes detached shutdown revocation.
+Expectations/capacity/product120s budget/storage durability/existing cancellation
+latency tests unchanged;no ignored test,retry or production timeout relaxation.
+Source5e271dd all5 PASS includes actual Windows reruns. Initial failure retained.
+
+No dependency/manifest/schema/Cargo.lock/CI-workflow/frontend/new module/report
+file in this batch. Existing build manifest/ACL/source/tests/docs changed.
+Lock SHA2565d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+Manual installed-app IPC/Windows ACL/native read/preallocation/latency/copy/OS fault/
+secret-safe panic-abort-spawn gates remain. Full native notices/SBOM/compliance and
+installed-app manual smoke mandatory before release,NOT passed. Send disabled.
+
+## Earlier verified batch — owned recovery / scoped revocation
+
+This earlier checkpoint superseded snapshot-only lease/no-owned-recovery/
+uncaught-worker-panic descriptions below;the current section above supersedes its
+not-yet-wired startup/coordinator/IPC status. Historical results remain evidence only.
+Backend1 PR1 merged192ceb5. PR2 OPEN DRAFT,no merge/release/deploy authorization.
+No desktop startup/IPC/provider/UI send activation in this batch.
+
+**Source fe81e4dc5fa4fde5cc69b17d0bde985223df7d22 / CI48495004091 ALL5 SUCCESS**,
+API exact-head+required native credential steps verified;watcher exit0. Initial
+source925bbf8/CI48494044518 also ALL5 SUCCESS,but predates the retained transport
+ownership fix. Tests now73chat integrations (including subprocess probe),32HTTP/
+worker/zeroize unit tests and4compile-fail doctests.17new tests beyond preceding
+batch:13chat+4HTTP/worker. Actual native credential roundtrip/locked/missing-bus,
+SQL23/frontend13/browser5,canonical fmt/strict Clippy,locked fetch/pinned audit/
+licenses,new deb/AppImage/NSIS bundles/artifacts/unchanged-lock guards PASS.
+Rust compiler evidence is remote CI,not local Cargo. Local SQL23/frontend13/lint/
+typecheck/format/diff also PASS. Final documentation-only head follows PR checks.
+
+### Cooperative ownership and restart recovery
+
+- `ChatRuntime::open_owned(path)` acquires an exclusive std OS file lock BEFORE
+  DB creation/migration/recovery. Legacy `open(path)` uses a shared lock and NEVER
+  recovers globally. Shared/exclusive conflict applies across processes;second
+  instance returns busy without altering running rows. No PID,heartbeat,age-based
+  stealing or timeout-based recycling. Lock failures fail closed.
+- Sidecar is canonical database path plus `.owner.lock`,persistent,never
+  truncated/unlinked and contains no PID/paths/key. Existing sidecar symlink/
+  directory rejected. Normal relative/symlink DB aliases canonicalized before
+  selecting it. Protected local app-data directory is REQUIRED. This is cooperative
+  backend ownership,NOT a filesystem adversary sandbox. Raw Storage/SQLite bypass,
+  hostile replacement/TOCTOU,hardlink aliases and network filesystem locks are
+  outside this guarantee;startup-wide ownership/path policy remains to wire.
+- Owner-only startup recovery atomically marks running rows interrupted,retaining
+  user/partial output,IDs/ordinals and completed history. Recovery failure rolls
+  back the statement and returns no runtime;global recovery is now crate-private.
+  Other DB connections do not recover as a side effect of Storage::open.
+- `shutdown()` serializes with start admission,closes it,requests cancel and
+  returns active count. It NEVER joins or proves that a provider/native call died.
+  Runtime Drop requests shutdown;active workers keep the file lease. Closed
+  admission returns backend_closed before appending another input.
+- **Review fix:**HTTP pool/native teardown may outlive the turn worker's cancel
+  acknowledgment. Therefore Control carries an independent Arc<File> lease too;
+  every clone retained by HTTP Frames/JobControl keeps ownership until actual
+  teardown/last clone drop. It does NOT retain RuntimeInner,avoiding an active-map
+  Arc cycle. Even active_count0/result receipt does not prove ownership released.
+
+Real OS tests include child-process shared/exclusive conflicts and child exit
+WITHOUT destructors after persisted partial text,then recovery/reuse;lock before
+fresh DB creation;idempotence/atomic fault rollback;canonical aliases/unsafe sidecar;
+noncooperating provider+shutdown/drop lock retention;detached transport Control
+retained after successful turn+runtime exit. No simulated PID ownership substitute.
+The detached-Control fixture tests lifetime mechanics,not a real stalled OS DNS
+fault. Real DNS/TLS fault/drain/native primitive latency remain gates.
+
+### Scoped credential / HTTP revocation
+
+- Vault serializes its own resolve/replace/delete across native operations. Each
+  origin has a generation token. Replace/delete revoke old generation BEFORE the
+  native attempt,even on denied/failed/uncertain write;other origin unaffected.
+  Old lease api_key_for_origin returns credential_revoked for the bound origin.
+- HttpTextProvider copies that token with its header snapshot;guarded Control is
+  checked before opening and by BOTH producer and caller Frames while waiting or
+  draining buffered text/Done. Revocation becomes cancelled,not completion. Frames
+  retain the original guarded Control even if next is given an unguarded one.
+  Unrelated turn Control is not cancelled merely by vault mutation or stream Drop.
+- Explicit `revoke_all()` invalidates existing generations before future trusted
+  config changes. Fresh resolve still reads actual native state after mutations,
+  including failure;no retry or claim of rollback on uncertain OS writes. Config
+  snapshot still cannot rebind a key to another origin.
+- Scope is SAME VAULT instance only. Separate vaults/external keychain edits/direct
+  SQLite config edits do not auto-notify it. A central owner/config/key coordinator
+  must use this boundary and prevent concurrent re-admission before activation.
+  Native mutex/DBus allocation/prompt/latency remain unchanged;waiting for a vault
+  operation is not given a new universal deadline. Existing secret/header copies
+  are NOT erased on revocation and blocked OS work can outlive caller cancellation.
+
+Tests cover successful/failed mutation,scoped delete/explicit revoke_all/fresh reads,
+real vault token reaching an already-constructed production HTTP header,revoked
+constructor rejection,real loopback stalled headers and buffered text/Done rejection.
+No real external inference or keys used;loopback injection remains test-only.
+
+### Ordinary panic acknowledgment,not a diagnostic certification
+
+Turn worker catches ordinary unwinds from provider open/stream/provider Drop or
+trusted event sink,then performs ID-scoped interruption/release and returns a
+fixed backend_failed acknowledgment. No false terminal success on failed outcome.
+A provider Drop or terminal sink fault AFTER durable completion does not rewrite
+completed history;reload DB state rather than inferring it from missing events.
+Cleanup failure still reports backend_cleanup_failed and retains DB guard. Tests
+prove reservation reuse and partial/terminal-state semantics. This DOES NOT alter
+or redact the process-global panic hook,catch abort/double panic,guarantee arbitrary
+unwind-destructor behavior or forcibly kill uncooperative code. Spawn/preparation
+fault injection and safe diagnostics remain open integration gates.
+
+No new report/module/schema/manifest/dependency/lock/workflow/frontend/IPC files in
+this batch;only existing Rust/test/docs changed. Cargo.lock SHA256 unchanged:
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+
+**Backend2 remains INCOMPLETE.** Next integration:trusted owner startup+central
+config/credential lifecycle and native send-stop-event IPC before UI. Linux DBus
+preallocation,native prompt/latency/upstream-copy hygiene,real OS DNS/TLS/shutdown
+faults,secret-safe diagnostics remain blockers. Installed-app manual smoke/full
+native notices/SBOM/compliance remain mandatory before release,NOT passed.
+
+## Historical metadata checkpoint — not current scope
+
+Backend1 PR1 is MERGED as192ceb5; main push run48403561616 also SUCCESS.
+[Draft PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now contains only the
+Backend2 delta (8existing source/test/doc/workflow files;1workflow diagnostic added),on the same active branch. User
+approved commit/push and local main synchronization,NOT PR2 merge/release.
+Feature321adca + ancestry-only mergef8f73bb;both merge parents' content was verified:
+main matches the prior tested foundation exactly,and sync changes no feature tree.
+No branch switching/creation,force-push or Backend1 reimplementation.
+
+Fresh run48469939056 at f8f73bb **headless Linux+Windows jobs SUCCESS**,including all
+42 Rust chat tests (5 new metadata tests),canonical cargo fmt,strict all-target
+Clippy and unchanged-lock guards. Frontend job also SUCCESS (SQL23/unit13/browser5
+and full existing gates). This is actual new-source compiler evidence,not a
+substitute SQL/WASM-format or old Backend1 pass. At this documentation checkpoint
+native jobs are still running;latest PR2 checks are authoritative for final native
+results and newer docs-only HEAD. Local Cargo remains absent(exit127).
+No OS secret store,HTTP/SSE or new IPC/UI send is enabled. Backend2 NOT complete.
+
+## Historical metadata-slice scope and status
+
+| Component                                                                     | Status                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Local session/turn repository and schema v3                                   | Rust source implemented; production SQL tested directly with SQLite      |
+| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React       |
+| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                  |
+| SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                    |
+| Rust mock-provider/repository tests                                           | **42 chat tests; both headless jobs passed at f8f73bb**                  |
+| Provider HTTP/SSE transport, model config and OS credential store             | Metadata headless-tested in PR2; HTTP/SSE + OS store absent; fail-closed |
+| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled        |
+| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                          |
 
 Python is a **test harness only**, not an app runtime, backend server or duplicate
 implementation of the streaming runner. The SQL tests read the production `.sql`
@@ -27,7 +274,7 @@ library may differ from rusqlite's bundled SQLite. Those native gates stay open.
 ## Storage and migration
 
 `Storage::open` now performs transactional v0/v1/v2→v3 migration, enables
-foreign keys on each connection, and refuses versions newer than 2. No existing
+foreign keys on each connection, and refuses versions newer than 3. No existing
 user database was opened/migrated during this work; tests use disposable DBs.
 A failed migration must roll back tables and schema version together.
 
@@ -646,3 +893,735 @@ release/tag/deploy authorized. No enablement of provider/config/OS secrets/send
 or stop/event IPC. Existing panic/unwind/destructor/spawn/cooperative-I/O/ownership
 limits remain Backend2 integration blockers before live secrets/untrusted adapters.
 This is foundation source merge,not completion of the coding-agent product.
+
+## Backend2 first implementation slice — bounded provider/model metadata
+
+Not complete Backend2. `ProviderPreset` currently enumerates OpenAI and DeepSeek
+fixed HTTPS origins only. These are initial configuration presets, not a promise
+of API/model availability or successful real-provider integration. No credentials
+or network requests were used to verify their live service behavior. Custom URLs,
+localhost/HTTP/proxies/headers and arbitrary endpoint input are not enabled; a
+later custom-origin feature needs proper URL parsing, explicit user trust and
+origin-bound credential handling, not ad-hoc string acceptance.
+
+`ProviderConfig::new` requires a1..128byte ASCII model ID starting alphanumeric,
+then alphanumeric or `- _ . / :`; no spaces/controls/NUL/query characters/URL form,
+no silent trim/default-model fallback. Model is a future JSON value, never a path,
+URL suffix or header. Private fields/no Deserialize implementation prevent
+bypassing construction via current APIs. Debug redacts model; serialization is
+non-secret metadata only. There is no key/token/header input field or secret API.
+A user can still paste sensitive ASCII into a model field; do not promise this
+metadata is an encrypted vault or an all-purpose secret detector.
+
+Storage uses the existing preferences table, no new schema/dependency/lockfile.
+Only `chat.provider_preset` and `chat.provider_model` are written inside one
+IMMEDIATE transaction. Getter reads both through ONE SQL statement/snapshot and
+revalidates known preset/model; malformed/incomplete/unknown stored values produce
+safe storage error instead of falling back to another origin/model. Missing both
+means unconfigured. Scoped idempotent clear removes only those two metadata keys,
+not locale/projects/sessions/history/credentials. Config clear is NOT credential
+deletion: an OS secret backend does not exist yet. This API is not exposed to the
+renderer/native commands or automatically consumed by the runner. Production
+UnavailableProvider stays fail-closed even after valid metadata is stored.
+
+Five tests in the existing chat.rs target real production types/Storage/rusqlite:
+
+1. model length/ASCII/control/URL validation,fixed origins,redacted Debug;
+2. fresh/read/update/reopen/scoped idempotent clear without touching locale/chat;
+3. missing one field/unknown preset/corrupt model rejected from actual SQLite;
+4. trigger-injected failure on second write rolls back both fields,including view
+   from a separate connection;
+5. saving config does not make UnavailableProvider infer or emit assistant text.
+
+Actual checks: existing production-SQL suite23/23,frontend13/13,lint,typecheck,
+format/diff PASS locally. Four literal configuration SQL statements extracted
+from production repository.rs were also executed directly against disposable
+SQLite (fresh/read/write/fault rollback/scoped-clear smoke PASS). That ad-hoc SQL
+smoke is NOT Rust validator/rusqlite/provider execution or five new passing Rust
+tests. The5 new tests and canonical Rust fmt/Clippy await real compiler/CI. WASM
+formatter only; `cargo test --no-default-features --locked` attempted,exit127.
+No new test-only backend,production mock,UI/doc file/screenshot/dependency added.
+
+Next bounded slice: real OS credential-store implementation (explicit supported
+Windows/Linux backends,fail closed when unavailable/no plaintext fallback),with
+origin/account binding,redacted secret types,no read-secret IPC and fault tests.
+Only after that add bounded HTTP/SSE and local mock-server integration tests. A
+turn must snapshot config+matching credential origin before I/O;changing settings
+must never rebind a live turn's key. Existing panic/diagnostic/owned-recovery/worker
+resource limits remain before live secret/provider exposure. No live provider,
+UI send/stop/event IPC or untrusted adapter is enabled by this metadata slice.
+
+### Publication authorization for Backend2
+
+User selected “Ya,buka draft PR#2”,explicitly permitting commit/push and local merge
+of main into this same active branch before opening a draft. Backend1 was squash
+merged,so synchronizing ancestry is needed for a Backend2-only diff rather than
+re-publishing the entire foundation. No new branch,branch deletion,force-push,
+Backend2 PR merge or release. This doc checkpoint is before fresh CI results;
+never count the old Backend1 suite as this new code's verification.
+
+### Backend2 publication and first actual compiler evidence
+
+Draft PR2 opened on existing branch after explicit permission. Backend1 squash
+history caused expected add/add conflicts during main synchronization;resolved
+only after proving main tree exactly equals f15a3c3,and resulting merge tree
+exactly equals the already-committed321adca feature tree. Main is now an ancestor,
+so PR2 shows7changed files/Backend2 only,not the entire foundation. No force push,
+branch creation/switch or user work removal.
+
+Headless Linux148891322335 and Windows148891322464 in run48469939056 SUCCESS,
+including42chat/canonical fmt/strict Clippy/lock guard;frontend148891321953 SUCCESS.
+This supersedes the initial unrun/unpublished statements in the first-slice log
+above. Native jobs/latest docs HEAD remain tracked on live PR2 checks;do not
+convert those into manual native smoke. PR stays draft,Backend2 incomplete.
+
+### Native CI audit-tool setup failure (no bypass)
+
+Run48470452459 at1727de1:frontend and both headless jobs PASS;Windows native
+cargo test and strict Clippy PASS,but pinned cargo-deny0.22.3 installation FAILED
+before app dependency audit or NSIS packaging. Available check annotations only
+report exit1,not a root cause;do not label this a compiler,app-test or transient
+network failure without evidence. Linux native audit passed and packaging was
+still running when the diagnostic push superseded it. Final result is not all5.
+
+6a0dda8 wraps the SAME pinned/locked install with bounded25line escaped diagnostic
+annotations,preserving its actual exit code. No retry,version/advisory waiver,
+continue-on-error or skipped test/audit. PR2 now8changed existing files rather
+than7;the eighth is existing CI workflow diagnostics,not another module/report.
+Fresh diagnostic/final PR2 checks remain authoritative;backend stage incomplete.
+
+## Local Rust/Cargo setup attempt — verified environment blocker
+
+User correctly requested a local toolchain before continuing Rust development.
+Cargo is a prerequisite,not a final product stage. No app code/dependency/toolchain
+pin was changed in this setup attempt. This note is saved locally; publishing a
+docs-only CI rebuild is not needed to prove a failed network preflight.
+
+Observed checks:
+
+- Linux x86_64;Rust/Cargo/rustup absent from PATH;no existing toolchain/archive
+  found in inspected standard locations. C/C++ compilers and make are present.
+- sudo is available,but apt has no local Rust/Cargo/rustup candidates and no cached
+  .deb packages,so an offline apt install is not available. This is NOT evidence
+  that the packages do not exist in upstream distribution repositories.
+- Official manifest preflight for
+  `https://static.rust-lang.org/dist/channel-rust-1.100.1.toml` and installer host
+  `https://sh.rustup.rs` both failed with curl exit35:
+  `SSL_ERROR_SYSCALL`. These hosts are not reachable from this sandbox under its
+  current egress setup. No installer script was downloaded/executed.
+- Official GitHub Rust1.100.1 release exists but has no uploaded binary assets;
+  a source archive alone is not a bootstrap compiler/Cargo installation.
+
+Result: **local Cargo/Rust installation NOT completed**. No TLS verification was
+disabled,no random binary mirror used,no pin downgrade,source bootstrap,system
+package change or Cargo.lock regeneration. Do not claim installation or local
+Rust test success. Backend2 exact-head CI48471493248 remains ALL5 SUCCESS at
+108c1cb;that compiler evidence is still remote,not local.
+
+To unblock: make the official Rust distribution host reachable,or provide official
+Linux x86_64 Rust1.100.1 toolchain/component archives with verifiable provenance/
+checksums (rustc,cargo,std,rustfmt,clippy). Then install the pinned toolchain and
+run core tests `cargo test --manifest-path src-tauri/Cargo.toml
+--no-default-features --locked`,canonical fmt and strict headless Clippy. Native
+WebKitGTK/display/install checks and Windows verification remain separate;local
+Cargo alone does not certify them. Existing PR2 stays draft,no merge/release.
+
+## Option1 selected — CI-first development with bounded caches
+
+User explicitly chose option1:continue through working CI rather than block all
+Rust work on sandbox egress. This is NOT a local Cargo installation or permission
+to skip platform checks. Existing local-setup evidence above is published with
+this workflow change;old 'saved locally only' wording records the earlier check.
+PR2 stays draft,no merge/release/deploy/provider/send activation.
+
+Workflow cache design:
+
+- Official actions/cache6.1.0 restore/save pinned to commit
+  55cc8345863c7cc4c66a329aec7e433d2d1c52a9,manifest/runtime/outputs reviewed via
+  GitHub API. Node24 action on hosted runners,no new application dependency.
+- Registry index/archive/source cache plus only target debug/release .fingerprint,
+  build and deps directories. No whole CARGO_HOME/rustup cache,credentials/config,
+  git auth/advisory DB,user DB/workspaces,incremental directories,final executable
+  or bundle cache. Bundles are rebuilt and uploaded every native run.
+- Keys separate OS image label,architecture,headless/native lane,Rust/Cargo verbose
+  fingerprint and hosted ImageOS/ImageVersion,toolchain/manifest/lock/workflow hash,
+  plus app/test/migration/frontend/build-input hash. Missing image metadata uses
+  per-run/attempt identity rather than cross-run reuse. Restore fallback stays in
+  the SAME image/compiler/lane/lock graph;no cross-OS/lock/toolchain fallback.
+- CARGO_INCREMENTAL=0 avoids generating unpersisted incremental state;compiler
+  artifacts are an optimization only. Cargo fetch/tests/Clippy remain --locked,
+  fmt/tests/audit/packaging/lock guard always execute,never conditional on cache.
+- cargo-deny0.22.3 is installed --locked to an isolated RUNNER_TEMP root on an exact
+  tool-cache miss. Only its bin directory is cached;no global Cargo install
+  metadata or other binaries. Key includes OS/arch/compiler/image/version/graph;
+  no partial fallback. Exact executable --version is checked EVERY run,including
+  cache hits;wrong/missing binary fails. Direct selected executable performs the
+  same locked check (upstream CLI parsing reviewed),not an arbitrary PATH binary.
+- Tool cache saves only after successful version check;build cache saves only
+  after successful checks. Advisory DB is NOT cached;no --offline/disable-fetch or
+  advisory/license waiver. GitHub's ref/base cache visibility remains in force;
+  caches are not a secret vault,signature,security attestation or privileged
+  trust channel. No token permission increase,force-push,new branch or secret.
+- Cold/warm exact-hit state is reported as short check notices. Cache misses and
+  eviction must lead to normal builds,not skipped tests;space/speed are not
+  guaranteed. Bump cache epoch/pin to discard an invalid archive,not bypass checks.
+
+Local checks:Prettier/YAML parse/all Bash syntax PASS;static comparison proves same
+five jobs,matrices,timeouts,read-only permissions and unconditional mandatory
+fetch/fmt/test/Clippy/package commands. Shell guard tests with synthetic binaries
+cover correct/wrong/missing tool version and nonzero install/audit exit propagation.
+These are workflow harness tests,NOT local Rust execution. PyYAML6.0.3 installed
+only under ignored .cache/ci-yaml for validation,no app dependency/lock changes.
+Cold population and same-commit warm rerun still require actual CI observation;
+latest PR2 checks/notes are authoritative. Do not claim speedup or cache hits
+from YAML alone. This slice changes CI/docs only,not credential/network/runtime.
+
+### Observed cache validation — commit3e99c1c,run48475073112
+
+Both attempt1(cold) and same-commit attempt2(warm) finished ALL5 SUCCESS,verified
+through GitHub Actions jobs/check annotations and bounded watcher exit0. This is
+remote CI evidence,not sandbox Rust execution. Same required native/headless
+Rust tests/fmt/strict Clippy/locked cargo-deny check,frontend checks and newly
+built deb/AppImage/NSIS bundles/artifact uploads/lock guards all successful.
+
+| Job              | Cold attempt1 | Warm attempt2 | Observed warm cache             |
+| ---------------- | ------------- | ------------- | ------------------------------- |
+| Linux headless   | 52s           | 35s           | Build exact hit                 |
+| Windows headless | 2m05s         | 2m19s         | Miss;normal build/tests passed  |
+| Linux native     | 9m17s         | 3m45s         | Build and audit-tool exact hits |
+| Windows native   | 9m20s         | 4m15s         | Build and audit-tool exact hits |
+| Frontend         | 53s           | 1m04s         | Existing npm cache unchanged    |
+
+Job elapsed times exclude queue;one pair is an observation,not a benchmark or
+future guarantee. Linux native decreased332s(~60%);Windows305s(~54%). Cache restore
+itself cost39s Linux/65s Windows. Tool compilation(92s/118s cold) was skipped on
+exact hits,but tool version checks AND online locked audits still passed
+independently. Bundles rebuilt successfully in both attempts;no audit/test skip.
+Windows headless did NOT speed up. Cache API lists distinct compiler/runner
+fingerprints for its two attempts(3fd9a32f… versus bbda9940…),same graph/source
+hashes,so no unsafe fallback occurred. Exact cause within image/compiler inputs
+is not proven:job-log redirected blob downloads fail from sandbox egress;do not
+invent a runner version or claim a universal warm hit. API shows successful
+archive creation for the new key. This miss validates normal uncached operation.
+
+Cache API shows native archives about1.43GB Linux/1.28GB Windows;registry/headless
+about239MB/228MB and audit tools about4.9MB each. Cache quota/transfer overhead
+and image churn remain tradeoffs;no promise to retain archives forever. No
+application source,manifest or lock changes in this optimization. Cargo.lock
+SHA256 remains4d783660b926f1a81a10dff897bea7c64a76711e7c40910ce21d3438fcc39779.
+PR2 remains OPEN DRAFT,no merge/release/deploy/manual native smoke passed.
+
+## Backend2 continuation — injected credential boundary (not native storage)
+
+Implemented next backend slice in chat/credentials.rs,with production-type tests
+in existing tests/chat.rs. No new report document. This is NOT completed OS
+credential integration:Windows Credential Manager and Linux Secret Service
+adapters,dependency/source/license review and native-store smoke/fault tests
+remain TODO. No plaintext fallback or live/mocked adapter registered in startup.
+
+Boundary design:
+
+- Secret owns a bounded1..4096-byte visible-ASCII buffer;reject empty/whitespace,
+  control/NUL/CR/LF/DEL/non-ASCII and oversized bytes,without trimming or inferring
+  token prefixes. No Clone/Serialize;constant redacted Debug hides value/length.
+  This does NOT guarantee memory zeroization,page locking or absence of explicit
+  backend copies;zeroization/native buffer cleanup remains a pre-activation gate.
+- CredentialStore is trusted injected backend code (Send+Sync),with read/replace/
+  idempotent scoped delete and fixed enum errors only. Adapter contract requires
+  OS-only storage,bounded native reads,atomic replacement without delete-first,
+  and no raw error propagation. Mock tests establish boundary behavior,NOT those
+  native guarantees. No env/file/SQLite/subprocess fallback,no hidden retries.
+- Targets are backend fixed preset+canonical HTTPS origin accounts in namespace
+  ai.trulek.provider.v1,not arbitrary user-controlled service/account/path/model.
+  Separate OpenAI and DeepSeek entries;changing models shares that provider entry.
+- Vault holds no SQLite handle,does not mutate config or cache reads/absence/errors.
+  Missing is Option::None;locked/denied/unavailable/storage/corrupt are failures.
+  Returned bytes are revalidated,invalid stored values become credential_corrupt.
+- Resolve consumes a validated config snapshot and returns an immutable,non-Clone,
+  non-Serialize lease. Fixed chat-completions endpoint and exact canonical origin
+  guard prevent changing that lease's provider identity via metadata edits.
+  Backend adapter access is intentionally explicit;not an IPC secret response.
+  The future HTTP adapter MUST parse the ACTUAL destination,derive canonical
+  origin,disable redirects/proxy credential leaks and enforce TLS/timeouts. A
+  caller-supplied matching string is NOT proof of a safe HTTP request.
+- Configuration clearing and secret deletion remain separate. Rotation/deletion
+  affect future reads,NOT existing leases;active-request cancellation/revocation
+  coordination is still required before production. Do not claim global atomic
+  config+OS-store transaction,immediate revocation or OS keychain readiness.
+
+Added18 Rust regression tests (60chat total),covering all256 byte values,bounds,
+redaction,fixed target identity,separate presets/missing/no fallback,rotation,
+scoped/idempotent deletion,failure propagation/non-retry,malformed stored values,
+uncached reads/failures,origin mismatch/spoof strings,both fixed endpoints,
+config snapshot behavior,code-only errors and unavailable-store fail-closed.
+Actual SQLite test verifies the synthetic key is absent from all created DB
+files,config edits cannot rebind a lease,metadata clear does not delete the key,
+and UnavailableProvider remains unavailable. This uses in-memory fault injection,
+not a native store. Four compile-fail doctests prohibit Clone/Serialize on Secret
+and CredentialLease;must be executed by real Cargo in CI,not inferred from source.
+
+Local SQL23/frontend13/lint/typecheck/Prettier/diff pass. Rust source parsed and
+formatted with existing ignored WASM formatter,NOT cargo fmt/test/Clippy. Local
+Cargo remains unavailable as previously recorded. New Rust60+4 doctest/canonical
+fmt/strict Clippy/native packaging/audit results are pending actual latest-head
+CI. No dependency/manifest/lock/schema/network/IPC/frontend changes. PR2 remains
+OPEN DRAFT,no merge/release/deploy;Backend2 INCOMPLETE and send disabled.
+
+### Credential-boundary source verified — d5d0936/run48479753028
+
+GitHub API verifies ALL5 SUCCESS at source commit
+d5d09366efe31e0e95d7a955b03b32d7d540a162;watcher exited0. Both headless lanes and
+both native lanes executed the unchanged cargo test commands (no filters/ignore
+flags):60chat tests,including18 credential-boundary regressions,and4 compile-fail
+doctests. Canonical cargo fmt,strict Clippy,locked fetch/cargo-deny version+audit,
+frontend SQL23/unit13/browser5/build/license checks and newly built Linux
+deb/AppImage + WindowsNSIS upload/lock guards successful. Native Linux4m03s,
+Windows4m54s;headless Linux30s/Windows1m47s;frontend1m20s. These are remote,not
+local Rust results. Existing pinned action Node20-deprecation warnings remain
+(nonfailing);no action/permission/gate change in this slice.
+
+Scope outcome:injected credential boundary **implemented and CI verified**;
+actual OS secure stores and all previously listed memory/HTTP/lifecycle gates
+**NOT done**. Mock rotation atomicity is not a native-store certification.
+No live provider,IPC,key input UI,network,dependency/schema/lock changes. PR2
+still OPEN DRAFT,no merge/release/deploy/manual native smoke pass. Follow-up docs
+only update evidence;they do not change tested source/workflow/build inputs.
+
+## Backend2 larger batch — explicit OS adapters and HTTP/SSE
+
+New chat/native_credentials.rs and chat/http.rs are opt-in backend modules,not
+startup/IPC registration. Default UnavailableProvider and disabled send remain.
+No real provider is contacted by tests,no user key is required. Earlier boundary
+checkpoints above are historical;actual adapter code now exists but activation/
+release gates below remain open. This batch does NOT declare Backend2 complete.
+
+### Native credential operations
+
+- Windows uses pinned windows-sys0.61.2 Win32 Credentials APIs directly. Fixed
+  service+origin target;CredRead blob null/length validation before copy;RAII
+  zeroizes bounded native blob before CredFree. CredWrite replaces one generic
+  current-user/local-machine-persistent item,never delete-before-write. Owned
+  write copy zeroizes on drop. Not-found read→None/delete→success;access denied/
+  no-logon-session/other failures map to fixed categories,never native strings.
+- Linux uses pinned secret-service6.0.0 with rt-tokio+crypto-rust,no plain-session
+  feature/fallback. DH encrypted session and default collection only;check locked
+  collection/item without calling unlock;duplicate matches fail corrupt. Update
+  existing item in place;create only when absent;delete one matching entry. No
+  collection auto-creation,other-store search,CLI/env-key/file fallback or retry.
+- Linux async operation has5s deadline on a joined dedicated runtime thread;no
+  detached per-operation worker. Native operations serialize per process;this
+  does NOT provide cross-process exclusive ownership. Timeouts may have uncertain
+  write completion;there is no automatic retry or atomic config+key transaction.
+- IMPORTANT:secret-service/zbus allocates/decodes before our4096-byte validation.
+  This is an application post-decode cap,NOT strict native-message preallocation
+  protection. Upstream session/crypto/HTTP/native copies are not all proven wiped.
+  Windows synchronous OS-call latency and unexpected Linux create/delete prompts
+  are not certified by async timeout alone. These remain activation review gates.
+- Secret now owns zeroize1.9.2 Zeroizing<Vec<u8>>:normal and rejected input buffers
+  zeroize on drop. Temporary Bearer construction buffer also zeroizes;HeaderValue
+  is sensitive-marked. No claim of locked memory,crash dump/swap protection or
+  complete request-header/library-copy zeroization. Old leases remain snapshots.
+
+### HTTP and SSE policy
+
+- reqwest0.13.5 with explicit rustls feature/default-features=false;system trust
+  verification,backend fixed HTTPS endpoint,parsed ACTUAL origin compared to lease
+  before constructing authorization. No arbitrary URL/header/proxy/config input.
+- Explicit no_proxy,redirect none,retry never,referer false,and no gzip/brotli/
+  deflate/zstd,including defense against Cargo feature unification. No cookie jar,
+  file attachments,tools,system prompts or automatic workspace content ingestion.
+- Owned current-thread Tokio runtime per stream. Future creation AND polling run
+  under that runtime;25ms deadline/cancel polling preserves the same in-flight
+  future (no retry/restart).5s connect timeout and bounded total deadline. Caller
+  must use synchronous worker context,not nest in an already-running async task.
+- Raw context ≤262144bytes,input ≤65536,≤20completed history pairs;only alternating
+  user/assistant messages and model/stream JSON fields. Locale validated,not
+  turned into system authority. HTTP401/403→auth,429→rate_limit,3xx→protocol,
+  other non200→io;body/native/URL diagnostics never become error codes. MIME must
+  be text/event-stream;encoded/oversized declared body rejected.
+- Decoded body wire ≤1MiB,event/unterminated line ≤65536bytes,≤4096events,text
+  ≤262144bytes. SSE handles BOM,comments,CRLF/LF/CR,multiline data and fragmented
+  UTF8. Exact [DONE] required;EOF or finish_reason alone never implies success.
+  Reject malformed JSON/UTF8,wrong role/choice/index,tools/function calls/refusal,
+  NUL,text after stop. Length finish_reason→output_limit;other non-stop reasons
+  fail protocol. Strict provider-dialect subset,not arbitrary SSE compatibility.
+- Request factory for tests is private cfg(test),loopback-IP-only,hard-coded fake
+  key. It cannot accept a live lease/secret or become a production HTTP override.
+  Real mock server tests cover request/header/body shape,UTF8/framing/status/MIME,
+  redirects not followed,EOF/partial/deadline/header cancellation/body stall,
+  limits and actual existing SQLite runner persistence. No external inference.
+  TLS handshake/root validation on real supported desktops is still untested;
+  HTTPS client configuration plus HTTP mock success is NOT that certification.
+
+### Build/dependency evidence and remaining tests
+
+Reviewed tagged upstream manifests/APIs for reqwest0.13.5,zeroize1.9.2,
+secret-service6.0.0 and Windows credential wrapper APIs;keyring-core/windows/zbus
+store crates reviewed but NOT added. Exact new direct pins in Cargo.toml;no random
+binary installer/mirror,no dependency downgrade or advisory/license waiver.
+Temporary read-only CI candidate resolver at92b1dc0/run48482238472 used cargo
+update --workspace in a disposable copy (required checkout jobs stayed --locked).
+Recovered gzip/base64 from bounded check annotations and verified SHA256
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0;
+131440-byte lock,515packages versus442,no removals,all previous registry checksums
+unchanged.73new graph entries are TLS/crypto/DBus/platform prerequisites,not all
+runtime-loaded on both platforms. Temporary resolver removed;no extra job or
+write permission remains. Required normal jobs/matrices/timeouts/lock guards kept.
+
+Adds18 HTTP/zeroize library tests plus Linux missing-bus subprocess test,and
+explicit ignored-by-default native roundtrip/locked tests. Native jobs MUST
+execute roundtrip using --ignored --exact on ephemeral Windows and a dedicated
+Linux dbus-run-session/Gnome-keyring with isolated XDG data/config and synthetic
+stdin password;Linux then verifies locked-store failure. They are not waived or
+silently treated as passing because ignored by default. No implicit developer
+keychain mutation;roundtrip refuses to overwrite existing items and cleans its
+synthetic entry. Frontend unit/SQL checks remain unchanged.
+
+First source run48482430208 atf0ea49d correctly FAILED tests:Reqwest initialized
+reactor-dependent send work before runtime entry. Fixed1614f6f by constructing the
+future inside owned runtime,not by ignoring tests/retrying or changing pins. New
+run48482878851 headless Windows/Linux and frontend PASS at time of writing;native
+credential/full build/audit/package result still PENDING. This is remote Rust,
+not local Cargo (still absent). Full latest-head CI/PR2 result is authoritative.
+
+Next activation gates:strict Linux allocation/native-error/prompt review,
+owned buffers versus upstream-copy hygiene,exclusive application ownership and
+orphan recovery,panic/resource cleanup and active-lease revocation coordination,
+then native IPC send/stop/events and UI. Installed-app smoke,SBOM/full native
+notices/compliance remain mandatory before release. PR2 OPEN DRAFT,no merge,
+release/deploy or real credentials/provider/send activation authorized here.
+
+Native Windows diagnostic follow-up:run48483948159 at759feba identified a real
+cross-platform MOCK server bug,not provider timeout logic:accepted Windows socket
+inherited nonblocking mode,read failed WouldBlock10035,server closed and client
+correctly reported Io before deadline. Fix explicitly sets the accepted fixture
+socket blocking before bounded reads. No timeout expectation/retry/ignore/pin
+change. Linux run completed full native tests+Secret Service roundtrip/locked,
+audit,deb/AppImage/artifacts/lock guards successfully. Windows native credential
+step had not run because earlier tests failed;do not mark it passed yet.
+
+Additional pre-activation transport limit:request/header/body polling deadlines
+are exercised by loopback tests,NOT proof that every OS DNS/TLS/shutdown phase is
+hard-cancellable. Reqwest default DNS may use blocking resolver work;dropping the
+owned Tokio runtime can wait for blocking tasks. Bounded resolver concurrency and
+bounded shutdown/cancellation during DNS/TLS MUST be resolved/tested before live
+registration. Do not describe current adapter as a universal end-to-end hard
+real-time deadline guarantee. No live provider is wired while these gates remain.
+
+### Larger-batch verified source outcome — d94c514/run48485497781
+
+GitHub API verifies ALL5 SUCCESS at source d94c514cbeb0e0cf1ff465ee656face3f937143b;
+watcher exited0. Headless and native Windows/Linux compile/test/doctest/fmt/strict
+Clippy,locked fetch,exact cargo-deny0.22.3 version+online audit,frontend SQL23/unit13/
+browser5,deb/AppImage/NSIS builds,new bundle artifacts and lock guards all PASS.
+Native Windows roundtrip actually ran (not just an ignored default test). Linux
+explicit isolated Secret Service roundtrip AND locked-store tests also ran and
+passed;Linux default missing-bus subprocess test passed.18 HTTP/zeroize library
+tests plus existing60chat and4compile-fail doctests run under real Cargo. Tests
+use synthetic credentials and local HTTP only,not external inference.
+
+Observed job times (not a performance guarantee):
+
+- frontend: 1m16s
+- native (windows-2022, nsis): 15m05s
+- native (ubuntu-24.04, deb,appimage): 4m37s
+- Rust backend (no desktop libraries) (windows-2022): 3m11s
+- Rust backend (no desktop libraries) (ubuntu-24.04): 0m51s
+
+Identified failures were fixed,not ignored:Tokio send-future creation placement,
+then Windows mock accepted-socket nonblocking inheritance. All assertions/timeout
+expectations retained. Temporary resolver is gone;native-test diagnostic wrapper
+preserves original exit code with bounded escaped failure text. No release or
+activation entitlement follows from these passing tests. Linux preallocation,
+DNS/TLS cancellation/teardown,upstream-copy hygiene,prompt/latency/uncertain write
+review and owned recovery/revocation/IPC gates ABOVE REMAIN OPEN.
+PR2 stays OPEN DRAFT,send disabled,manual installed-native smoke not passed.
+Evidence follow-up edits only existing docs/README,not tested source/lock/workflow.
+
+## Caller cancellation/teardown follow-up — fixed worker isolation
+
+This section supersedes the earlier per-stream runtime ownership description.
+Push first confirmed be01290 already on origin,then source b7dcab2 refactors HTTP
+transport;no new dependency/manifest/lock/workflow/IPC/UI change.
+
+- Production has ONE process-wide pool initialized once:4fixed worker slots.
+  Atomic admission only to an idle slot,one bounded handoff,no waiting-job queue
+  behind busy workers. All slots busy/stuck→provider_unavailable,not a new thread,
+  silent retry,fallback request or early capacity recycle. Failed initialization
+  is cached fail-closed,not repeatedly spawning workers.
+- Client/TLS initialization now occurs on worker too,not new()/caller. Request
+  runtime,system DNS/platform work,body streaming and Runtime::drop remain inside
+  that worker. Tokio blocking helpers capped2per runtime. A stuck operation or
+  destructor HOLDS its slot until actual return;no replacement workers are spawned.
+- Caller stream owns ONLY bounded4-frame receiver and abandon flag,not a runtime,
+  socket or JoinHandle. recv_timeout checks original Control before/after every
+  ≤25ms wait. Drop is an atomic abandon signal+receiver drop,never a worker join.
+  Producer backpressure also checks original deadline and per-producer abandon.
+- Success/drop MUST NOT cancel shared turn Control:normal Done stays completed.
+  Cancellation only abandons this producer;disconnect/panic/error/out-of-order
+  readiness cannot be interpreted as Done. Request parsing/origin binding,
+  TLS verification,no proxy/redirect/retry/decompression and wire limits retained.
+- The sync Provider API still blocks its invoking thread while awaiting frames;
+  future native IPC must invoke it on appropriate workers,not stall the UI loop.
+  It can now be called/dropped inside a Tokio context without nested-runtime-drop
+  panic,but that is not a claim that the API became asynchronous.
+
+Adds10 real Rust regressions:fixed saturation/no queued retry,blocked client/TLS-
+like initialization,actual Tokio teardown awaiting a blocked spawn_blocking task,
+caller deadline/cancel/nonjoining Drop,backpressure,shared-Control success,
+panic/reuse of SAME worker thread,disconnect/frame order and actual HTTP invoked/
+dropped in async caller. Blocking gates are deterministic fault injection,not
+claims of an external DNS/TLS-server fault test. Private test-only isolated pools
+avoid parallel test interference;production pool sizing/routing is not configurable
+from IPC,environment,model or persisted config.
+
+Result:source b7dcab225cc2a13f7490f15a6377f28ae1b62568/run48491255701 ALL5 SUCCESS,
+API verified+watcher exit0. Real Windows/Linux headless/native cargo tests include
+28HTTP/worker/zeroize unit tests (18earlier+10new),60chat,4compile-fail doctests,
+plus Linux missing-bus and explicit native-store roundtrip/locked tests. Canonical
+fmt,strict Clippy,locked fetch/versioned cargo-deny+fresh audit,SQL23/frontend13/
+browser5,new deb/AppImage/NSIS packages/artifacts/lock guards all PASS.
+Local SQL23/frontend13/lint/typecheck/format/diff also PASS,not local Cargo.
+Observed job times (not guaranteed future performance):
+
+- native (windows-2022, nsis): 5m16s
+- Rust backend (no desktop libraries) (ubuntu-24.04): 0m46s
+- frontend: 0m47s
+- Rust backend (no desktop libraries) (windows-2022): 2m10s
+- native (ubuntu-24.04, deb,appimage): 4m57s
+
+Scope closure:USER-VISIBLE wait/drop and process-level worker admission are now
+bounded even while a simulated native operation/actual runtime shutdown cannot
+progress. This does NOT forcibly kill an OS resolver/TLS primitive,undo an already
+sent remote request,guarantee immediate wire abort or revoke old keys. Native work
+and its secret-bearing copies may outlive the caller IN A RETAINED FIXED SLOT.
+Saturation deliberately reduces availability until those operations finish.
+Real OS DNS/TLS fault coverage,app shutdown/drain policy and upstream library/native
+thread/copy hygiene still need review. Linux DBus preallocation/native store
+prompt/latency,exclusive application ownership/recovery/revocation and native
+send/stop/events remain activation gates. No startup registration/send activation,
+merge/release/deploy or installed-app smoke pass. PR2 stays OPEN DRAFT.
+Cargo.lock SHA256 unchanged:
+5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+
+## R13 renderer integration — metadata and local session commands only
+
+The renderer now consumes the already-registered provider metadata and session
+commands. Native Rust/ACL/schema/adapter construction are unchanged in this batch.
+
+| UI operation                      | Existing native command | Authority / limit                                                                         |
+| --------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------- |
+| Read local provider policy/config | `provider_status`       | No credential/keychain or network readiness claim                                         |
+| Save preset/model                 | `set_provider_config`   | Backend validates fixed preset/model; Coordinator mutation/revocation semantics retained  |
+| Clear metadata                    | `clear_provider_config` | Does not call delete-key or claim credential deletion                                     |
+| Create local session              | `create_session`        | Renderer explicitly passes `read_only`, validated title/locale and project ID or null     |
+| Browse scoped sessions            | `list_sessions`         | Null means projectless, not all projects; native pages of 50, UI caps at 250 rows         |
+| Read stored text turns            | `list_turns`            | Native pages up to 20 / 1 MiB; UI continues by ordinal and caps at 200 turns / 2 MiB text |
+
+All new frontend errors use the existing safe code vocabulary; no raw native
+error or stored provider error string is printed. History content is React text,
+not HTML/Markdown execution. No secret entry field or custom URL/header control
+was introduced. No start/stop/poll/ack invocation is added to the renderer yet.
+`liveEnabled` is displayed only as backend construction policy, never permission
+to send or proof of a working key/model. DisabledTransport and
+UnavailableCredentialStore remain the actual production constructors.
+
+Tests use IPC-contract mocks plus explicitly labelled in-memory development
+fixtures and existing production SQL tests. They do not certify installed-app
+IPC/keychain/persistence/network operation. The UI/integration slice is complete;
+secure credential activation and live Send/stream/Stop integration are not.
+
+## R15 — explicit ownership lease release
+
+Investigated CI48546438641 Linux headless failure at chat.rs:2088: immediate
+reopen after dropping an idle exclusive runtime returned `busy`. The unchanged
+R14 source passes headless Linux/Windows in CI48548215514, so a fresh pass alone
+is not evidence the intermittent issue is fixed.
+
+Locally reproduced one matching OS mechanism on Linux: a forked child inherits
+an open-file description until exec; close-only release in the parent can leave
+its flock alive until that inherited descriptor closes. CLOEXEC does not eliminate
+the pre-exec interval. A controlled child waiting on a pipe yielded BUSY after
+parent close, but immediate reacquisition after explicit unlock. This confirms
+the mechanism, not the exact scheduling/process responsible in the earlier run.
+
+Replaced Arc<File> ownership with an independent Arc<OwnershipLock>. Only the
+last process-local lease explicitly unlocks, then closes the file. RuntimeInner,
+worker Controls, retained handles and detached native/HTTP Controls keep the same
+lease lifetime; shutdown/cancel never unlock early. The wrapper is installed
+immediately after acquisition, before storage open/migration/recovery, so error
+paths also explicitly release. Unlock failure still falls back to descriptor
+close; no claim of infallible release or forced termination. The sidecar is never
+unlinked/recreated and acquisition remains nonblocking/fail-closed. These are
+cooperative locks in a trusted local directory, not a hostile-filesystem sandbox.
+Raw post-fork Rust execution/destructors in child processes are not supported.
+
+Added two deterministic Rust unit regressions (no sleeps, retry or raw fork):
+keep a try_clone descriptor open to model the shared file description; verify
+exclusive reacquisition after last lease drop for shared/exclusive owners, and
+verify cancellation/public owner drop does not unlock while a cloned Control
+still retains the lease. Existing real-child exclusion/crash recovery and
+noncooperating-worker tests remain unchanged. Local Cargo is absent; WASM rustfmt
+is only preparatory formatting, not canonical Cargo/test/Clippy validation.
+At source a4460b2, CI48548984213 headless Linux/Windows pass, including canonical
+fmt, the full tests with both new regressions, strict Clippy and lockfile guards.
+Native Linux passes tests, isolated Secret Service lifecycle, strict Clippy, audit
+and deb/AppImage packaging. Native Windows also passes headless/native tests, ephemeral credential lifecycle,
+strict Clippy, pinned audit-tool build, dependency audit, NSIS packaging, artifact
+uploads and lock guards. **All five jobs in CI48548984213 are SUCCESS** at source
+a4460b2; this documents that exact source, not a later documentation-only run.
+Local build/typecheck/lint/format,
+unit29/browser23/SQL23/diff pass. No local Rust test pass is claimed.
+Credential entry, transport activation, streaming UI and
+installed-native/manual/compliance release gates remain unfinished. No new IPC,
+activation, dependency, schema, merge, release or deploy.
+
+## R16 — renderer turn lifecycle and bounded recovery metadata
+
+Completed a vertical backend/renderer integration slice, retaining and reviewing
+the existing unfinished workspace draft rather than replacing it. Existing
+`start_turn`, `poll_turn`, `stop_turn`, `acknowledge_turn` commands now have typed
+bridge methods and a renderer lifecycle hook. Added only `pending_turns` to the
+native command manifest/handler and existing local-main-window turn ACL. The
+coordinator returns at most four pending ticket IDs (including finished-unacked),
+sorted deterministically; discovery never reads credentials, drains events,
+acknowledges results or releases a worker. Rust tests check live/completed discovery,
+bounds, credential-read counts and non-consuming results. Policy remains backend
+owned; no credential argument, custom endpoint or activation IPC was added.
+
+Renderer sends require an explicit click, a selected session, valid <=64 KiB
+nonblank/NUL-free UTF-8 input, native environment, no unresolved renderer ticket
+and a fresh backend-policy read. Construction `liveEnabled` permits an attempt,
+NOT proof of key/model/network readiness. Production remains DisabledTransport +
+UnavailableCredentialStore; preview sending remains unavailable and never invents
+responses. Clear only the submitted draft if it has not changed while awaiting
+admission. One renderer turn is monitored at a time, even though backend admission
+remains independently bounded. No renderer HTTP or automatic prompt retry.
+
+Polling is sequential (120 ms between replies), at most 32 events/reply and
+256 KiB rendered output; foreign/duplicate event IDs/sequences are ignored. A
+terminal event is NOT completion. Only the bounded authoritative persisted result
+can replace partial text and be acknowledged. Poll/ack failures preserve the
+ticket; explicit resume retries monitoring/ack, never start. Stop requests cancel
+but retain the ticket until actual completion. Late Stop errors cannot affect a
+new turn. Unmount requests Stop without claiming the worker is drained; uncertain
+start replies trigger discovery instead of resend. Native renderer remount discovers
+pending tickets and handles them sequentially, including completed-but-unacked
+ones. Discovery failure blocks new admission until explicitly retried. This is
+renderer reload recovery, NOT durable restoration of in-memory tickets across an
+app/backend process restart (existing owned startup handles orphaned DB rows).
+
+Stored/live text is rendered literally, with safe localized errors. Current-turn
+content is isolated to its session; recovery errors remain actionable from the
+composer even when another session/file is displayed. Completed turns merge into
+history without being overwritten by an older in-flight page. History pagination
+uses its own returned-ordinal cursor so a newly completed later turn never skips
+unread pages; sorting/dedup and 200-turn/2 MiB display caps remain enforced.
+
+Local build/typecheck/lint/format/diff, unit44/browser25/SQL23/licenses pass. New
+browser lifecycle tests inject synthetic native IPC at 900/1568px and check
+partial/result/Stop/retry/session isolation, plain-text rendering, draft/baseline
+and Axe; they do not certify native IPC, network, model or keychain access. Rust
+changes are prepared with WASM rustfmt only; canonical fmt/full Rust tests/strict
+Clippy/platform packaging still require CI for this source (Cargo absent locally).
+
+Still NOT complete: secure credential input/native allocation/prompt/latency and
+uncertain-write gates, Windows directory ACL review, explicit live activation,
+real provider verification, installed-app end-to-end send/stream/Stop/manual smoke,
+full coding tools/terminal and release compliance. No merge/release/deploy.
+
+R16 verification update: source **cec9702**, run **48557221099**, **all five jobs
+SUCCESS**. Both Windows/Linux headless canonical fmt/full tests/strict Clippy and
+lock guards pass. Both native jobs pass tests, isolated OS credential lifecycle,
+strict Clippy, dependency audit, deb/AppImage or NSIS packaging, artifact uploads
+and lock guards; frontend also passes its full suite. This supersedes the
+publication-time pending status above for that exact feature source. A later
+documentation-only commit has its own CI; it is not the source of this evidence.
+Installed-native IPC/manual/live/security/compliance gates remain unperformed.
+
+## R17 — Windows write/delete-only credential management + Settings
+
+This is a management-only vertical slice, NOT activation of live inference.
+Desktop now constructs Coordinator<ManagementCredentialStore, DisabledTransport>.
+The management wrapper rejects every read on every platform, even if a future
+factory were enabled accidentally. Only Windows permits replace/delete through
+existing CredWriteW/CredDeleteW; Linux/other systems fail credential_unavailable
+without touching Secret Service. The full OsCredentialStore remains a separate
+trusted/test adapter; it is not installed for inference. Linux DBus preallocation,
+prompt/uncertain-operation and latency review is deliberately not bypassed.
+
+Added credential_policy (constant capability/limit/backend, no presence/read),
+replace_provider_key(preset,key), delete_provider_key(preset) to the build manifest,
+registered commands and a separate local-main-window credential-management ACL.
+No remote origin, read-secret, endpoint or activation command. Presets are parsed
+through the backend enum, never URLs. Input is consumed immediately into the
+zeroizing Secret before preset parsing/service access, with a 1..2560-byte visible
+ASCII/no-whitespace bound matching the Windows generic-credential cap. Invalid,
+closed, busy and failed paths drop the owned Secret; no raw key/error diagnostics.
+Tauri/JSON/webview/JS copies and preallocation are NOT guaranteed scrubbed/bounded.
+
+Writes/deletes use existing coordinator try-lock/mutation policy: block admission,
+revoke leases/epoch and cancel active controls before one OS attempt. No automatic
+retry or keychain+SQLite transaction. Failures remain uncertain/fail-closed;
+explicit successful metadata/management mutation follows the existing policy.
+No workspace-wide mutex, secret SQLite/browser persistence, env or file fallback.
+Windows synchronous OS-call latency remains unbounded; async spawn_blocking and
+single coordinator admission do not force OS cancellation/termination. Windows
+app-data ACL/manual/native-security release gates remain open.
+
+Provider & Model now contains a preset-scoped password field and explicit save,
+discard and two-stage delete. The field is uncontrolled (no key React state),
+ASCII/length validated, and cleared on submit, close, section/provider switch,
+unmount or error. Request capability is revalidated before reading/sending the
+field; late capability replies after close cannot send. Metadata controls are
+disabled during a management operation, and provider status is invalidated before
+mutation. Key operations do not change model config or session history. UI success
+states OS acknowledgment only, never presence/verification/live readiness. Failure
+uses safe categories and warns of uncertainty/no auto-retry. No key readback,
+preview key storage or browser-side provider HTTP. Input remains disabled in Linux
+and preview; opening settings only reads capability, never the OS store.
+
+Local validation: build/typecheck/lint/format/diff, 50 unit, 29 Chromium browser,
+SQL23 and runtime-license inventory pass. New component/bridge tests cover limits,
+concurrency, failure/uncertain output, confirmation, revoked capability and close
+races. Four synthetic native-IPC browser tests exercise ID/EN at 900/1568px, input
+clearing, preset isolation, safe failure, deletion, Linux gate, disabled Send,
+no remote requests and Axe. They do not touch real user keychains or prove Tauri
+installed IPC. Rust tests add policy/read rejection/limits and coordinator
+management-without-transport/no-key-in-SQLite coverage. The existing explicitly
+isolated Windows native lifecycle test now exercises the management wrapper too.
+Canonical Rust tests/fmt/Clippy, native lifecycle/audit/packages require CI for this
+source; local Cargo remains absent (WASM formatting is preparatory only).
+
+Still incomplete: Linux management gates, credential read/inference activation,
+real provider verification, installed-native send/stream/Stop/manual smoke, Windows
+ACL and remaining security/copy/latency/release compliance. No merge/release/deploy.
+
+R17 CI evidence: **354e22f / CI48560580922 ALL5 SUCCESS**, including both
+headless canonical fmt/full tests/strict Clippy, frontend and both native platform
+jobs (isolated OS lifecycle, Clippy, audit, packages/artifacts and lock guards).
+The Windows lifecycle test actually executes management-wrapper replace/delete
+and verifies full-store values in the isolated runner; this is not installed-app
+Tauri IPC or real-provider evidence. A subsequent CSS-only password-field styling
+correction (shared model-input styling) and documentation update have separate CI.
+After that styling correction, build/format/diff and the four credential browser
+contracts pass locally; the full 29 browser tests already passed on feature source.
+Native/Rust functionality is unchanged by the CSS/docs follow-up.
+
+### R18 pre-merge audit remediation
+
+The whole-PR review retains the fail-closed production policy and outstanding
+activation/release limitations above. Exact-head e078479/CI48561837486 failed
+Ubuntu native in a test listener requiring acceptance before a 100ms timeout;
+frontend, both headless lanes and Windows native passed. The test-only correction
+permits expiry before connection, explicitly covers that case, and synchronizes
+cancellation/revocation after full request receipt. Listener/reads/coordination
+remain bounded; <900ms checks and product transport/deadlines are unchanged.
+Body-stall timing excludes header setup. No ignored test/retry/bypass.
+
+Credential discard now handles invalid nonempty input with a frontend regression.
+Local unit51/browser29/SQL23/build/typecheck/lint/format/diff/licenses pass;
+canonical Rust fmt/tests/Clippy/native evidence must come from final-head CI.
+PR2 records the final checks/merge result. Screenshots and honest synthetic labels
+are linked in progress.md. Merge authorization is not live activation or release
+authorization; installed-native smoke remains mandatory before release.
