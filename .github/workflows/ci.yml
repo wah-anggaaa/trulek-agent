@@ -217,7 +217,22 @@ jobs:
             printf '::error title=Backend check detail::%s\n' "$details"
           fi
           exit "$result"
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Native tests with failure annotations
+        shell: bash
+        run: |
+          set +e
+          export CARGO_TERM_COLOR=never
+          cargo test --manifest-path src-tauri/Cargo.toml --locked > "$RUNNER_TEMP/backend-native-test.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/backend-native-test.log"
+          if [ "$result" -ne 0 ]; then
+            details="$(tail -50 "$RUNNER_TEMP/backend-native-test.log" | tail -c 3200)"
+            details="${details//'%'/'%25'}"
+            details="${details//$'\r'/'%0D'}"
+            details="${details//$'\n'/'%0A'}"
+            printf '::error title=Native test detail::%s\n' "$details"
+          fi
+          exit "$result"
       - name: Native credential lifecycle on ephemeral Windows runner
         if: runner.os == 'Windows'
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
