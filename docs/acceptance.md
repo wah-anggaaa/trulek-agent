@@ -418,6 +418,6 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Session isolation, newer draft preservation, stale Stop reply protection and global retry access.
 - [x] Live completions survive older history replies; independent history cursor never skips unread pages.
 - [x] Local build/typecheck/lint/format/diff, unit44/browser25/SQL23/licenses pass.
-- [ ] Current-source canonical Rust fmt/tests/Clippy and Windows/Linux native CI pending at publication (no local Cargo).
+- [x] Source cec9702/CI48557221099 ALL5 SUCCESS: canonical Rust fmt/full tests/strict Clippy, frontend, native Linux/Windows credential lifecycle/audit/packaging/artifacts/lock guards. No local Cargo execution claimed.
 - [ ] Real credential entry/transport activation/live send/installed-native IPC/manual smoke remain incomplete.
 - [ ] Full coding tools/terminal and outstanding platform/security/compliance release gates remain incomplete.

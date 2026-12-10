@@ -1523,3 +1523,12 @@ Still NOT complete: secure credential input/native allocation/prompt/latency and
 uncertain-write gates, Windows directory ACL review, explicit live activation,
 real provider verification, installed-app end-to-end send/stream/Stop/manual smoke,
 full coding tools/terminal and release compliance. No merge/release/deploy.
+
+R16 verification update: source **cec9702**, run **48557221099**, **all five jobs
+SUCCESS**. Both Windows/Linux headless canonical fmt/full tests/strict Clippy and
+lock guards pass. Both native jobs pass tests, isolated OS credential lifecycle,
+strict Clippy, dependency audit, deb/AppImage or NSIS packaging, artifact uploads
+and lock guards; frontend also passes its full suite. This supersedes the
+publication-time pending status above for that exact feature source. A later
+documentation-only commit has its own CI; it is not the source of this evidence.
+Installed-native IPC/manual/live/security/compliance gates remain unperformed.

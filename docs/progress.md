@@ -1031,3 +1031,11 @@ remain unavailable/disabled and Send is not live. No merge/release/deploy.
 No calendar ETA is claimed from UI/fixture progress: remaining OS/security/live
 checks are material work. Run independent tests together and report completion
 per working slice; update these existing docs rather than creating new reports.
+
+R16 final CI evidence: **cec9702 / CI48557221099 ALL5 SUCCESS**: both headless
+Windows/Linux jobs, frontend and both native platform jobs. Canonical Rust fmt,
+full tests (including pending-ticket discovery), strict Clippy, OS credential
+lifecycle tests, dependency audit, platform packages/artifacts and lock guards
+pass. This supersedes the publication-time CI-pending note for that exact source;
+it does not certify later docs-only CI, installed-native/manual operation or live
+inference. No merge/release/deploy; secure credentials and activation remain next.
