@@ -420,6 +420,9 @@ mod tests {
                     Err(_) => panic!("test listener did not receive connection"),
                 }
             };
+            // Windows can inherit the listener's nonblocking mode;Linux does
+            // not. The fixture deliberately uses blocking,deadline-bounded I/O.
+            socket.set_nonblocking(false).unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(2)))
                 .unwrap();
