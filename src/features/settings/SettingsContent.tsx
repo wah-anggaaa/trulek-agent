@@ -1,0 +1,382 @@
+import { useEffect, useRef, useState } from 'react'
+import { Globe2, Info, LockKeyhole, Search, Settings2, SlidersHorizontal } from 'lucide-react'
+import { messages } from '../../i18n/messages'
+import {
+  errorCode,
+  validModel,
+  type ErrorCode,
+  type Locale,
+  type ProviderConfig,
+  type ProviderPreset,
+  type ProviderStatus,
+  type WorkspaceBridge,
+} from '../../lib/contracts'
+
+export type SettingsSection = 'general' | 'provider' | 'connection' | 'about'
+type Props = {
+  bridge: WorkspaceBridge
+  open: boolean
+  section: SettingsSection
+  onSection: (section: SettingsSection) => void
+  locale: Locale
+  localeBusy: boolean
+  onLocale: (locale: Locale) => void
+  onStatus: (status: ProviderStatus | null) => void
+}
+const emptyConfig: ProviderConfig = { preset: 'open_ai', model: '' }
+export function SettingsContent({
+  bridge,
+  open,
+  section,
+  onSection,
+  locale,
+  localeBusy,
+  onLocale,
+  onStatus,
+}: Props) {
+  const t = messages[locale]
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<ProviderStatus | null>(null)
+  const [editor, setEditor] = useState<ProviderConfig>(emptyConfig)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [notice, setNotice] = useState<'saved' | 'cleared' | null>(null)
+  const dirty = useRef(false)
+  const locked = useRef(false)
+  const generation = useRef(0)
+  const [dirtyView, setDirtyView] = useState(false)
+  function edit(next: ProviderConfig) {
+    dirty.current = true
+    setDirtyView(true)
+    setEditor(next)
+    setNotice(null)
+  }
+  useEffect(() => {
+    if (!open || locked.current) return
+    let alive = true
+    const token = ++generation.current
+    setPending(true)
+    setError(null)
+    void bridge
+      .providerStatus()
+      .then((value) => {
+        if (!alive || token !== generation.current) return
+        setStatus(value)
+        onStatus(value)
+        if (!dirty.current) setEditor(value.config ?? emptyConfig)
+      })
+      .catch((cause: unknown) => {
+        if (!alive || token !== generation.current) return
+        setStatus(null)
+        onStatus(null)
+        setError(errorCode(cause))
+      })
+      .finally(() => {
+        if (alive && token === generation.current) setPending(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [bridge, open, onStatus])
+  useEffect(
+    () => () => {
+      generation.current++
+    },
+    [],
+  )
+
+  async function update(action: 'save' | 'clear' | 'refresh') {
+    if (locked.current || pending) return
+    if (action === 'save' && !validModel(editor.model)) return
+    locked.current = true
+    const token = ++generation.current
+    setPending(true)
+    setError(null)
+    setNotice(null)
+    try {
+      if (action === 'save') await bridge.setProviderConfig({ ...editor })
+      if (action === 'clear') await bridge.clearProviderConfig()
+      // Invalidate stale readiness immediately, including an uncertain write/readback failure.
+      if (token !== generation.current) return
+      setStatus(null)
+      onStatus(null)
+      const value = await bridge.providerStatus()
+      if (token !== generation.current) return
+      setStatus(value)
+      onStatus(value)
+      if (action !== 'refresh' || !dirty.current) {
+        setEditor(value.config ?? emptyConfig)
+        dirty.current = false
+        setDirtyView(false)
+      }
+      if (action !== 'refresh') setNotice(action === 'save' ? 'saved' : 'cleared')
+    } catch (cause) {
+      if (token === generation.current) {
+        setStatus(null)
+        onStatus(null)
+        setError(errorCode(cause))
+      }
+    } finally {
+      locked.current = false
+      if (token === generation.current) setPending(false)
+    }
+  }
+  const sections = [
+    { id: 'general' as const, title: t.generalSettings, intro: t.generalIntro, Icon: Settings2 },
+    {
+      id: 'provider' as const,
+      title: t.providerSettings,
+      intro: t.providerIntro,
+      Icon: SlidersHorizontal,
+    },
+    {
+      id: 'connection' as const,
+      title: t.connectionSettings,
+      intro: t.connectionIntro,
+      Icon: LockKeyhole,
+    },
+    { id: 'about' as const, title: t.aboutSettings, intro: t.aboutIntro, Icon: Info },
+  ]
+  const current = sections.find((item) => item.id === section)!
+  const visible = sections.filter((item) =>
+    item.title.toLocaleLowerCase(locale).includes(search.toLocaleLowerCase(locale)),
+  )
+  return (
+    <div className="settings-layout">
+      <aside className="settings-navigation" aria-label={t.settingsSections}>
+        <label className="settings-search">
+          <Search size={14} />
+          <input
+            type="search"
+            aria-label={t.findSettings}
+            placeholder={t.findSettings}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <div className="settings-section-links">
+          {visible.map(({ id, title, Icon }) => (
+            <button
+              key={id}
+              aria-current={id === section ? 'page' : undefined}
+              onClick={() => onSection(id)}
+            >
+              <Icon size={15} />
+              {title}
+            </button>
+          ))}
+          {!visible.length && <p>{t.settingsNoMatches}</p>}
+        </div>
+        <span className="settings-local-label">
+          <LockKeyhole size={12} />
+          {t.local}
+        </span>
+      </aside>
+      <div key={section} className="settings-detail" aria-busy={pending}>
+        <div className="settings-detail-heading">
+          <h3>{current.title}</h3>
+          <p>{current.intro}</p>
+        </div>
+        {section === 'general' && (
+          <>
+            <section className="settings-section" aria-labelledby="appearance-title">
+              <h4 id="appearance-title">{t.interfacePreferences}</h4>
+              <label className="settings-language settings-row">
+                <span>
+                  <Globe2 size={16} />
+                  {t.language}
+                </span>
+                <select
+                  aria-label={t.language}
+                  value={locale}
+                  disabled={localeBusy || bridge.environment === 'unavailable'}
+                  onChange={(event) => onLocale(event.target.value as Locale)}
+                >
+                  <option value="id">Bahasa Indonesia</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+              <p>{t.languageNote}</p>
+            </section>
+            <section className="settings-section">
+              <h4>{t.readOnlyPolicy}</h4>
+              <p>{t.readOnlyPolicyNote}</p>
+            </section>
+            <section className="settings-section">
+              <h4>{t.storageLocation}</h4>
+              <p>{t.storageNote}</p>
+            </section>
+          </>
+        )}
+        {section === 'provider' && (
+          <>
+            <div className="settings-state">
+              <span className="status-dot" />
+              {t.metadataOnly}
+            </div>
+            <form
+              className="provider-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void update('save')
+              }}
+            >
+              <label>
+                {t.providerPreset}
+                <select
+                  value={editor.preset}
+                  disabled={pending || bridge.environment === 'unavailable'}
+                  onChange={(event) =>
+                    edit({ ...editor, preset: event.target.value as ProviderPreset })
+                  }
+                >
+                  <option value="open_ai">OpenAI</option>
+                  <option value="deep_seek">DeepSeek</option>
+                </select>
+              </label>
+              <label>
+                {t.modelId}
+                <input
+                  value={editor.model}
+                  maxLength={128}
+                  spellCheck={false}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  aria-describedby="model-hint model-validation"
+                  aria-invalid={editor.model !== '' && !validModel(editor.model)}
+                  disabled={pending || bridge.environment === 'unavailable'}
+                  onChange={(event) => edit({ ...editor, model: event.target.value })}
+                />
+              </label>
+              <p id="model-hint">{t.modelHint}</p>
+              <p id="model-validation" className="settings-error">
+                {editor.model && !validModel(editor.model) ? t.modelInvalid : null}
+              </p>
+              <span className="settings-save-state">
+                {dirtyView
+                  ? t.unsavedConfig
+                  : status
+                    ? status.config
+                      ? t.savedConfig
+                      : t.noConfig
+                    : t.statusUnknown}
+              </span>
+              <div className="settings-actions">
+                <button
+                  className="primary-button"
+                  disabled={
+                    pending || !validModel(editor.model) || bridge.environment === 'unavailable'
+                  }
+                >
+                  {pending ? t.loading : t.saveConfig}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={pending || !dirtyView || !status}
+                  onClick={() => {
+                    setEditor(status?.config ?? emptyConfig)
+                    dirty.current = false
+                    setDirtyView(false)
+                    setNotice(null)
+                  }}
+                >
+                  {t.resetEdits}
+                </button>
+                <button
+                  className="text-action"
+                  type="button"
+                  disabled={pending || !status?.config || bridge.environment === 'unavailable'}
+                  onClick={() => void update('clear')}
+                >
+                  {t.clearConfig}
+                </button>
+              </div>
+            </form>
+            <section className="settings-section">
+              <h4>{t.fixedOrigin}</h4>
+              <code>
+                {editor.preset === 'open_ai'
+                  ? 'https://api.openai.com/v1'
+                  : 'https://api.deepseek.com/v1'}
+              </code>
+              <p>{t.fixedOriginNote}</p>
+            </section>
+          </>
+        )}
+        {section === 'connection' && (
+          <>
+            <section className="settings-section settings-status-card">
+              <h4>{t.backendStatus}</h4>
+              <strong>
+                {!status
+                  ? t.statusUnknown
+                  : status.closed
+                    ? t.backendClosed
+                    : status.blocked
+                      ? t.backendBlocked
+                      : status.liveEnabled
+                        ? t.backendPolicyEnabled
+                        : t.backendDisabled}
+              </strong>
+              {status && (
+                <dl>
+                  <div>
+                    <dt>{t.recoveredTurns}</dt>
+                    <dd>{status.recoveredTurns}</dd>
+                  </div>
+                  <div>
+                    <dt>{t.pendingTickets}</dt>
+                    <dd>{status.pendingTickets}</dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+            <section className="settings-section">
+              <h4>{t.credentialGate}</h4>
+              <p>{t.credentialGateNote}</p>
+            </section>
+            <section className="settings-section">
+              <h4>{t.readOnlyPolicy}</h4>
+              <p>{t.readOnlyPolicyNote}</p>
+            </section>
+          </>
+        )}
+        {section === 'about' && (
+          <>
+            <div className="settings-about-brand">
+              <span className="brand-mark" aria-hidden="true" />
+              <strong>TRULEK</strong>
+            </div>
+            <p>{t.aboutVersion}</p>
+            <p>{t.aboutStack}</p>
+            <section className="settings-section">
+              <h4>{t.local}</h4>
+              <p>{t.aboutPrivacy}</p>
+              <p>{t.storageNote}</p>
+            </section>
+          </>
+        )}
+        {error && (
+          <p className="settings-error" role="alert">
+            {t[`error_${error}`]}
+          </p>
+        )}
+        {notice && (
+          <p className="settings-success" role="status">
+            {notice === 'saved' ? t.configSaved : t.configCleared}
+          </p>
+        )}
+        {(section === 'provider' || section === 'connection' || error) && (
+          <button
+            className="text-action settings-refresh"
+            disabled={pending || bridge.environment === 'unavailable'}
+            onClick={() => void update('refresh')}
+          >
+            {t.refreshStatus}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

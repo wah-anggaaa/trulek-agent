@@ -904,3 +904,49 @@ unimplemented features are not claimed as implemented in this revision.
 Build/typecheck/lint/format, unit15/browser17 pass, including compact/wide checks
 for a single Settings entry point, empty sidebar footer content and the existing
 collapse icon bounds. Native/manual and live-provider release gates are unchanged.
+
+## R13 large batch — sectioned Settings, provider metadata and local session UI
+
+Implemented the supplied settings direction as a floating two-column workspace:
+searchable section navigation and scrollable General, Provider & Model, Connection
+& Security and About details. Section changes reset detail scroll. The modal stays
+over chat with no layout reflow; focus wrapping includes search/form fields and
+returns to either top navigation or the composer model shortcut. Locale persistence,
+reduced motion, panel baseline/animation, sidebar cleanup and unsent drafts remain.
+
+Connected the frontend to existing native commands (no new IPC authority):
+`provider_status`, `set_provider_config`, `clear_provider_config`, `create_session`,
+`list_sessions`, `list_turns`. Provider presets are only OpenAI/DeepSeek, with
+backend-owned fixed origins. Model IDs mirror the backend's conservative 128-byte
+ASCII grammar. Save/clear only report success after status readback; failed or
+uncertain writes invalidate displayed status, preserve editor input and show safe
+localized errors. Unsaved edits survive section/modal changes. Clearing metadata
+explicitly does not claim to delete OS credentials. Refresh reads local status,
+not a remote connection test. Status/metadata never enable Send.
+
+Replaced the session placeholder with user-created/read-back local sessions,
+explicit `read_only` creation, title validation, active-project/projectless scope,
+refresh/pagination and plain-text stored turn history. New sessions contain no
+fabricated assistant replies. Scope/selection tokens reject late responses;
+create admission is single-flight. Pagination advances backend offsets even when
+rows deduplicate. Display limits are 250 sessions and 200 turns / 2 MiB history
+text; continuations use returned ordinals (including short byte-bounded pages).
+The explicit sample preview mirrors metadata/session operations in isolated memory,
+never localStorage or network, and resets on reload. Native persistence is wired
+to existing SQLite commands, not certified by browser fixture tests.
+
+Verified locally: build/typecheck/lint/format/diff, **28 unit tests**, **23 Chromium
+E2E tests**, SQL23 and npm runtime-license inventory. Coverage includes all four
+settings pages with ID/EN Axe at 900/1568px, model validation/save/discard/clear,
+no remote settings requests, projectless/project session separation, draft/focus,
+late request races, safe text/error rendering, paging and count/byte limits. R13
+screenshots are actual web-preview captures outside Git, not native proof.
+
+**Not finished:** API-key input, native key-store/HTTP activation, provider/model
+verification, Send/stream/Stop UI and live chat. Production still installs
+UnavailableCredentialStore + DisabledTransport, with no secret IPC. Existing
+native credential allocation/prompt/latency, Windows ACL, installed-app IPC/manual
+and release-compliance gates are not bypassed. Local Cargo remains unavailable;
+this batch changes no Rust, native policy, permissions, migrations or dependencies.
+No merge/release/deploy. This closes the Settings-metadata/session UI slice, NOT the
+full live-connection/chat plan.

@@ -1397,3 +1397,30 @@ send/stop/events remain activation gates. No startup registration/send activatio
 merge/release/deploy or installed-app smoke pass. PR2 stays OPEN DRAFT.
 Cargo.lock SHA256 unchanged:
 5d9e77af4d1e48c339e8927447d5685e21bdfe87b9292cfeab0b53c4abdb1ba0.
+
+## R13 renderer integration — metadata and local session commands only
+
+The renderer now consumes the already-registered provider metadata and session
+commands. Native Rust/ACL/schema/adapter construction are unchanged in this batch.
+
+| UI operation                      | Existing native command | Authority / limit                                                                         |
+| --------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------- |
+| Read local provider policy/config | `provider_status`       | No credential/keychain or network readiness claim                                         |
+| Save preset/model                 | `set_provider_config`   | Backend validates fixed preset/model; Coordinator mutation/revocation semantics retained  |
+| Clear metadata                    | `clear_provider_config` | Does not call delete-key or claim credential deletion                                     |
+| Create local session              | `create_session`        | Renderer explicitly passes `read_only`, validated title/locale and project ID or null     |
+| Browse scoped sessions            | `list_sessions`         | Null means projectless, not all projects; native pages of 50, UI caps at 250 rows         |
+| Read stored text turns            | `list_turns`            | Native pages up to 20 / 1 MiB; UI continues by ordinal and caps at 200 turns / 2 MiB text |
+
+All new frontend errors use the existing safe code vocabulary; no raw native
+error or stored provider error string is printed. History content is React text,
+not HTML/Markdown execution. No secret entry field or custom URL/header control
+was introduced. No start/stop/poll/ack invocation is added to the renderer yet.
+`liveEnabled` is displayed only as backend construction policy, never permission
+to send or proof of a working key/model. DisabledTransport and
+UnavailableCredentialStore remain the actual production constructors.
+
+Tests use IPC-contract mocks plus explicitly labelled in-memory development
+fixtures and existing production SQL tests. They do not certify installed-app
+IPC/keychain/persistence/network operation. The UI/integration slice is complete;
+secure credential activation and live Send/stream/Stop integration are not.

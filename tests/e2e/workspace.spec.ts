@@ -25,7 +25,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R12 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R13 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -585,5 +585,144 @@ for (const width of [900, 1568]) {
     await expect(
       page.locator('.main-navigation').getByRole('button', { name: 'Settings', exact: true }),
     ).toBeVisible()
+  })
+}
+
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`sectioned settings saves metadata honestly and remains accessible in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+      const remote: string[] = []
+      page.on('request', (request) => {
+        if (!['127.0.0.1', 'localhost'].includes(new URL(request.url()).hostname))
+          remote.push(request.url())
+      })
+      await page.goto('/')
+      if (locale === 'en') await selectLocale(page, 'en')
+      const en = locale === 'en'
+      await page
+        .getByRole('textbox', { name: en ? 'Message draft' : 'Draf pesan' })
+        .fill('Draft survives settings')
+      const before = await page.locator('main').boundingBox()
+      await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
+      const modal = page.getByRole('dialog')
+      const search = modal.getByRole('searchbox')
+      await search.fill('zzzz')
+      await expect(
+        modal.getByText(en ? 'No matching sections.' : 'Tidak ada bagian yang cocok.'),
+      ).toBeVisible()
+      await search.clear()
+      for (const name of [
+        en ? 'General' : 'Umum',
+        'Provider & Model',
+        en ? 'Connection & Security' : 'Koneksi & Keamanan',
+        en ? 'About TRULEK' : 'Tentang TRULEK',
+      ]) {
+        await modal.getByRole('button', { name, exact: true }).click()
+        expect(
+          (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+            .violations,
+        ).toEqual([])
+        expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      }
+      await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
+      const model = modal.getByRole('textbox', { name: en ? 'Model ID' : 'ID model' })
+      await expect(model).toBeEnabled()
+      await model.fill('https://invalid.example')
+      const save = modal.getByRole('button', {
+        name: en ? 'Save configuration' : 'Simpan konfigurasi',
+        exact: true,
+      })
+      await expect(save).toBeDisabled()
+      await modal.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('deep_seek')
+      await model.fill('deepseek-chat')
+      await save.click()
+      await expect(modal.getByRole('status')).toContainText(
+        en ? 'The connection is not activated.' : 'Koneksi belum diaktifkan.',
+      )
+      await expect(model).toHaveValue('deepseek-chat')
+      if (width === 1568 && en) await evidence(page, 'Provider Model Tersimpan EN')
+      await model.fill('unsaved-model')
+      await page.keyboard.press('Escape')
+      expect(await page.locator('main').boundingBox()).toEqual(before)
+      await page.locator('.model-option').click()
+      await expect(model).toHaveValue('unsaved-model')
+      await modal
+        .getByRole('button', { name: en ? 'Discard changes' : 'Batalkan perubahan' })
+        .click()
+      await expect(model).toHaveValue('deepseek-chat')
+      await modal
+        .getByRole('button', { name: en ? 'Connection & Security' : 'Koneksi & Keamanan' })
+        .click()
+      await expect(
+        modal.getByText(en ? 'Production transport disabled' : 'Transport produksi nonaktif', {
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(modal.locator('input[type=password]')).toHaveCount(0)
+      if (width === 900 && !en) await evidence(page, 'Koneksi Native Nonaktif ID')
+      await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
+      await modal
+        .getByRole('button', {
+          name: en ? 'Clear configuration' : 'Hapus konfigurasi',
+          exact: true,
+        })
+        .click()
+      await expect(modal.getByRole('status')).toContainText(
+        en ? 'does not delete credentials' : 'tidak menghapus kredensial',
+      )
+      await expect(model).toHaveValue('')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.model-option')).toBeFocused()
+      await expect(
+        page.getByRole('button', { name: en ? 'Send message' : 'Kirim pesan' }),
+      ).toBeDisabled()
+      await expect(
+        page.getByRole('textbox', { name: en ? 'Message draft' : 'Draf pesan' }),
+      ).toHaveValue('Draft survives settings')
+      expect(remote).toEqual([])
+    })
+  }
+  test(`local sessions separate project scopes without fake replies at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.goto('/')
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Unsent session draft')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
+    const title = page.getByRole('textbox', { name: 'Judul sesi' })
+    await title.fill('Tanpa proyek pertama')
+    await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Tanpa proyek pertama', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText('Sesi lokal siap', { exact: true })).toBeVisible()
+    await expect(page.locator('.history-turn')).toHaveCount(0)
+    await openSample(page)
+    await expect(page.locator('.session-row')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Judul sesi' }).fill('Tinjau struktur loka-site')
+    await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Tinjau struktur loka-site' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue(
+      'Unsent session draft',
+    )
+    await expect(page.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    if (width === 1568) await evidence(page, 'Sesi Lokal Proyek')
+    await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('none')
+    await expect(page.locator('.session-row')).toHaveText('Tanpa proyek pertama')
+    await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Tanpa proyek pertama' })).toBeVisible()
+    await page.getByRole('button', { name: 'Tutup riwayat' }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('project')
+    await expect(page.locator('.session-row')).toHaveText('Tinjau struktur loka-site')
   })
 }

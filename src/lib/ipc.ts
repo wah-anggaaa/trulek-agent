@@ -1,5 +1,15 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { Entry, Locale, Project, Snapshot, TextFile, WorkspaceBridge } from './contracts'
+import type {
+  Entry,
+  Locale,
+  Project,
+  Snapshot,
+  TextFile,
+  WorkspaceBridge,
+  ProviderStatus,
+  Session,
+  Turn,
+} from './contracts'
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
@@ -9,6 +19,12 @@ const nativeBridge: WorkspaceBridge = {
   listDirectory: (projectId, path) => invoke<Entry[]>('list_directory', { projectId, path }),
   readText: (projectId, path) => invoke<TextFile>('read_text', { projectId, path }),
   setLocale: (locale: Locale) => invoke<void>('set_locale', { locale }),
+  providerStatus: () => invoke<ProviderStatus>('provider_status'),
+  setProviderConfig: (config) => invoke<void>('set_provider_config', config),
+  clearProviderConfig: () => invoke<void>('clear_provider_config'),
+  createSession: (input) => invoke<Session>('create_session', input),
+  listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
+  listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
 }
 const unavailable = async (): Promise<never> => {
   throw { code: 'unavailable' }
@@ -28,5 +44,11 @@ export async function createBridge(): Promise<WorkspaceBridge> {
     listDirectory: unavailable,
     readText: unavailable,
     setLocale: unavailable,
+    providerStatus: unavailable,
+    setProviderConfig: unavailable,
+    clearProviderConfig: unavailable,
+    createSession: unavailable,
+    listSessions: unavailable,
+    listTurns: unavailable,
   }
 }

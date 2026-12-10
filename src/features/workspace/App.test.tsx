@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
-import type { WorkspaceBridge, Project } from '../../lib/contracts'
+import type { WorkspaceBridge, Project, Session, ProviderStatus } from '../../lib/contracts'
 
 const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site' }
 function bridge(): WorkspaceBridge {
@@ -20,6 +20,19 @@ function bridge(): WorkspaceBridge {
       bytes: 40,
     }),
     setLocale: vi.fn().mockResolvedValue(undefined),
+    providerStatus: vi.fn().mockResolvedValue({
+      config: null,
+      liveEnabled: false,
+      blocked: false,
+      closed: false,
+      recoveredTurns: 0,
+      pendingTickets: 0,
+    }),
+    setProviderConfig: vi.fn().mockResolvedValue(undefined),
+    clearProviderConfig: vi.fn().mockResolvedValue(undefined),
+    createSession: vi.fn(),
+    listSessions: vi.fn().mockResolvedValue([]),
+    listTurns: vi.fn().mockResolvedValue([]),
   }
 }
 
@@ -204,5 +217,165 @@ describe('workspace flow', () => {
     await user.click(within(modal).getByRole('button', { name: 'Close settings' }))
     expect(trigger).toHaveFocus()
     expect(modal).not.toHaveAttribute('open')
+  })
+  it('loads and saves non-secret provider metadata, retaining unsaved edits across close and sections', async () => {
+    const api = bridge()
+    const status: ProviderStatus = {
+      config: { preset: 'open_ai' as const, model: 'stored-model' },
+      liveEnabled: false,
+      blocked: false,
+      closed: false,
+      recoveredTurns: 2,
+      pendingTickets: 0,
+    }
+    vi.mocked(api.providerStatus).mockResolvedValue(status)
+    vi.mocked(api.setProviderConfig).mockImplementation(async (config) => {
+      status.config = config
+    })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
+    const modal = screen.getByRole('dialog')
+    const model = await within(modal).findByRole('textbox', { name: 'ID model' })
+    await waitFor(() => expect(model).toHaveValue('stored-model'))
+    await user.clear(model)
+    await user.type(model, 'https://bad.example')
+    expect(within(modal).getByRole('button', { name: 'Simpan konfigurasi' })).toBeDisabled()
+    await user.clear(model)
+    await user.type(model, 'next-model')
+    await user.click(within(modal).getByRole('button', { name: 'Tutup pengaturan' }))
+    await user.click(screen.getByRole('button', { name: 'Pengaturan' }))
+    await waitFor(() => expect(model).toBeEnabled())
+    expect(model).toHaveValue('next-model')
+    await user.click(within(modal).getByRole('button', { name: 'Koneksi & Keamanan' }))
+    expect(within(modal).getByText('Transport produksi nonaktif')).toBeVisible()
+    expect(modal.querySelector('input[type=password]')).toBeNull()
+    await user.click(within(modal).getByRole('button', { name: 'Provider & Model' }))
+    await user.click(within(modal).getByRole('button', { name: 'Simpan konfigurasi' }))
+    expect(await within(modal).findByRole('status')).toHaveTextContent(
+      'Konfigurasi tersimpan. Koneksi belum diaktifkan.',
+    )
+    expect(api.setProviderConfig).toHaveBeenCalledWith({ preset: 'open_ai', model: 'next-model' })
+    expect(api.setProviderConfig).toHaveBeenCalledTimes(1)
+    await user.click(within(modal).getByRole('button', { name: 'Tutup pengaturan' }))
+    expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
+  })
+  it('never treats uncertain metadata writes or raw native errors as success or readiness', async () => {
+    const api = bridge()
+    vi.mocked(api.setProviderConfig).mockRejectedValue({
+      code: 'storage',
+      message: 'RAW_SECRET_AND_URL',
+    })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
+    const modal = screen.getByRole('dialog')
+    const model = within(modal).getByRole('textbox', { name: 'ID model' })
+    await waitFor(() => expect(model).toBeEnabled())
+    await user.type(model, 'model-id')
+    await user.click(within(modal).getByRole('button', { name: 'Simpan konfigurasi' }))
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('Preferensi lokal')
+    expect(within(modal).queryByRole('status')).not.toBeInTheDocument()
+    await user.click(within(modal).getByRole('button', { name: 'Koneksi & Keamanan' }))
+    expect(within(modal).getByText('Status belum diketahui')).toBeVisible()
+    await user.click(within(modal).getByRole('button', { name: 'Provider & Model' }))
+    expect(screen.queryByText(/RAW_SECRET_AND_URL/)).not.toBeInTheDocument()
+    expect(model).toHaveValue('model-id')
+    await user.click(within(modal).getByRole('button', { name: 'Muat ulang status lokal' }))
+    await waitFor(() => expect(within(modal).queryByRole('alert')).not.toBeInTheDocument())
+    expect(model).toHaveValue('model-id')
+  })
+  it('clears provider metadata only after readback and does not claim to delete credentials', async () => {
+    const api = bridge()
+    const base = {
+      liveEnabled: false,
+      blocked: false,
+      closed: false,
+      recoveredTurns: 0,
+      pendingTickets: 0,
+    }
+    vi.mocked(api.providerStatus)
+      .mockResolvedValueOnce({ ...base, config: { preset: 'deep_seek', model: 'model-old' } })
+      .mockResolvedValue({ ...base, config: null })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
+    const modal = screen.getByRole('dialog')
+    const clear = within(modal).getByRole('button', { name: 'Hapus konfigurasi' })
+    await waitFor(() => expect(clear).toBeEnabled())
+    await user.click(clear)
+    expect(api.clearProviderConfig).toHaveBeenCalledTimes(1)
+    expect(await within(modal).findByRole('status')).toHaveTextContent(
+      'Ini tidak menghapus kredensial',
+    )
+    expect(within(modal).getByRole('textbox', { name: 'ID model' })).toHaveValue('')
+  })
+  it('renders native session history as plain text and uses a continuation ordinal, never resending', async () => {
+    const api = bridge()
+    const session: Session = {
+      id: 's1',
+      projectId: null,
+      title: 'Tinjau proyek',
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    vi.mocked(api.listSessions).mockResolvedValue([session])
+    vi.mocked(api.listTurns)
+      .mockResolvedValueOnce([
+        {
+          id: 't1',
+          sessionId: 's1',
+          ordinal: 7,
+          state: 'failed',
+          userText: '<script>alert(1)</script>',
+          assistantText: '<img src=x onerror=alert(1)>',
+          errorCode: 'DO_NOT_SHOW_RAW_ERROR',
+        },
+      ])
+      .mockResolvedValue([])
+    const user = userEvent.setup()
+    const { container } = render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Tinjau proyek' }))
+    expect(await screen.findByText('<script>alert(1)</script>')).toBeVisible()
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeVisible()
+    expect(container.querySelector('.session-history script, .session-history img')).toBeNull()
+    expect(screen.queryByText(/DO_NOT_SHOW_RAW_ERROR/)).not.toBeInTheDocument()
+    expect(screen.getByText('Gagal', { exact: true })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Muat giliran berikutnya' }))
+    expect(api.listTurns).toHaveBeenLastCalledWith('s1', 7)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Muat giliran berikutnya' }),
+      ).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
+  })
+  it('creates explicitly read-only sessions and preserves the unsent draft', async () => {
+    const api = bridge()
+    vi.mocked(api.createSession).mockImplementation(async (input) => ({
+      ...input,
+      id: 'new-s',
+      backend: 'text',
+    }))
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Tetap lokal')
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    const newButton = await screen.findByRole('button', { name: 'Sesi baru' })
+    await waitFor(() => expect(newButton).toBeEnabled())
+    await user.click(newButton)
+    await user.type(screen.getByRole('textbox', { name: 'Judul sesi' }), 'Sesi uji')
+    await user.click(screen.getByRole('button', { name: 'Buat sesi' }))
+    expect(api.createSession).toHaveBeenCalledWith({
+      projectId: null,
+      title: 'Sesi uji',
+      locale: 'id',
+      accessMode: 'read_only',
+    })
+    expect(await screen.findByText('Sesi lokal siap')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Tetap lokal')
+    expect(api.listTurns).not.toHaveBeenCalled()
   })
 })

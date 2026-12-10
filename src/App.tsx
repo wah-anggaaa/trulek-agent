@@ -23,7 +23,6 @@ import {
   FolderClosed,
   FolderOpen,
   FolderPlus,
-  Globe2,
   LockKeyhole,
   PanelLeftClose,
   PanelLeftOpen,
@@ -37,6 +36,9 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react'
+import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
+import { useSessions } from './features/workspace/useSessions'
+import { SessionHistory, SessionList } from './features/workspace/SessionViews'
 import { messages } from './i18n/messages'
 import {
   errorCode,
@@ -44,6 +46,7 @@ import {
   type ErrorCode,
   type Locale,
   type Project,
+  type ProviderStatus,
   type TextFile,
   type WorkspaceBridge,
 } from './lib/contracts'
@@ -65,8 +68,13 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     setPanelAnimated((old) => ({ ...old, [side]: true }))
   }
   const [draft, setDraft] = useState('')
+  const [projectlessSessions, setProjectlessSessions] = useState(false)
+  const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
+  const sessions = useSessions(bridge, sessionProjectId, locale)
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null)
   const [sampleDialog, setSampleDialog] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const settingsDialog = useRef<HTMLDialogElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const [panelWidths, setPanelWidths] = useState({ left: 272, right: 300 })
@@ -221,6 +229,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     // The native activation has already changed its root capability. Keep the UI coherent even
     // if a directory changes between native validation and listing.
     setProject(next)
+    setProjectlessSessions(false)
     markPanelAnimated('right')
     setFilesPanel(true)
     setFile(null)
@@ -358,16 +367,27 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
               <strong>{t.noRecent}</strong>
             </div>
           )}
-          <div className="session-placeholder">
-            <span>{t.sessions}</span>
-            <p>{t.sessionsUnavailable}</p>
-          </div>
+          <SessionList
+            key={sessionProjectId ?? 'projectless'}
+            state={sessions}
+            locale={locale}
+            scopeLabel={sessionProjectId ? (project?.name ?? t.noProject) : t.noProject}
+            project={project}
+            projectless={projectlessSessions}
+            onScopeChange={setProjectlessSessions}
+            unavailable={unavailable}
+            onSelect={() => setFile(null)}
+          />
           <div className="sidebar-bottom panel-footer navigation-footer" />
         </aside>
       </div>
       <main id="main" className="main" tabIndex={-1}>
         <nav className="main-navigation" aria-label={t.mainNavigation}>
-          <button className="navigation-tab selected" aria-current="page">
+          <button
+            className="navigation-tab selected"
+            aria-current="page"
+            onClick={() => setFile(null)}
+          >
             {t.chat}
           </button>
           <button className="navigation-tab" disabled title={t.notAvailable}>
@@ -412,6 +432,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </div>
         )}
         <div className="main-scroll" aria-busy={busy}>
+          {!file && <SessionHistory state={sessions} locale={locale} />}
           {project && file && (
             <section className="reader-area">
               <div className="project-heading">
@@ -510,9 +531,19 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                   >
                     <Plus size={16} />
                   </button>
-                  <button className="composer-option model-option" disabled title={t.notAvailable}>
+                  <button
+                    className="composer-option model-option"
+                    aria-haspopup="dialog"
+                    aria-label={t.providerSettings}
+                    onClick={(event) => {
+                      settingsButton.current = event.currentTarget
+                      setSettingsSection('provider')
+                      setSettingsOpen(true)
+                    }}
+                    title={t.providerSettings}
+                  >
                     <Sparkles size={13} />
-                    {t.model}
+                    <span>{providerStatus?.config?.model ?? t.model}</span>
                     <ChevronDown size={11} />
                   </button>
                 </div>
@@ -766,7 +797,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           if (event.key !== 'Tab') return
           const controls = Array.from(
             event.currentTarget.querySelectorAll<HTMLElement>(
-              'button:not(:disabled), select:not(:disabled)',
+              'button:not(:disabled), select:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]',
             ),
           )
           const first = controls[0]
@@ -811,29 +842,16 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </button>
         </div>
         <p id="settings-description">{t.settingsIntro}</p>
-        <section className="settings-section" aria-labelledby="appearance-title">
-          <h3 id="appearance-title">{t.interfacePreferences}</h3>
-          <label className="settings-language">
-            <span>
-              <Globe2 size={16} />
-              {t.language}
-            </span>
-            <select
-              aria-label={t.language}
-              value={locale}
-              disabled={busy}
-              onChange={(event) => changeLocale(event.target.value as Locale)}
-            >
-              <option value="id">Bahasa Indonesia</option>
-              <option value="en">English</option>
-            </select>
-          </label>
-          <p>{t.languageNote}</p>
-        </section>
-        <section className="settings-section" aria-labelledby="agent-settings-title">
-          <h3 id="agent-settings-title">{t.chatUnavailable}</h3>
-          <p>{t.settingsScope}</p>
-        </section>
+        <SettingsContent
+          bridge={bridge}
+          open={settingsOpen}
+          section={settingsSection}
+          onSection={setSettingsSection}
+          locale={locale}
+          localeBusy={busy}
+          onLocale={changeLocale}
+          onStatus={setProviderStatus}
+        />
         {error && (
           <p className="settings-error" role="alert">
             {t[`error_${error}`]}

@@ -365,3 +365,21 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Build/lint/format, unit15/browser17; single-entry and footer checks at 900/1568px.
 - [ ] Adapt the newly supplied full Settings layout in a future scope; not implemented here.
 - [ ] Native/manual and live-provider release gates remain outstanding.
+
+## Settings metadata and session UI — R13 large batch
+
+- [x] Floating, searchable section navigation and scrollable General/Provider/Connection/About.
+- [x] Native preset/model save, clear and status readback; ID validation and safe errors.
+- [x] Unsaved edits survive section/close changes; discard restores the last read-back config.
+- [x] Connection policy status is distinct from key-store/network readiness; no secret input.
+- [x] Composer model shortcut opens Provider & Model; Send stays disabled.
+- [x] Create read-only sessions; project/projectless scope, refresh and bounded pagination.
+- [x] Read existing stored turn history as plain text; continuation ordinals and safe states/errors.
+- [x] Reject stale scope/history responses; preserve the unsent draft; single-flight create.
+- [x] Display caps: 250 sessions, 200 turns / 2 MiB history text.
+- [x] Explicit development preview is memory-only; no generated replies or provider traffic.
+- [x] Build/lint/format, unit28/browser23/SQL23 and runtime license inventory pass locally.
+- [ ] Installed native metadata persistence/session roundtrip/manual IPC smoke remains required.
+- [ ] Secure native credential entry and outstanding OS-store/transport activation gates.
+- [ ] Live connection/model verification, message streaming and Stop UI are not implemented.
+- [ ] Release compliance/artwork/manual-platform gates unchanged; no release authorized.
