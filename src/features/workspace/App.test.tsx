@@ -314,7 +314,7 @@ describe('workspace flow', () => {
     await user.click(within(modal).getByRole('button', { name: 'Provider & Model' }))
     await user.click(within(modal).getByRole('button', { name: 'Simpan konfigurasi' }))
     expect(await within(modal).findByRole('status')).toHaveTextContent(
-      'Konfigurasi tersimpan. Koneksi belum diaktifkan.',
+      'Konfigurasi tersimpan. Koneksi belum diuji.',
     )
     expect(api.setProviderConfig).toHaveBeenCalledWith({ preset: 'open_ai', model: 'next-model' })
     expect(api.setProviderConfig).toHaveBeenCalledTimes(1)

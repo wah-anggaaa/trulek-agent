@@ -142,7 +142,7 @@ const id = {
   saveConfig: 'Simpan konfigurasi',
   clearConfig: 'Hapus konfigurasi',
   resetEdits: 'Batalkan perubahan',
-  configSaved: 'Konfigurasi tersimpan. Koneksi belum diaktifkan.',
+  configSaved: 'Konfigurasi tersimpan. Koneksi belum diuji.',
   configCleared: 'Konfigurasi dihapus. API key tersimpan tidak dihapus.',
   unsavedConfig: 'Perubahan belum disimpan',
   savedConfig: 'Konfigurasi tersimpan',
@@ -152,7 +152,7 @@ const id = {
   metadataOnly: 'Chat live belum aktif',
   fixedOrigin: 'Alamat provider tetap',
   fixedOriginNote:
-    'Alamat berasal dari preset backend. URL kustom, proxy, dan header tidak dapat dimasukkan di sini.',
+    'Preset memakai alamat backend tetap. Provider custom hanya menerima HTTPS publik tervalidasi; header dan proxy tidak dapat ditambahkan.',
   credentialGate: 'Konfigurasi koneksi provider',
   credentialGateNote:
     'Kelola kunci di Provider & Model pada desktop. Jangan tempelkan kunci ke kolom model atau chat. Pesan hanya dikirim ketika Anda menekan Kirim.',
@@ -168,7 +168,7 @@ const id = {
     'Desktop menyimpan preferensi dan sesi di SQLite aplikasi. Draf belum dikirim tetap di memori. Preview contoh hanya memakai memori dan hilang saat dimuat ulang.',
   readOnlyPolicy: 'Akses hanya baca',
   readOnlyPolicyNote:
-    'Tidak ada eksekusi terminal, penyuntingan, atau izin agent untuk mengubah proyek.',
+    'Berkas dan chat teks tidak mengubah proyek. Terminal yang Anda mulai terpisah memakai hak akun pengguna, bukan sandbox. AI belum diberi tool eksekusi.',
   aboutStack: 'Tauri 2 · Rust · React · SQLite',
   aboutPrivacy:
     'Tanpa telemetri, tanpa akun cloud wajib. Tidak ada permintaan provider dari halaman pengaturan ini.',
@@ -460,7 +460,7 @@ const en: Record<MessageKey, string> = {
   saveConfig: 'Save configuration',
   clearConfig: 'Clear configuration',
   resetEdits: 'Discard changes',
-  configSaved: 'Configuration saved. The connection is not activated.',
+  configSaved: 'Configuration saved. The connection is untested.',
   configCleared: 'Configuration cleared. Saved API keys are not deleted.',
   unsavedConfig: 'Unsaved changes',
   savedConfig: 'Saved configuration',
@@ -470,10 +470,10 @@ const en: Record<MessageKey, string> = {
   metadataOnly: 'Live chat is not active',
   fixedOrigin: 'Fixed provider address',
   fixedOriginNote:
-    'Addresses are defined by backend presets. Custom URLs, proxies and headers cannot be entered here.',
-  credentialGate: 'Provider connection is not activated',
+    'Presets use fixed backend addresses. Custom providers accept validated public HTTPS only; arbitrary headers and proxies cannot be added.',
+  credentialGate: 'Provider connection setup',
   credentialGateNote:
-    'Manage keys in Provider & Model on Windows desktop. Do not paste keys into model or chat fields. Saved keys are used only to fetch model lists. Live chat remains disabled.',
+    'Manage keys in Provider & Model on desktop. Do not paste keys into model or chat fields. Messages are sent only when you press Send.',
   backendStatus: 'Backend status',
   backendDisabled: 'Production transport disabled',
   backendPolicyEnabled: 'Transport policy enabled; connection readiness is unverified',
@@ -485,7 +485,8 @@ const en: Record<MessageKey, string> = {
   storageNote:
     'Desktop preferences and sessions use app-local SQLite. Unsent drafts stay in memory. Sample preview data is in-memory only and disappears on reload.',
   readOnlyPolicy: 'Read-only access',
-  readOnlyPolicyNote: 'No terminal execution, editing, or agent permission to change the project.',
+  readOnlyPolicyNote:
+    'The reader and text chat do not modify projects. Separately started user terminals run with host account permissions, not in a sandbox. AI execution tools are not enabled.',
   aboutStack: 'Tauri 2 · Rust · React · SQLite',
   aboutPrivacy:
     'No telemetry or mandatory cloud account. This settings page sends no provider requests.',

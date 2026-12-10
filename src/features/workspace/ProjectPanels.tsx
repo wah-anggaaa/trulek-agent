@@ -149,7 +149,10 @@ export function PreviewPanel({
           title={html.path}
           sandbox=""
           referrerPolicy="no-referrer"
-          srcDoc={html.content}
+          srcDoc={
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'\">" +
+            html.content
+          }
           className="static-project-preview"
         />
       )}

@@ -72,6 +72,7 @@ export function TerminalWorkspace({
     let input = Promise.resolve()
     const terminal = new Terminal({
       cursorBlink: true,
+      screenReaderMode: true,
       scrollback: 3000,
       fontFamily: 'monospace',
       fontSize: 13,

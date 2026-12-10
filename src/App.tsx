@@ -38,7 +38,6 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
-import { TerminalWorkspace } from './features/workspace/TerminalWorkspace'
 import {
   ChangesPanel,
   PreviewPanel,
@@ -50,7 +49,10 @@ import {
   attachmentPrompt,
   type TextAttachment,
 } from './features/workspace/attachments'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
+const TerminalWorkspace = lazy(() =>
+  import('./features/workspace/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace })),
+)
 import { useChatTurn } from './features/workspace/useChatTurn'
 import { useSessions } from './features/workspace/useSessions'
 import { SessionHistory, SessionList, TurnActivity } from './features/workspace/SessionViews'
@@ -130,6 +132,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     [sourceBridge],
   )
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
+  const [terminalVisited, setTerminalVisited] = useState(false)
   const [contextTab, setContextTab] = useState<'files' | 'changes' | 'preview' | 'activity'>(
     'files',
   )
@@ -524,7 +527,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           <button
             className={`navigation-tab ${workspaceTab === 'terminal' ? 'selected' : ''}`}
             aria-current={workspaceTab === 'terminal' ? 'page' : undefined}
-            onClick={() => setWorkspaceTab('terminal')}
+            onClick={() => {
+              setTerminalVisited(true)
+              setWorkspaceTab('terminal')
+            }}
           >
             {t.terminal}
           </button>
@@ -566,16 +572,20 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             </button>
           </div>
         )}
-        <TerminalWorkspace
-          bridge={bridge}
-          project={project}
-          locale={locale}
-          active={workspaceTab === 'terminal'}
-          onSettings={() => {
-            setSettingsSection('shell')
-            setSettingsOpen(true)
-          }}
-        />
+        {terminalVisited && (
+          <Suspense fallback={<p role="status">{t.loading}</p>}>
+            <TerminalWorkspace
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={workspaceTab === 'terminal'}
+              onSettings={() => {
+                setSettingsSection('shell')
+                setSettingsOpen(true)
+              }}
+            />
+          </Suspense>
+        )}
         <div className="main-scroll" aria-busy={busy} hidden={workspaceTab !== 'chat'}>
           {!file && (
             <>

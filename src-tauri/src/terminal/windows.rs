@@ -198,6 +198,8 @@ impl Pty {
                     return Err(fail());
                 }
                 Ok(Some(code as i32))
+            } else if WaitForSingleObject(self.process.as_raw_handle(), 0) == 0xFFFFFFFF {
+                Err(fail())
             } else {
                 Ok(None)
             }
@@ -223,7 +225,9 @@ impl Pty {
         if !self.killed {
             // SAFETY: unique job ownership; never accepts caller-supplied PIDs.
             unsafe {
-                TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1);
+                if TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) == 0 {
+                    return Err(fail());
+                }
             }
             self.killed = true;
         }

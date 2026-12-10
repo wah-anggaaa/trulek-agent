@@ -1801,6 +1801,146 @@ mod additional_tests {
             assert!(!format!("{provider:?}").contains("synthetic-production-constructor"));
         }
     }
+    fn native_fixture(protocol: Protocol) -> String {
+        if protocol == Protocol::Anthropic {
+            [serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),serde_json::json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"native 世界"}}),serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),serde_json::json!({"type":"message_stop"})].iter().map(|v|format!("event: {}\ndata: {v}\n\n",v["type"].as_str().unwrap())).collect()
+        } else {
+            format!(
+                "data: {}\n\n",
+                serde_json::json!({"candidates":[{"content":{"parts":[{"text":"hidden","thought":true},{"text":"native 世界"}]},"finishReason":"STOP"}]})
+            )
+        }
+    }
+    #[test]
+    fn native_protocols_preserve_split_utf8_and_require_native_completion() {
+        for protocol in [Protocol::Anthropic, Protocol::Gemini] {
+            let fixture = native_fixture(protocol);
+            for step in [1, 2, 7, fixture.len()] {
+                let mut parser = Sse {
+                    protocol,
+                    ..Sse::default()
+                };
+                let mut text = String::new();
+                let mut completed = 0;
+                for bytes in fixture.as_bytes().chunks(step) {
+                    parser.feed(bytes).unwrap();
+                    while let Some(chunk) = parser.next().unwrap() {
+                        match chunk {
+                            Chunk::Text(t) => text.push_str(&t),
+                            Chunk::Done => completed += 1,
+                        }
+                    }
+                }
+                assert_eq!(text, "native 世界");
+                assert_eq!(completed, 1);
+            }
+            let mut parser = Sse {
+                protocol,
+                ..Sse::default()
+            };
+            parser.feed(b"data: [DONE]\n\n").unwrap();
+            assert_eq!(parser.next().unwrap_err(), Failure::Protocol);
+        }
+    }
+    #[test]
+    fn native_protocols_reject_tool_calls_refusals_and_limits() {
+        for (protocol, value, expected) in [
+            (
+                Protocol::Anthropic,
+                serde_json::json!({"type":"content_block_start","content_block":{"type":"tool_use"}}),
+                Failure::Protocol,
+            ),
+            (
+                Protocol::Anthropic,
+                serde_json::json!({"type":"message_delta","delta":{"stop_reason":"max_tokens"}}),
+                Failure::OutputLimit,
+            ),
+            (
+                Protocol::Anthropic,
+                serde_json::json!({"type":"message_stop"}),
+                Failure::Protocol,
+            ),
+            (
+                Protocol::Gemini,
+                serde_json::json!({"candidates":[{"content":{"parts":[{"functionCall":{"name":"shell"}}]}}]}),
+                Failure::Protocol,
+            ),
+            (
+                Protocol::Gemini,
+                serde_json::json!({"candidates":[{"finishReason":"MAX_TOKENS"}]}),
+                Failure::OutputLimit,
+            ),
+            (
+                Protocol::Gemini,
+                serde_json::json!({"promptFeedback":{"blockReason":"SAFETY"}}),
+                Failure::Protocol,
+            ),
+        ] {
+            let mut parser = Sse {
+                protocol,
+                ..Sse::default()
+            };
+            parser
+                .feed(format!("data: {value}\n\n").as_bytes())
+                .unwrap();
+            assert_eq!(parser.next().unwrap_err(), expected);
+        }
+    }
+    #[test]
+    fn native_http_uses_separate_headers_bodies_and_synthetic_loopback_only() {
+        for protocol in [Protocol::Anthropic, Protocol::Gemini] {
+            let (mut p, w) = serve(&native_fixture(protocol), 200, "text/event-stream");
+            p.protocol = protocol;
+            p.authorization = HeaderValue::from_static("synthetic-native-key");
+            p.endpoint.set_path(if protocol == Protocol::Anthropic {
+                "/v1/messages"
+            } else {
+                "/v1beta/models/test-model:streamGenerateContent"
+            });
+            let c = control();
+            let mut stream = p.open(&context(), &c).unwrap();
+            assert!(matches!(stream.next(&c).unwrap(),Chunk::Text(t) if t=="native 世界"));
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+            let request = w.join().unwrap();
+            let split = request.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+            let headers = String::from_utf8_lossy(&request[..split]).to_ascii_lowercase();
+            assert!(!headers.contains("authorization:"));
+            assert!(!headers.contains("?key="));
+            let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+            assert!(body.get("tools").is_none());
+            if protocol == Protocol::Anthropic {
+                assert!(headers.contains("x-api-key: synthetic-native-key"));
+                assert!(headers.contains("anthropic-version: 2023-06-01"));
+                assert_eq!(body["max_tokens"], 4096);
+                assert_eq!(body["messages"][2]["content"], "hello 世界");
+            } else {
+                assert!(headers.contains("x-goog-api-key: synthetic-native-key"));
+                assert!(headers.contains("?alt=sse"));
+                assert_eq!(body["contents"][1]["role"], "model");
+                assert_eq!(body["contents"][2]["parts"][0]["text"], "hello 世界");
+                assert!(body.get("messages").is_none());
+            }
+        }
+    }
+    #[test]
+    fn native_production_endpoints_are_fixed_and_contain_no_key() {
+        for (preset, path) in [
+            (ProviderPreset::Anthropic, "/v1/messages"),
+            (
+                ProviderPreset::Gemini,
+                "/v1beta/models/model:streamGenerateContent",
+            ),
+        ] {
+            let lease = CredentialVault::new(SyntheticStore)
+                .resolve(ProviderConfig::new(preset, "model").unwrap())
+                .unwrap()
+                .unwrap();
+            let p = HttpTextProvider::new(lease).unwrap();
+            assert_eq!(p.endpoint.path(), path);
+            assert!(p.endpoint.query().is_none());
+            assert!(p.authorization.is_sensitive());
+        }
+    }
     #[test]
     fn a_zeroized_owned_buffer_is_no_longer_usable_as_a_secret() {
         use zeroize::Zeroize;

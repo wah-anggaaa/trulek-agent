@@ -404,11 +404,7 @@ export function SettingsContent({
             </form>
             <section className="settings-section">
               <h4>{t.fixedOrigin}</h4>
-              <code>
-                {editor.preset === 'open_ai'
-                  ? 'https://api.openai.com/v1'
-                  : 'https://api.deepseek.com/v1'}
-              </code>
+              <code>{providerBase(editor.preset, editor.custom)}</code>
               <p>{t.fixedOriginNote}</p>
             </section>
           </>

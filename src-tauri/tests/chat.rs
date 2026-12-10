@@ -3151,7 +3151,7 @@ mod coordinator_boundary {
         }
     }
     #[test]
-    fn native_acl_registration_remains_local_narrow_and_transport_disabled() {
+    fn native_acl_stays_main_only_and_text_transport_is_explicit() {
         let cap: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
         assert!(cap.get("remote").is_none());
@@ -3182,8 +3182,25 @@ mod coordinator_boundary {
             assert!(acl.contains(&format!("\"{command}\"")));
             assert!(native.contains(&format!("fn {command}(")));
         }
-        assert!(native.contains("ManagementCredentialStore"));
-        assert!(native.contains("DisabledTransport"));
+        assert!(native.contains("DesktopCredentialStore"));
+        assert!(native.contains("LiveTextTransport"));
+        assert!(!native.contains("DisabledTransport"));
+        for command in [
+            "terminal_start",
+            "terminal_list",
+            "terminal_poll",
+            "terminal_input",
+            "terminal_resize",
+            "terminal_close",
+            "project_changes",
+            "open_project_preview",
+        ] {
+            assert!(manifest.contains(&format!("\"{command}\"")));
+            assert!(acl.contains(&format!("\"{command}\"")));
+            assert!(native.contains(&format!("fn {command}(")));
+        }
+        assert!(!acl.contains("agent_execute"));
+        assert!(native.contains("project-preview-"));
         assert!(!acl.contains("replace_key"));
         assert!(!acl.contains("delete_key"));
         assert!(!cap.to_string().contains("http"));

@@ -17,7 +17,7 @@ pub struct Changes {
     pub diff: String,
     pub diff_unavailable: bool,
 }
-fn git(root: &Path, args: &[&str]) -> Result<String> {
+fn git_with(root: &Path, args: &[&str], overrides: &[String]) -> Result<String> {
     let mut command = Command::new("git");
     command
         .args([
@@ -30,6 +30,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
             "-c",
             "diff.external=",
         ])
+        .args(overrides)
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -61,7 +62,11 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
     let started = Instant::now();
     loop {
         if let Ok((result, bytes)) = rx.try_recv() {
-            result?;
+            if let Err(error) = result {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.into());
+            }
             if bytes.len() > 1_048_576 {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -92,10 +97,47 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 }
 pub fn inspect(root: &Path) -> Result<Changes> {
     // Do not silently inspect a parent repository outside the selected project.
-    let top = git(root, &["rev-parse", "--show-toplevel"])?;
+    let top = git_with(root, &["rev-parse", "--show-toplevel"], &[])?;
     if Path::new(top.trim()).canonicalize()? != root.canonicalize()? {
         return Err(AppError::new("outside_workspace"));
     }
+    // --no-textconv/--no-ext-diff alone do NOT prevent .gitattributes clean filters.
+    // Override every configured filter before status/diff can read worktree blobs.
+    let filters = match git_with(
+        root,
+        &[
+            "config",
+            "--null",
+            "--name-only",
+            "--get-regexp",
+            r"^filter\..*\.(clean|process|required)$",
+        ],
+        &[],
+    ) {
+        Ok(keys) => keys,
+        Err(e) if e.code == "invalid_state" => String::new(),
+        Err(e) => return Err(e),
+    };
+    let mut overrides = Vec::new();
+    for key in filters.split('\0').filter(|s| !s.is_empty()) {
+        if key.len() > 256
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+        {
+            return Err(AppError::new("invalid_state"));
+        }
+        overrides.push("-c".into());
+        overrides.push(format!(
+            "{key}={}",
+            if key.ends_with(".required") {
+                "false"
+            } else {
+                ""
+            }
+        ));
+    }
+    let git = |root: &Path, args: &[&str]| git_with(root, args, &overrides);
     let status = git(
         root,
         &[
@@ -150,5 +192,42 @@ mod tests {
     fn rejects_non_repository_without_shell() {
         let dir = tempfile::tempdir().unwrap();
         assert!(inspect(dir.path()).is_err());
+    }
+    #[test]
+    fn status_and_diff_do_not_execute_worktree_clean_filters() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let run = |args: &[&str]| {
+            assert!(Command::new("git")
+                .args(args)
+                .current_dir(root)
+                .output()
+                .unwrap()
+                .status
+                .success());
+        };
+        run(&["init"]);
+        run(&["config", "user.email", "synthetic@example.invalid"]);
+        run(&["config", "user.name", "Synthetic"]);
+        std::fs::write(root.join("tracked.txt"), "before\n").unwrap();
+        run(&["add", "tracked.txt"]);
+        run(&["commit", "-m", "fixture"]);
+        run(&[
+            "config",
+            "filter.danger.clean",
+            "echo invoked > filter-must-not-run",
+        ]);
+        run(&[
+            "config",
+            "filter.danger.process",
+            "echo invoked > filter-must-not-run",
+        ]);
+        run(&["config", "filter.danger.required", "true"]);
+        std::fs::write(root.join(".gitattributes"), "*.txt filter=danger\n").unwrap();
+        std::fs::write(root.join("tracked.txt"), "after\n").unwrap();
+        let value = inspect(root).unwrap();
+        assert!(value.status.contains("tracked.txt"));
+        assert!(value.diff.contains("+after"));
+        assert!(!root.join("filter-must-not-run").exists());
     }
 }

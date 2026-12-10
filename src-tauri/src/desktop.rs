@@ -335,7 +335,7 @@ async fn list_turns(
 
 // Separate ownership/state from the workspace-wide SQLite mutex. Native vault
 // work must never hold that mutex or run on the UI thread. Production factory
-// stays disabled;no secret IPC argument or activation switch exists.
+// is text-only; no model tool execution or generic shell IPC exists.
 async fn chat_task<T, F>(app: tauri::AppHandle, f: F) -> Result<T>
 where
     T: Send + 'static,

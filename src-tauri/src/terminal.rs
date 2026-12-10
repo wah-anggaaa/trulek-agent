@@ -267,4 +267,43 @@ mod tests {
         t.close(&info.id).unwrap();
         assert!(t.list().unwrap().is_empty());
     }
+    #[cfg(windows)]
+    #[test]
+    fn real_conpty_preserves_environment_and_closes_job() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Storage::open(&tmp.path().join("data.db")).unwrap();
+        let mut t = Terminals::default();
+        let info = t
+            .start(
+                &db,
+                "project",
+                tmp.path(),
+                Some(ShellSelection {
+                    shell: crate::shell::ShellChoice::Cmd,
+                    path: None,
+                    dialect: None,
+                }),
+                80,
+                24,
+            )
+            .unwrap();
+        t.input(&info.id, "set TRULEK_PTY_TEST=stateful\r").unwrap();
+        t.input(&info.id, "echo proof-%TRULEK_PTY_TEST%\r").unwrap();
+        let started = std::time::Instant::now();
+        let mut result = Vec::new();
+        let mut cursor = 0;
+        while started.elapsed() < Duration::from_secs(10) {
+            let p = t.poll(&info.id, cursor).unwrap();
+            cursor = p.cursor;
+            result.extend(p.bytes);
+            if String::from_utf8_lossy(&result).contains("proof-stateful") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(String::from_utf8_lossy(&result).contains("proof-stateful"));
+        t.resize(&info.id, 100, 30).unwrap();
+        t.close(&info.id).unwrap();
+        assert!(t.list().unwrap().is_empty());
+    }
 }
