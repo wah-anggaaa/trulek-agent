@@ -35,6 +35,9 @@ describe('workspace flow', () => {
       screen.getByRole('button', { name: 'Buka folder proyek' }).closest('.composer-box'),
     ).not.toBeNull()
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(container.querySelector('header')).toBeNull()
+    expect(screen.getByRole('navigation').closest('main')).not.toBeNull()
+    expect(container.querySelector('.brand')?.closest('.sidebar')).not.toBeNull()
   })
   it('accepts a local draft without sending or inventing an agent response', async () => {
     const api = bridge()
@@ -47,6 +50,7 @@ describe('workspace flow', () => {
     expect(screen.getByText('Agent belum terhubung')).toBeVisible()
     expect(api.readText).not.toHaveBeenCalled()
     expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     await user.selectOptions(screen.getByRole('combobox'), 'en')
     expect(screen.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
       'Tinjau kode ini\ntanpa mengubahnya',
@@ -102,6 +106,7 @@ describe('workspace flow', () => {
     const api = bridge()
     const user = userEvent.setup()
     render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka navigasi' }))
     const picker = await screen.findByRole('combobox', { name: 'Bahasa antarmuka' })
     await user.selectOptions(picker, 'en')
     await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))

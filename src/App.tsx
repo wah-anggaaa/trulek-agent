@@ -60,6 +60,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   const [filter, setFilter] = useState('')
   const [sidebar, setSidebar] = useState(false)
   const [filesPanel, setFilesPanel] = useState(false)
+  const [panelAnimated, setPanelAnimated] = useState({ left: false, right: false })
+  function markPanelAnimated(side: 'left' | 'right') {
+    setPanelAnimated((old) => ({ ...old, [side]: true }))
+  }
   const [draft, setDraft] = useState('')
   const [sampleDialog, setSampleDialog] = useState(false)
   const [panelWidths, setPanelWidths] = useState({ left: 272, right: 300 })
@@ -131,6 +135,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     )
   }
   function closePanel(side: 'left' | 'right') {
+    markPanelAnimated(side)
     if (side === 'left') {
       setSidebar(false)
       leftToggle.current?.focus()
@@ -198,6 +203,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     // The native activation has already changed its root capability. Keep the UI coherent even
     // if a directory changes between native validation and listing.
     setProject(next)
+    markPanelAnimated('right')
     setFilesPanel(true)
     setFile(null)
     setDirectory('')
@@ -255,50 +261,31 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         } as CSSProperties
       }
     >
-      <header className="topbar">
-        <a className="brand" href="#main" aria-label="TRULEK">
-          <BirdMark />
-          <span>TRULEK</span>
-          <span className="brand-period">.</span>
-        </a>
-        <span className="header-divider" />
-        <span className="product-label">WORKSPACE</span>
-        <nav className="main-navigation" aria-label={t.mainNavigation}>
-          <button className="navigation-tab selected" aria-current="page">
-            {t.chat}
-          </button>
-          <button className="navigation-tab" disabled title={t.notAvailable}>
-            {t.terminal}
-          </button>
-          <button className="navigation-tab" disabled title={t.notAvailable}>
-            {t.settings}
-          </button>
-        </nav>
-        <div className="topbar-right">
-          <label className="language-picker">
-            <Globe2 size={14} />
-            <select
-              aria-label={t.language}
-              value={locale}
-              disabled={busy}
-              onChange={(event) => {
-                const value = event.target.value as Locale
-                void operate(async () => {
-                  await bridge.setLocale(value)
-                  setLocale(value)
-                })
-              }}
-            >
-              <option value="id">ID</option>
-              <option value="en">EN</option>
-            </select>
-          </label>
-        </div>
-      </header>
+      <svg className="paper-filters" aria-hidden="true" width="0" height="0">
+        <defs>
+          <filter id="paper-warp" x="-10%" y="-10%" width="120%" height="120%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.025 0.045"
+              numOctaves="2"
+              seed="8"
+              result="wrinkles"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="wrinkles"
+              scale="22"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
       <aside
         id="project-panel"
         className="sidebar floating-panel"
         data-open={sidebar}
+        data-animated={panelAnimated.left}
         inert={!sidebar}
         aria-hidden={!sidebar}
         aria-label={t.recent}
@@ -327,6 +314,12 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           onKeyDown={(event) => resizeKey(event, 'left')}
           onDoubleClick={() => resizePanel('left', 272)}
         />
+        <div className="sidebar-brand">
+          <a className="brand" href="#main" aria-label="TRULEK">
+            <BirdMark />
+            <span>TRULEK</span>
+          </a>
+        </div>
         <div className="sidebar-section-heading">
           <span>{t.recent}</span>
           <button
@@ -370,6 +363,25 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           <p>{t.sessionsUnavailable}</p>
         </div>
         <div className="sidebar-bottom">
+          <label className="language-picker">
+            <Globe2 size={14} />
+            <select
+              aria-label={t.language}
+              value={locale}
+              disabled={busy}
+              onChange={(event) => {
+                const value = event.target.value as Locale
+                void operate(async () => {
+                  await bridge.setLocale(value)
+                  setLocale(value)
+                })
+              }}
+            >
+              <option value="id">ID</option>
+              <option value="en">EN</option>
+            </select>
+          </label>
+
           <button
             className="sidebar-folder-action"
             onClick={openFolder}
@@ -381,6 +393,18 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         </div>
       </aside>
       <main id="main" className="main" tabIndex={-1}>
+        <nav className="main-navigation" aria-label={t.mainNavigation}>
+          <button className="navigation-tab selected" aria-current="page">
+            {t.chat}
+          </button>
+          <button className="navigation-tab" disabled title={t.notAvailable}>
+            {t.terminal}
+          </button>
+          <button className="navigation-tab" disabled title={t.notAvailable}>
+            {t.settings}
+          </button>
+        </nav>
+
         {project && (
           <div className="workspace-toolbar">
             <span className="context-eyebrow">{project.name}</span>
@@ -539,6 +563,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         id="context-panel"
         className="files-panel floating-panel"
         data-open={filesPanel}
+        data-animated={panelAnimated.right}
         inert={!filesPanel}
         aria-hidden={!filesPanel}
         aria-label={t.contextPanel}
@@ -728,7 +753,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         aria-label={sidebar ? t.hideSidebar : t.showSidebar}
         aria-expanded={sidebar}
         aria-controls="project-panel"
-        onClick={() => setSidebar(!sidebar)}
+        onClick={() => {
+          markPanelAnimated('left')
+          setSidebar(!sidebar)
+        }}
         title={sidebar ? t.hideSidebar : t.showSidebar}
       >
         {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
@@ -740,7 +768,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         aria-label={filesPanel ? t.hideFiles : t.showFiles}
         aria-expanded={filesPanel}
         aria-controls="context-panel"
-        onClick={() => setFilesPanel(!filesPanel)}
+        onClick={() => {
+          markPanelAnimated('right')
+          setFilesPanel(!filesPanel)
+        }}
         title={filesPanel ? t.hideFiles : t.showFiles}
       >
         <span>{t.contextLabel}</span>

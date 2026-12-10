@@ -70,21 +70,14 @@ select {
   min-height: 540px;
   display: grid;
   grid-template-columns: var(--left-space) minmax(0, 1fr) var(--right-space);
-  grid-template-rows: 52px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   background: var(--bg);
-  transition: grid-template-columns 340ms cubic-bezier(0.22, 0.68, 0.2, 1);
+  transition: grid-template-columns 760ms cubic-bezier(0.22, 0.68, 0.2, 1);
 }
-.topbar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  padding: 0 20px;
-  gap: 15px;
-  border-bottom: 1px solid #302c26;
-  background: #161410;
-  position: relative;
-  z-index: 5;
+.paper-filters {
+  position: absolute;
+  pointer-events: none;
 }
 .brand {
   display: flex;
@@ -100,27 +93,17 @@ select {
   width: 25px;
   height: 30px;
 }
-.brand-period {
-  display: none;
-}
-.header-divider {
-  height: 21px;
-  width: 1px;
-  background: var(--border);
-}
-.product-label {
-  font-size: 10px;
-  letter-spacing: 3.5px;
-  color: var(--muted);
-}
 .main-navigation {
-  position: absolute;
-  left: 50%;
-  height: 100%;
-  transform: translateX(-50%);
   display: flex;
+  flex-shrink: 0;
+  align-self: center;
   align-items: stretch;
+  justify-content: center;
+  min-height: 58px;
   gap: 26px;
+}
+.sidebar-brand {
+  padding: 20px 17px 12px;
 }
 .navigation-tab {
   position: relative;
@@ -144,9 +127,6 @@ select {
   right: 0;
   background: linear-gradient(90deg, #b07b50, #82a982);
 }
-.topbar-right {
-  margin-left: auto;
-}
 .language-picker {
   display: flex;
   align-items: center;
@@ -164,7 +144,7 @@ select {
   background: var(--surface);
 }
 .main {
-  grid-row: 2;
+  grid-row: 1;
   grid-column: 2;
   min-width: 0;
   min-height: 0;
@@ -249,10 +229,11 @@ select {
   background: #38332b;
   color: #e7e1d8;
 }
-/* Floating cards reserve their own grid columns. Only their visual folds overlap
-   the gutter during transitions; neither panel overlays the chat at rest. */
+/* Both cards squeeze into a jagged paper wad at their bottom corner.
+   The transient displacement/crease layer deforms content, not just the card angle.
+   At rest the filter and clip are absent so text and resize handles stay crisp. */
 .floating-panel {
-  grid-row: 2;
+  grid-row: 1;
   position: relative;
   align-self: end;
   height: calc(100% - 114px);
@@ -267,13 +248,9 @@ select {
   box-shadow:
     0 14px 42px #0003,
     inset 0 1px #ffffff06;
-  transform-style: preserve-3d;
-  opacity: 1;
   z-index: 3;
-  transition:
-    transform 340ms cubic-bezier(0.22, 0.68, 0.2, 1),
-    opacity 240ms ease,
-    visibility 0s;
+  --crumple-turn: -24deg;
+  --crumple-skew: 12deg;
 }
 .floating-panel::after {
   content: '';
@@ -281,13 +258,37 @@ select {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(
-    105deg,
-    transparent 46%,
-    #ffffff04 49.7%,
-    #0000000c 50%,
-    transparent 53%
-  );
+  opacity: 0;
+  background:
+    conic-gradient(
+      from 28deg at 28% 32%,
+      transparent 0deg,
+      #fff5 24deg,
+      #0009 49deg,
+      transparent 78deg,
+      #fff3 125deg,
+      #0008 167deg,
+      transparent 220deg,
+      #fff4 275deg,
+      transparent 360deg
+    ),
+    conic-gradient(
+      from 190deg at 72% 68%,
+      #0008,
+      transparent 35deg,
+      #fff5 72deg,
+      #000a 105deg,
+      transparent 150deg,
+      #fff3 250deg,
+      #0008
+    ),
+    repeating-conic-gradient(
+      from 15deg at 48% 52%,
+      #fff2 0deg,
+      #0005 18deg,
+      transparent 37deg,
+      #fff2 58deg
+    );
 }
 .sidebar {
   grid-column: 1;
@@ -301,21 +302,24 @@ select {
   justify-self: end;
   margin-right: 14px;
   transform-origin: right bottom;
+  --crumple-turn: 24deg;
+  --crumple-skew: -12deg;
 }
 .floating-panel[data-open='false'] {
   visibility: hidden;
   pointer-events: none;
-  opacity: 0;
-  transition:
-    transform 320ms cubic-bezier(0.4, 0, 0.65, 0.25),
-    opacity 230ms ease,
-    visibility 0s 340ms;
 }
-.sidebar[data-open='false'] {
-  transform: perspective(1000px) rotateY(-84deg) rotateX(8deg) scale(0.86);
+.floating-panel[data-animated='true'][data-open='true'] {
+  animation: paper-uncrumple 760ms cubic-bezier(0.22, 0.68, 0.2, 1) backwards;
 }
-.files-panel[data-open='false'] {
-  transform: perspective(1000px) rotateY(84deg) rotateX(8deg) scale(0.86);
+.floating-panel[data-animated='true'][data-open='false'] {
+  animation: paper-crumple 760ms cubic-bezier(0.45, 0, 0.65, 0.35) backwards;
+}
+.floating-panel[data-animated='true'][data-open='true']::after {
+  animation: paper-creases 760ms ease-out backwards;
+}
+.floating-panel[data-animated='true'][data-open='false']::after {
+  animation: paper-creases-close 760ms ease-in backwards;
 }
 .panel-resizer {
   position: absolute;
@@ -465,6 +469,9 @@ select {
   line-height: 1.8;
 }
 .sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin-top: auto;
   padding: 12px;
   border-top: 1px solid var(--border);
@@ -958,10 +965,6 @@ select {
   flex-wrap: wrap;
 }
 @media (max-width: 1100px) {
-  .product-label,
-  .header-divider {
-    display: none;
-  }
   .main-navigation {
     gap: 18px;
   }
@@ -1000,24 +1003,14 @@ select {
     min-width: 560px;
   }
   .main-navigation {
-    position: static;
-    transform: none;
-    margin-left: auto;
     gap: 10px;
   }
   .navigation-tab {
     font-size: 9px;
     letter-spacing: 0;
   }
-  .topbar {
-    padding: 0 12px;
-    gap: 10px;
-  }
   .brand {
     font-size: 17px;
-  }
-  .topbar-right {
-    margin-left: 4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1027,5 +1020,241 @@ select {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@keyframes paper-crumple {
+  0% {
+    transform: none;
+    clip-path: polygon(
+      0% 0%,
+      33% 0%,
+      66% 0%,
+      100% 0%,
+      100% 33%,
+      100% 66%,
+      100% 100%,
+      66% 100%,
+      33% 100%,
+      0% 100%,
+      0% 66%,
+      0% 33%
+    );
+    filter: none;
+    opacity: 1;
+    visibility: visible;
+  }
+  28% {
+    transform: translateY(4px) rotate(calc(var(--crumple-turn) * -0.15))
+      skewX(calc(var(--crumple-skew) * -0.4)) scale(0.91, 0.84);
+    clip-path: polygon(
+      4% 6%,
+      32% 0%,
+      64% 8%,
+      94% 3%,
+      100% 35%,
+      92% 65%,
+      98% 95%,
+      67% 100%,
+      35% 91%,
+      0% 98%,
+      8% 62%,
+      0% 31%
+    );
+    filter: url(#paper-warp) brightness(1.08);
+    opacity: 1;
+    visibility: visible;
+  }
+  62% {
+    transform: translateY(16px) rotate(calc(var(--crumple-turn) * 0.4)) skewX(var(--crumple-skew))
+      scale(0.48, 0.36);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: url(#paper-warp) brightness(1.22);
+    opacity: 1;
+    visibility: visible;
+  }
+  86% {
+    transform: translateY(35px) rotate(var(--crumple-turn)) skewX(calc(var(--crumple-skew) * -0.5))
+      scale(0.14, 0.1);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: url(#paper-warp) brightness(1.32);
+    opacity: 1;
+    visibility: visible;
+  }
+  100% {
+    transform: translateY(48px) rotate(var(--crumple-turn)) scale(0.025, 0.018);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: none;
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes paper-uncrumple {
+  0% {
+    transform: translateY(48px) rotate(var(--crumple-turn)) scale(0.025, 0.018);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: none;
+    opacity: 0;
+    visibility: hidden;
+  }
+  14% {
+    transform: translateY(35px) rotate(var(--crumple-turn)) skewX(calc(var(--crumple-skew) * -0.5))
+      scale(0.14, 0.1);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: url(#paper-warp) brightness(1.32);
+    opacity: 1;
+    visibility: visible;
+  }
+  38% {
+    transform: translateY(16px) rotate(calc(var(--crumple-turn) * 0.4)) skewX(var(--crumple-skew))
+      scale(0.48, 0.36);
+    clip-path: polygon(
+      18% 5%,
+      40% 15%,
+      65% 0%,
+      84% 20%,
+      100% 36%,
+      87% 60%,
+      96% 82%,
+      65% 100%,
+      43% 85%,
+      14% 95%,
+      0% 64%,
+      12% 38%
+    );
+    filter: url(#paper-warp) brightness(1.22);
+    opacity: 1;
+    visibility: visible;
+  }
+  72% {
+    transform: translateY(4px) rotate(calc(var(--crumple-turn) * -0.15))
+      skewX(calc(var(--crumple-skew) * -0.4)) scale(0.91, 0.84);
+    clip-path: polygon(
+      4% 6%,
+      32% 0%,
+      64% 8%,
+      94% 3%,
+      100% 35%,
+      92% 65%,
+      98% 95%,
+      67% 100%,
+      35% 91%,
+      0% 98%,
+      8% 62%,
+      0% 31%
+    );
+    filter: url(#paper-warp) brightness(1.08);
+    opacity: 1;
+    visibility: visible;
+  }
+  100% {
+    transform: none;
+    clip-path: polygon(
+      0% 0%,
+      33% 0%,
+      66% 0%,
+      100% 0%,
+      100% 33%,
+      100% 66%,
+      100% 100%,
+      66% 100%,
+      33% 100%,
+      0% 100%,
+      0% 66%,
+      0% 33%
+    );
+    filter: none;
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@keyframes paper-creases {
+  0% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes paper-creases-close {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 1;
   }
 }

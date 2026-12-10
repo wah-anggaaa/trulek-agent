@@ -297,3 +297,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Frontend build/lint/format, unit14/browser7, npm notices/audit checks passed.
 - [ ] Installed desktop/manual screen-reader/zoom validation of new layout.
 - [ ] Live provider send/stream/stop and session UI (not enabled by this redesign).
+
+## Paper-crumple correction — revision 06
+
+- [x] Crumple/squeeze with irregular silhouette, content distortion and crease shading instead of paper-hinge folding.
+- [x] Remove header box/upper-right controls; main navigation belongs to the center canvas.
+- [x] Move TRULEK wordmark/bird and language selection into the left sidebar.
+- [x] Retain independent reserved-space panels, resize, focus/inert and reduced motion.
+- [x] Record a looping GIF from the running UI (not an illustrative mockup).
+- [x] Unit14/browser8, ID/EN Axe, rapid reversal and mid-animation regression pass.
+- [ ] Native desktop/manual animation-performance and screen-reader checks remain outstanding.

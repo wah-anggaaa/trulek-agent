@@ -763,3 +763,22 @@ folds, draft retention, pointer/keyboard resize, opposite-panel stability after
 viewport clamping, 900×640 non-overlap, focus/inert and reduced motion. Screenshots
 were captured locally and reviewed; they are synthetic web-preview evidence, not
 native desktop or live-agent proof. Native/manual release gates remain unchanged.
+
+## UI revision 06 — paper crumple, no header box (2026-12-09)
+
+Applied the user's correction: paper is squeezed/crumpled rather than hinged or
+folded. Both panels animate through irregular silhouettes, nonuniform compression,
+wrinkled content displacement and transient crease lighting toward their bottom
+corner; reopening reverses the material effect. At rest filters/clipping are absent
+for crisp text and usable resize handles. Initially closed panels do not animate;
+reduced motion removes the effect. Independent resize/inert/Escape behavior remains.
+
+Removed the header container and all upper-right controls. CHAT / TERMINAL /
+PENGATURAN now belongs directly to the center canvas; TRULEK bird/wordmark and
+language selector moved into the sidebar. No palette/backend/provider changes.
+Local build/typecheck/lint/format, unit14 and browser8 pass, including ID/EN Axe,
+no remote runtime requests, jagged mid-animation shape, rapid reversal, sidebar
+branding and header removal. An actual Chromium UI recording was exported as
+`artifacts/trulek-paper-crumple.gif` (1100×720, 81 frames, 25fps motion segments,
+looping with reading pauses); generated frames/GIF stay outside Git. This is web
+preview evidence, not native desktop/live-agent validation. No merge/release.

@@ -7,9 +7,17 @@ async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
   await mkdir(process.env.EVIDENCE_DIR, { recursive: true })
   await page.screenshot({
-    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-05.png`),
+    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-06.png`),
     fullPage: true,
   })
+}
+async function selectLocale(page: Page, locale: 'id' | 'en') {
+  const toggle = page.locator('.left-toggle')
+  const wasOpen = (await toggle.getAttribute('aria-expanded')) === 'true'
+  if (!wasOpen) await toggle.click()
+  await page.getByRole('combobox').selectOption(locale)
+  if (!wasOpen) await toggle.click()
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
 }
 async function openSample(page: Page) {
   await page.getByRole('button', { name: 'Buka folder proyek' }).click()
@@ -70,7 +78,7 @@ for (const locale of ['id', 'en'] as const) {
         remote.push(request.url())
     })
     await page.goto('/')
-    if (locale === 'en') await page.getByRole('combobox').selectOption('en')
+    if (locale === 'en') await selectLocale(page, 'en')
     await expect(page.locator('html')).toHaveAttribute('lang', locale)
     await page.evaluate(() => document.fonts.ready)
     expect(
@@ -78,10 +86,10 @@ for (const locale of ['id', 'en'] as const) {
         .violations,
     ).toEqual([])
     if (locale === 'en') await evidence(page, 'workspace_web-preview_en_empty')
-    if (locale === 'en') await page.getByRole('combobox').selectOption('id')
+    if (locale === 'en') await selectLocale(page, 'id')
     await openSample(page)
     await page.getByRole('button', { name: 'README.md', exact: true }).click()
-    if (locale === 'en') await page.getByRole('combobox').selectOption('en')
+    if (locale === 'en') await selectLocale(page, 'en')
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
@@ -106,7 +114,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await draft.press('Enter')
   await expect(draft).toHaveValue('Tinjau struktur proyek ini.\n')
   await expect(page.locator('.main-scroll')).toBeEmpty()
-  await page.getByRole('combobox').selectOption('en')
+  await selectLocale(page, 'en')
   await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
     'Tinjau struktur proyek ini.\n',
   )
@@ -121,7 +129,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await evidence(page, 'chat-shell_web-preview_en_draft-compact')
 })
 
-test('floating panels reserve space, resize by pointer and keyboard, fold independently and preserve the draft', async ({
+test('floating panels reserve space, resize by pointer and keyboard, crumple independently and preserve the draft', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -136,6 +144,7 @@ test('floating panels reserve space, resize by pointer and keyboard, fold indepe
   const right = page.locator('.right-toggle')
   await right.click()
   await expect(right).toHaveAttribute('aria-expanded', 'true')
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
   const handle = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
   const old = Number(await handle.getAttribute('aria-valuenow'))
   const box = (await handle.boundingBox())!
@@ -189,7 +198,7 @@ test('floating panels reserve space, resize by pointer and keyboard, fold indepe
   await evidence(page, 'floating-panels_both-open_compact')
 })
 
-test('reduced motion disables folds; closing panels removes hidden controls from keyboard navigation', async ({
+test('reduced motion disables crumpling; closing panels removes hidden controls from keyboard navigation', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -199,8 +208,58 @@ test('reduced motion disables folds; closing panels removes hidden controls from
   expect(
     await page.locator('.files-panel').evaluate((el) => getComputedStyle(el).transitionDuration),
   ).toBe('0s')
+  expect(
+    await page.locator('.files-panel').evaluate((el) => getComputedStyle(el).animationName),
+  ).toBe('none')
   await page.getByRole('button', { name: 'Tutup panel konteks' }).click()
   await expect(toggle).toBeFocused()
   await expect(page.locator('.files-panel')).toHaveAttribute('inert', '')
   await expect(page.locator('.files-panel')).not.toBeVisible()
+})
+
+test('headerless navigation, sidebar branding/language and jagged paper crumple animation', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await expect(page.locator('header')).toHaveCount(0)
+  await expect(page.locator('main > nav')).toBeVisible()
+  await page.locator('.left-toggle').click()
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
+  await expect(page.locator('.sidebar .brand svg')).toHaveCount(1)
+  await expect(page.locator('.sidebar select')).toBeVisible()
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await page.evaluate(() => {
+    ;(document.querySelector('.left-toggle') as HTMLButtonElement).click()
+  })
+  await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
+  const pose = await page.locator('.sidebar').evaluate((el) => {
+    const animation = el
+      .getAnimations()
+      .find((a) => (a as CSSAnimation).animationName === 'paper-crumple')!
+    animation.pause()
+    animation.currentTime = 420
+    const style = getComputedStyle(el)
+    return {
+      clip: style.clipPath,
+      transform: style.transform,
+      filter: style.filter,
+      creases: getComputedStyle(el, '::after').animationName,
+    }
+  })
+  expect(pose.clip).toContain('polygon')
+  expect(pose.transform).not.toBe('none')
+  expect(pose.filter).toContain('paper-warp')
+  expect(pose.creases).toBe('paper-creases-close')
+  await evidence(page, 'paper-crumple_mid-close')
+  await page.locator('.sidebar').evaluate((el) => el.getAnimations().forEach((a) => a.finish()))
+  await expect(page.locator('.sidebar')).not.toBeVisible()
+  // Rapid reversal must settle open with crisp text and an unclipped resize handle.
+  await page.locator('.left-toggle').click()
+  await page.locator('.left-toggle').click()
+  await page.locator('.left-toggle').click()
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  expect(await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).clipPath)).toBe(
+    'none',
+  )
+  await expect(page.locator('.sidebar .brand')).toBeVisible()
 })
