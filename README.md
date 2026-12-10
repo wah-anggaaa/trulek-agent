@@ -1,6 +1,6 @@
 # TRULEK
 
-> **Current shell-settings slice (R21):** Settings → Terminal & Shell now has independent user-terminal/AI defaults, installed-shell detection, manual executable path/dialect, native executable picker and persisted preferences. Saving does not execute or verify a shell, and does not activate PTY/AI commands or modify a running process. Those execution paths and the broader front-page completion remain unfinished. Push/PR permitted; **no merge without explicit user approval**. Native validation is tracked in the follow-up PR.
+> **Current shell-settings slice (R21):** Settings → Terminal & Shell now has independent user-terminal/AI defaults, installed-shell detection, manual executable path/dialect, native executable picker and persisted preferences. Saving does not execute or verify a shell, and does not activate PTY/AI commands or modify a running process. Those execution paths and the broader front-page completion remain unfinished. Push/PR permitted; **no merge without explicit user approval**. Feature source `dbd02d2` passed [CI48592618859](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48592618859) ALL5, including Windows/Linux native tests, audit and packages; [draft PR5](https://github.com/wah-anggaaa/trulek-agent/pull/5) tracks final-head evidence. No merge.
 
 **Dibangun dengan tujuan. Dinamai sebagai pengingat.**
 
