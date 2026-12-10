@@ -1,6 +1,22 @@
 # Implementation progress
 
-## R21 current — manual shell settings, execution still unfinished
+## R22 current — combined homepage tools (verification in progress)
+
+This section supersedes older R21/R20 “current”, disabled-transport and settings-only descriptions below. The user's larger homepage batch is implemented together in frontend/backend; it is **not yet an all-features-complete coding agent**. PR5 remains draft; **no merge without explicit user authorization**, no release/deploy.
+
+- User terminal: native Unix PTY / Windows ConPTY, xterm loaded on demand, up to 4 sessions, persistent environment/cwd, independent shell defaults or explicit new-session selection, resize, 1 MiB/session output ring, 32 KiB polls, 4 KiB writes. Explicit host-permission warning before starting. Switching projects/defaults does not move or kill an existing shell; the terminal displays its original cwd. Close/app exit terminates the owned process group/Windows Job Object. This is **not an OS sandbox**, and escaped Unix descendants are not guaranteed contained. Failed/partial input is not replayed; renderer stops subsequent queued input after error.
+- Text chat: native startup explicitly selects `DesktopCredentialStore` + `LiveTextTransport` on Windows/Linux. Messages are sent only on Send, using saved configuration and OS key; no startup request or automatic file/shell/model-tool access. Existing ticket/Stop/recovery/revocation/output limits remain. OpenAI-compatible, Anthropic Messages and Gemini SSE protocols have native header/body/parsing paths; custom origins retain public HTTPS/DNS pinning, no proxy/redirect/retry. Catalog inclusion is not proof that every model supports this text protocol. Real provider credentials/network are not verified here.
+- Keys: Windows Credential Manager / Linux Secret Service with bounded operations and no app-managed plaintext fallback/readback. A locked/unavailable service fails safely. Linux's key-size check is after upstream DBus decode, not a strict preallocation bound; library/HTTP/OS secret copies are not guaranteed zeroized. Legacy management-only/disabled test fixtures stay fail-closed and are not production selectors.
+- Attachments: explicit browser/native file selection, UTF-8 text only, up to 4 files / 48 KiB total; binary, malformed UTF-8 and common credential filenames refused. This is **not secret-content detection**: users must review contents. Text/name are JSON-quoted as untrusted user data, included only on Send, and then stored with that session's message/history. Unsent attachments remain memory-only.
+- Changes: explicit refresh of Git status + tracked diff vs HEAD (staged fallback for unborn HEAD), 1 MiB per subprocess / 5-second deadline, no shell, pager, optional index writes, fsmonitor, external diff/textconv, submodule execution or configured clean/process filters. No commit/stage/write UI. Requires Git and selected project root to be the Git top-level; safe errors otherwise.
+- Preview: selected HTML uses sandboxed scriptless/formless `srcdoc` with restrictive CSP; no relative assets. Full apps use an explicitly started user-terminal dev server and explicit local port 1024–65535; opens a separate `project-preview-*` native window, **not** a privileged main iframe. Main-only capabilities do not match those windows; max4 open previews. This does not start/stop a server, grant AI tool access, prove a port belongs to that project, or certify third-party app content.
+- Activity: bounded 100-entry window-only operation names/times/outcomes; no arguments, command strings, chat/attachment text, file output or keys. It is not a persistent audit transcript. Clear affects only this view.
+
+Validation: frontend unit66, typecheck/lint/build and license inventory276 pass locally. Existing browser37 and new ID/EN homepage integration pass with synthetic IPC (not native/provider smoke); expanded compact checks and final native CI/audit are still pending. CI48599659483 compiled both platform terminal backends but failed a historical source assertion requiring DisabledTransport; the replacement test now asserts explicit text-only production selection and main-only command ACL. No local Cargo/rustc is available. Updated native protocol, actual PTY/ConPTY and Git-filter regression tests await the next CI result. Installed-app/manual provider smoke remains **mandatory before release**, not passed by screenshots.
+
+Unfinished: separate auditable AI per-command runner/approval UI, automatic model tools/file editing, automated dev-server lifecycle, relative assets for static previews, image/PDF attachments and a full installed Windows/Linux smoke. Do not mark the entire homepage/agent “selesai”. Existing shell AI defaults are stored but not yet consumed by an execution tool.
+
+## R21 historical — manual shell settings before R22
 
 User approved two lanes: interactive user PTY/ConPTY terminals, separate AI command runner following Raffia's per-command pattern, manual shell selection/settings, plus explicitly launched web-app/static project previews. **No merge without explicit user permission**; push/PR allowed. This supersedes earlier automatic-merge instructions.
 
@@ -10,7 +26,7 @@ Reference inspected: `whyuangga/raffia-agent` at `db5851247c180053a6ae379c9b3091
 
 Feature source `dbd02d20d598f82055eb03163f9e10db004ceb25` passed [CI48592618859](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48592618859) **ALL5 SUCCESS**: exact SHA/job/required native steps API-verified + watcher exit0. Rust fmt/tests/strict Clippy, OS credential lifecycle, dependency audit, locked native packages NSIS/DEB/AppImage and artifacts pass on Windows/Linux. Cargo remains unavailable locally; these are actual CI executions, not local Rust claims. Local build/typecheck/lint/format, unit63, full browser37 (including ID/EN,900/1568px shell contracts + axe), SQL23, licenses274/audit0 pass. Source audit checked no-spawn behavior, absolute/manual path validation, relative-PATH exclusion, no silent fallback, atomic two-lane preference persistence/revalidation, metadata-only caveat, narrow main-window ACL, async single-flight/picker cancellation/errors and unchanged inference gates. No new dependencies. [Screenshot ID](https://drive.google.com/file/d/19wM5Z2hf0mLFB-K6u1hZj9uCUdiW78hZ/view) / [EN](https://drive.google.com/file/d/1VC7QQS1_sLh5PIZERJB80BeBgsy1wSLZ/view) uploaded to Drive `trulek-ss`, watermarked synthetic IPC, not shell execution/native smoke. [Draft PR5](https://github.com/wah-anggaaa/trulek-agent/pull/5) records final documentation-head validation; **not merged**. Interactive terminals/multiple live sessions, command runner/approval/child cleanup, live chat/attachments, Changes/Preview/Activity remain **unfinished**, not activated by settings. No release/deploy/merge.
 
-## R20 current — popular and custom provider configuration/catalogs verified
+## R20 historical — popular and custom provider configuration/catalogs verified
 
 PR3 is MERGED (`a7a5c5c`, final source `82fa231`, CI48573879763 ALL5 SUCCESS).
 This section supersedes older current/draft/policy headings below.
@@ -1166,11 +1182,3 @@ lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
 strict Clippy pass. Final audit corrected one remaining Indonesian auth error
 label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
 requires its own exact-head CI before merge; PR3 records that final result.
-
-## R22 — combined homepage implementation (validation in progress)
-
-- Connected explicit native PTY/ConPTY terminal commands and xterm UI with up to four sessions, new-session shell selection, resize, bounded output/input, process cleanup, and host-access confirmation. This is user execution, **not an OS sandbox** or an AI tool.
-- Native startup now selects text-only inference using the OS credential store (Windows Credential Manager / Linux Secret Service); no automatic tools or terminal injection. OpenAI-compatible, Anthropic and Gemini text streaming paths are implemented; real provider credentials/network and installed application smoke are **not verified** here.
-- Added UTF-8 text attachments (4 files / 48 KiB), read-only Git status/diff, explicit local-port preview in a separate no-capability window, scriptless sandboxed static HTML preview, and bounded window-only activity identifiers (no arguments/secrets).
-- Frontend typecheck/lint/build and license regeneration completed. Native Rust compilation, protocol tests, browser checks, screenshots and final audit are still in progress for this batch. Earlier R21 green CI does not validate R22.
-- Separate AI command runner/tool approvals remain **unfinished**; stored AI shell preferences do not imply model shell access. Preview start is manual in the user terminal; entering a port never executes code. PR5 stays draft, no merge/release/deploy.

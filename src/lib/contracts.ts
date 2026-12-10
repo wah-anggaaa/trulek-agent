@@ -191,7 +191,13 @@ export type ShellSettings = {
   terminal: { path: string | null; dialect: ShellDialect | null }
   agent: { path: string | null; dialect: ShellDialect | null }
 }
-export type TerminalInfo = { id: string; projectId: string; shell: string; exitCode: number | null }
+export type TerminalInfo = {
+  id: string
+  projectId: string
+  cwd: string
+  shell: string
+  exitCode: number | null
+}
 export type TerminalPoll = {
   bytes: number[]
   cursor: number

@@ -33,6 +33,7 @@ struct Output {
 pub struct TerminalInfo {
     pub id: String,
     pub project_id: String,
+    pub cwd: String,
     pub shell: String,
     pub exit_code: Option<i32>,
 }
@@ -117,6 +118,7 @@ impl Terminals {
         let info = TerminalInfo {
             id: id.clone(),
             project_id: project_id.into(),
+            cwd: cwd.to_string_lossy().into_owned(),
             shell: Path::new(&path)
                 .file_name()
                 .unwrap_or_default()

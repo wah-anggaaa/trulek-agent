@@ -68,6 +68,7 @@ export function TerminalWorkspace({
     let alive = true,
       cursor = 0,
       queued = 0,
+      inputFailed = false,
       timer: ReturnType<typeof setTimeout> | undefined
     let input = Promise.resolve()
     const terminal = new Terminal({
@@ -95,6 +96,8 @@ export function TerminalWorkspace({
             Math.min(200, Math.max(2, terminal.rows)),
           )
           .catch((e) => {
+            inputFailed = true
+            terminal.options.disableStdin = true
             if (alive) setError(errorCode(e))
           })
       } catch {
@@ -123,7 +126,7 @@ export function TerminalWorkspace({
         queued += text.length
         input = input
           .then(async () => {
-            if (alive) await bridge.terminalInput(selected, text)
+            if (alive && !inputFailed) await bridge.terminalInput(selected, text)
           })
           .catch((e) => {
             if (alive) setError(errorCode(e))
@@ -258,9 +261,10 @@ export function TerminalWorkspace({
         </div>
       )}
       <p className="terminal-policy">
-        {t.nativeShell} · {project?.name ?? t.noProject}
+        {t.nativeShell} ·{' '}
+        {sessions.find((s) => s.id === selected)?.cwd ?? project?.path ?? t.noProject}
       </p>
-      <div className="terminal-session-list" aria-label={t.terminalSession}>
+      <div className="terminal-session-list" role="group" aria-label={t.terminalSession}>
         {sessions.map((s) => (
           <span key={s.id}>
             <button
@@ -294,6 +298,7 @@ export function TerminalWorkspace({
       <div
         ref={host}
         className="terminal-screen"
+        role="region"
         hidden={!selected}
         aria-label={t.terminalOutput}
       />
