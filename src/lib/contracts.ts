@@ -25,6 +25,8 @@ export type ErrorCode =
   | 'busy'
   | 'invalid_request'
   | 'invalid_state'
+  | 'file_changed'
+  | 'project_file_too_large'
   | 'backend_closed'
   | 'backend_failed'
   | 'provider_unavailable'
@@ -137,6 +139,7 @@ export type Turn = {
   assistantText: string
   errorCode: string | null
 }
+export type ReviewedProjectFile = { projectId: string; path: string; content: string }
 export type TurnTicket = { sessionId: string; turnId: string }
 export type TurnEvent = TurnTicket & {
   sequence: number
@@ -148,7 +151,15 @@ export type TurnEvent = TurnTicket & {
     | { type: 'turn_failed'; code: string }
 }
 export type Completion = { status: 'finished'; turn: Turn } | { status: 'failed'; code: string }
-export type TurnPoll = { events: TurnEvent[]; outcome: Completion | null }
+export type DemoApplyResult = 'applied' | 'stale' | 'unavailable'
+export type DemoCheckResult = 'passed' | 'failed' | 'unavailable'
+export type DemoDiff = { path: string; patch: string }
+export type TurnPoll = {
+  events: TurnEvent[]
+  outcome: Completion | null
+  demoReadPath?: string
+  demoDiff?: DemoDiff
+}
 export function validInput(text: string): boolean {
   return (
     text.trim().length > 0 &&
@@ -207,6 +218,10 @@ export type TerminalPoll = {
 }
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
 export interface WorkspaceBridge {
+  readonly fileChatDemo?: boolean
+  decideDemoRead?(ticket: TurnTicket, approve: boolean): Promise<boolean>
+  applyDemoDiff?(ticket: TurnTicket): Promise<DemoApplyResult>
+  checkDemoDiff?(ticket: TurnTicket): Promise<DemoCheckResult>
   readonly environment: 'native' | 'fixture' | 'unavailable'
   terminalStart(
     projectId: string,
@@ -245,7 +260,7 @@ export interface WorkspaceBridge {
   createSession(input: NewSession): Promise<Session>
   listSessions(projectId: string | null, offset: number): Promise<Session[]>
   listTurns(sessionId: string, afterOrdinal: number): Promise<Turn[]>
-  startTurn(sessionId: string, text: string): Promise<TurnTicket>
+  startTurn(sessionId: string, text: string, projectFile?: ReviewedProjectFile): Promise<TurnTicket>
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>
   stopTurn(ticket: TurnTicket): Promise<boolean>
   acknowledgeTurn(ticket: TurnTicket): Promise<void>
@@ -274,6 +289,8 @@ const ERROR_CODES: ErrorCode[] = [
   'busy',
   'invalid_request',
   'invalid_state',
+  'file_changed',
+  'project_file_too_large',
   'backend_closed',
   'backend_failed',
   'provider_unavailable',

@@ -44,15 +44,7 @@ impl Workspace {
                 Err(AppError::new("invalid_path"))
             };
         }
-        if path.len() > 4096
-            || path.contains(['\\', ':', '\0'])
-            || path.chars().any(char::is_control)
-            || path.split('/').any(|s| {
-                s.is_empty() || s == "." || s == ".." || s.ends_with(['.', ' ']) || reserved_name(s)
-            })
-        {
-            return Err(AppError::new("invalid_path"));
-        }
+        validate_relative_path(path)?;
         let mut relative = PathBuf::new();
         for component in path.split('/') {
             relative.push(component);
@@ -103,6 +95,9 @@ impl Workspace {
         Ok(entries)
     }
     pub fn read(&self, path: &str) -> Result<TextFile> {
+        self.read_bounded(path, MAX_TEXT_BYTES)
+    }
+    pub(crate) fn read_bounded(&self, path: &str, max_bytes: u64) -> Result<TextFile> {
         let checked = self.checked(path, false)?;
         if !self.dir.metadata(&checked)?.is_file() {
             return Err(AppError::new("not_file"));
@@ -120,12 +115,12 @@ impl Workspace {
         if !metadata.is_file() {
             return Err(AppError::new("not_file"));
         }
-        if metadata.len() > MAX_TEXT_BYTES {
+        if metadata.len() > max_bytes {
             return Err(AppError::new("too_large"));
         }
         let mut bytes = Vec::new();
-        file.take(MAX_TEXT_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_TEXT_BYTES {
+        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
             return Err(AppError::new("too_large"));
         }
         if bytes
@@ -142,6 +137,20 @@ impl Workspace {
             bytes: size,
         })
     }
+}
+/// Validate the displayable relative path before asking for user approval.
+/// This does not inspect the filesystem or replace checks at open time.
+pub(crate) fn validate_relative_path(path: &str) -> Result<()> {
+    if path.len() > 4096
+        || path.contains(['\\', ':', '\0'])
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|s| {
+            s.is_empty() || s == "." || s == ".." || s.ends_with(['.', ' ']) || reserved_name(s)
+        })
+    {
+        return Err(AppError::new("invalid_path"));
+    }
+    Ok(())
 }
 fn blocked(metadata: &cap_std::fs::Metadata) -> bool {
     #[cfg(windows)]

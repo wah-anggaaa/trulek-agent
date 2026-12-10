@@ -1188,3 +1188,18 @@ lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
 strict Clippy pass. Final audit corrected one remaining Indonesian auth error
 label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
 requires its own exact-head CI before merge; PR3 records that final result.
+
+## Project file context — explicit read-only slice
+
+In native desktop, open a text file under the active project and choose **Ask about
+this file**. This stages one snapshot from the existing native reader and fills
+an empty draft with a question asking the model to name the relative path. Review
+or remove the attachment before pressing Send in a session for that project.
+Changing project or switching to projectless sessions discards project context.
+Normal attachment count and byte limits apply. Filename checks are not secret
+scanning; the user must review content before sending. Sent file content goes to
+the selected provider and is stored with the prompt in local chat history.
+
+This does not add model-directed tools or new native permissions. The UI test uses
+an injected native bridge; it does not prove installed desktop or live provider
+behavior.

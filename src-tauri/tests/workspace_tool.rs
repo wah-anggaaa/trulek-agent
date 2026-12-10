@@ -1,0 +1,286 @@
+use std::{collections::HashMap, fs, time::Duration};
+use trulek_core::{
+    chat::{provider::Control, workspace_tool::ReadTool, Session},
+    workspace::Workspace,
+};
+
+fn session(project_id: Option<&str>) -> Session {
+    Session {
+        id: "session-a".into(),
+        project_id: project_id.map(str::to_owned),
+        title: "Mock provider test".into(),
+        locale: "id".into(),
+        backend: "text".into(),
+        access_mode: "read_only".into(),
+    }
+}
+
+fn fixture() -> (tempfile::TempDir, HashMap<String, Workspace>) {
+    let temp = tempfile::tempdir().unwrap();
+    let a = temp.path().join("a");
+    let b = temp.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("README.md"), "Hello from A\n").unwrap();
+    fs::write(b.join("README.md"), "Private to B\n").unwrap();
+    fs::write(b.join("other.txt"), "Only in B\n").unwrap();
+    fs::write(a.join(".env"), "SECRET=not-a-real-key\n").unwrap();
+    fs::write(a.join("large.txt"), vec![b'x'; 16 * 1024 + 1]).unwrap();
+    fs::write(a.join("binary"), [0, 255]).unwrap();
+    let roots = HashMap::from([
+        ("a".to_owned(), Workspace::open(&a).unwrap()),
+        ("b".to_owned(), Workspace::open(&b).unwrap()),
+    ]);
+    (temp, roots)
+}
+
+const READ: &[u8] = br#"{"name":"read_file","arguments":{"path":"README.md"}}"#;
+
+#[test]
+fn fake_provider_call_reads_only_the_bound_session_project_and_reports_relative_path() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let result = tool
+        .call(READ, |path| {
+            assert_eq!(path, "README.md");
+            true
+        })
+        .unwrap();
+    assert_eq!(result.path, "README.md");
+    assert_eq!(result.content, "Hello from A\n");
+    assert_eq!(result.bytes, 13);
+    assert_eq!(tool.call(READ, |_| true).unwrap_err().code, "tool_limit");
+    let mut other_mode = session(Some("a"));
+    other_mode.access_mode = "workspace".into();
+    assert!(matches!(
+        ReadTool::new(&other_mode, &roots, &control),
+        Err(error) if error.code == "permission_denied"
+    ));
+    for project_id in [None, Some("not-approved")] {
+        assert!(matches!(
+            ReadTool::new(&session(project_id), &roots, &control),
+            Err(error) if error.code == "outside_workspace"
+        ));
+    }
+}
+
+#[test]
+fn rejects_scope_injection_escape_secrets_oversize_and_binary() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let state = session(Some("a"));
+    let excessive_request = vec![b' '; 8193];
+    for (request, expected) in [
+        (
+            &br#"{"name":"shell","arguments":{"path":"README.md"}}"#[..],
+            "invalid_request",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"README.md","project_id":"b"}}"#[..],
+            "invalid_request",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"../b/README.md"}}"#[..],
+            "invalid_path",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"/README.md"}}"#[..],
+            "invalid_path",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"other.txt"}}"#[..],
+            "not_found",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":".env"}}"#[..],
+            "permission_denied",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"large.txt"}}"#[..],
+            "too_large",
+        ),
+        (
+            &br#"{"name":"read_file","arguments":{"path":"binary"}}"#[..],
+            "binary_file",
+        ),
+        (&excessive_request[..], "invalid_request"),
+    ] {
+        let mut tool = ReadTool::new(&state, &roots, &control).unwrap();
+        assert_eq!(tool.call(request, |_| true).unwrap_err().code, expected);
+        assert_eq!(tool.call(READ, |_| true).unwrap_err().code, "tool_limit");
+    }
+}
+
+#[test]
+fn cancelled_turn_does_not_return_file_content() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    control.cancel();
+    assert_eq!(tool.call(READ, |_| true).unwrap_err().code, "cancelled");
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_symlink_into_another_project() {
+    let (temp, roots) = fixture();
+    std::os::unix::fs::symlink(temp.path().join("b"), temp.path().join("a/linked")).unwrap();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let request = br#"{"name":"read_file","arguments":{"path":"linked/README.md"}}"#;
+    assert_eq!(tool.call(request, |_| true).unwrap_err().code, "outside_workspace");
+}
+
+#[test]
+fn denied_read_never_opens_the_requested_path_and_cannot_be_retried() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let missing = br#"{"name":"read_file","arguments":{"path":"missing.txt"}}"#;
+    let error = tool
+        .call(missing, |path| {
+            assert_eq!(path, "missing.txt");
+            false
+        })
+        .unwrap_err();
+    // If the reader had opened the file first, this would be `not_found`.
+    assert_eq!(error.code, "permission_denied");
+    assert_eq!(tool.call(READ, |_| true).unwrap_err().code, "tool_limit");
+}
+
+#[test]
+fn cancellation_while_waiting_for_approval_wins_even_if_approved() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let error = tool
+        .call(READ, |_| {
+            control.cancel();
+            true
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "cancelled");
+}
+
+#[test]
+fn invalid_or_protected_paths_do_not_reach_the_approval_prompt() {
+    let (_temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    for request in [
+        &br#"{"name":"read_file","arguments":{"path":"../README.md"}}"#[..],
+        &br#"{"name":"read_file","arguments":{"path":".env"}}"#[..],
+    ] {
+        let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+        assert!(tool
+            .call(request, |_| panic!("must not ask for approval"))
+            .is_err());
+    }
+}
+
+#[test]
+fn reviewed_prompt_uses_the_stored_project_and_refuses_a_changed_snapshot() {
+    use trulek_core::{
+        chat::{
+            workspace_tool::{prepare_reviewed_prompt, ReviewedProjectFile},
+            AccessMode,
+        },
+        storage::Storage,
+    };
+    let (temp, mut roots) = fixture();
+    let mut store = Storage::open(&temp.path().join("state.db")).unwrap();
+    let saved = store.remember("Project A", "/synthetic/project-a").unwrap();
+    let root = roots.remove("a").unwrap();
+    roots.insert(saved.id.clone(), root);
+    let session = store
+        .create_session(Some(&saved.id), "Reviewed file", "id", AccessMode::ReadOnly)
+        .unwrap();
+    let session = store.session(&session.id).unwrap();
+    let mut review = ReviewedProjectFile {
+        project_id: saved.id,
+        path: "README.md".into(),
+        content: "Hello from A\n".into(),
+    };
+    let prompt = prepare_reviewed_prompt(&session, &roots, "Explain", &review).unwrap();
+    assert!(prompt.starts_with("Explain\n\n"));
+    let data: serde_json::Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
+    assert_eq!(data["name"], "README.md");
+    assert_eq!(data["content"], "Hello from A\n");
+    review.project_id = "b".into();
+    assert_eq!(
+        prepare_reviewed_prompt(&session, &roots, "Explain", &review)
+            .unwrap_err()
+            .code,
+        "outside_workspace"
+    );
+    review.project_id = session.project_id.clone().unwrap();
+    fs::write(temp.path().join("a/README.md"), "Changed\n").unwrap();
+    assert_eq!(
+        prepare_reviewed_prompt(&session, &roots, "Explain", &review)
+            .unwrap_err()
+            .code,
+        "file_changed"
+    );
+}
+
+#[test]
+fn host_decision_gates_read_and_stop_wins_over_late_approval() {
+    let (temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let host_control = control.clone();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let result = tool
+        .call_with_host_approval(READ, move |path, reply| {
+            assert_eq!(path, "README.md");
+            fs::write(temp.path().join("a").join(path), "Updated before approval\n").unwrap();
+            host_control.cancel();
+            reply.send(true).unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(result.code, "cancelled");
+}
+
+#[test]
+fn host_disconnect_denies_and_approval_reads_the_current_snapshot() {
+    let (temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let state = session(Some("a"));
+    let mut disconnected = ReadTool::new(&state, &roots, &control).unwrap();
+    assert_eq!(
+        disconnected.call_with_host_approval(READ, |_, _| Ok(())).unwrap_err().code,
+        "permission_denied"
+    );
+    let mut approved = ReadTool::new(&state, &roots, &control).unwrap();
+    let file = approved.call_with_host_approval(READ, |path, reply| {
+        fs::write(temp.path().join("a").join(path), "Updated before approval\n").unwrap();
+        reply.send(true).unwrap();
+        Ok(())
+    }).unwrap();
+    assert_eq!(file.content, "Updated before approval\n");
+}
+
+#[test]
+fn proposal_is_preview_only_and_rejects_drift_and_target_injection() {
+    use trulek_core::chat::workspace_tool::ReviewProposal;
+    let (temp, roots) = fixture();
+    let control = Control::new(Duration::from_secs(5)).unwrap();
+    let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
+    let file = tool.call(READ, |_| true).unwrap();
+    let proposal = ReviewProposal::from_approved_read(
+        file,
+        br#"{"before":"Hello from A","after":"Hello from Trulek"}"#,
+    )
+    .unwrap();
+    let current = roots["a"].read("README.md").unwrap();
+    assert_eq!(current.content, "Hello from A\n");
+    assert_eq!(proposal.proposed_content(&current).unwrap(), "Hello from Trulek\n");
+    let serialized = serde_json::to_value(&proposal).unwrap();
+    assert!(serialized.get("base").is_none());
+    assert!(serialized.get("updated").is_none());
+    let injected = br#"{"path":"other.txt","before":"Hello","after":"Bye"}"#;
+    assert_eq!(ReviewProposal::from_approved_read(current, injected).unwrap_err().code, "invalid_request");
+    fs::write(temp.path().join("a/README.md"), "External edit\n").unwrap();
+    let changed = roots["a"].read("README.md").unwrap();
+    assert_eq!(proposal.proposed_content(&changed).unwrap_err().code, "file_changed");
+}

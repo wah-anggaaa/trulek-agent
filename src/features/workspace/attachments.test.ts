@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attachmentPrompt, readAttachments } from './attachments'
+import { attachmentPrompt, projectFileAttachment, readAttachments } from './attachments'
 function file(name: string, content: string | Uint8Array) {
   const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
   return { name, size: bytes.length, arrayBuffer: async () => bytes.slice().buffer } as File
@@ -35,4 +35,15 @@ describe('bounded explicit text attachments', () => {
     ).rejects.toThrow()
     expect(existing.map((f) => f.name)).toEqual(['old.txt'])
   })
+})
+
+it('bounds project snapshots by UTF-8 bytes and rejects protected path segments', () => {
+  const snapshot = projectFileAttachment({ path: 'src/main.rs', content: '世' }, [])
+  expect(snapshot).toMatchObject({ name: 'src/main.rs', bytes: 3 })
+  for (const path of ['nested/.env.local', '.git/config', '../README', '/README', 'C:/README']) {
+    expect(() => projectFileAttachment({ path, content: 'x' }, [])).toThrow()
+  }
+  expect(() =>
+    projectFileAttachment({ path: 'src/big.rs', content: '世'.repeat(16384) }, [snapshot]),
+  ).toThrow()
 })

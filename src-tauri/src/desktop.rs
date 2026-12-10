@@ -8,6 +8,7 @@ use crate::{
             service::{Coordinator, LiveTextTransport, Poll, Status},
             TurnTicket,
         },
+        workspace_tool::{prepare_reviewed_prompt, ReviewedProjectFile},
         AccessMode, Session, Turn,
     },
     error::{AppError, Result},
@@ -424,7 +425,25 @@ async fn pending_turns(app: tauri::AppHandle) -> Result<Vec<TurnTicket>> {
     chat_task(app, |c| c.pending_tickets()).await
 }
 #[tauri::command]
-async fn start_turn(app: tauri::AppHandle, session_id: String, text: String) -> Result<TurnTicket> {
+async fn start_turn(
+    app: tauri::AppHandle,
+    session_id: String,
+    text: String,
+    project_file: Option<ReviewedProjectFile>,
+) -> Result<TurnTicket> {
+    let text = if let Some(reviewed) = project_file {
+        if uuid::Uuid::parse_str(&session_id).is_err() {
+            return Err(AppError::new("invalid_request"));
+        }
+        let id = session_id.clone();
+        task(app.clone(), move |s| {
+            let session = s.storage.session(&id)?;
+            prepare_reviewed_prompt(&session, &s.roots, &text, &reviewed)
+        })
+        .await?
+    } else {
+        text
+    };
     chat_task(app, move |c| {
         c.start(&session_id, &text, std::time::Duration::from_secs(120))
     })

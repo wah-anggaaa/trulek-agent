@@ -30,11 +30,47 @@ async function evidence(page: Page, name: string) {
     fullPage: true,
   })
 }
+// The logo runs continuously. Wait for finite UI motion without pausing it.
+async function waitForFiniteMotion(page: Page) {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== 'running' ||
+          animation.effect?.getComputedTiming().endTime === Infinity,
+      ),
+  )
+}
+async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
+  if (first.equals(second)) return 0
+  return page.evaluate(
+    async ([left, right]) => {
+      async function decode(base64: string) {
+        const image = new Image()
+        image.src = `data:image/png;base64,${base64}`
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(image, 0, 0)
+        return ctx.getImageData(0, 0, image.width, image.height)
+      }
+      const [a, b] = await Promise.all([decode(left), decode(right)])
+      if (a.width !== b.width || a.height !== b.height) return 255
+      let max = 0
+      for (let i = 0; i < a.data.length; i++) max = Math.max(max, Math.abs(a.data[i] - b.data[i]))
+      return max
+    },
+    [first.toString('base64'), second.toString('base64')],
+  )
+}
 async function selectLocale(page: Page, locale: 'id' | 'en') {
   await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
   await page.getByRole('dialog').getByRole('combobox').selectOption(locale)
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await waitForFiniteMotion(page)
 }
 async function openSample(page: Page) {
   await page.getByRole('button', { name: 'Buka folder proyek' }).click()
@@ -48,7 +84,7 @@ test('preview is explicit; keyboard opens sample dialog; cancel leaves workspace
   await expect(page.getByText('PREVIEW WEB', { exact: true })).toBeVisible()
   await expect(page.getByText(/Data contoh di memori/)).toBeVisible()
   await evidence(page, 'workspace_web-preview_id_empty')
-  await expect(page.locator('.main-scroll')).toBeEmpty()
+  await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
   const open = page.getByRole('button', { name: 'Buka folder proyek' })
   await open.focus()
   await page.keyboard.press('Enter')
@@ -122,7 +158,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await page.setViewportSize({ width: 1568, height: 890 })
   await page.goto('/')
   const draft = page.getByRole('textbox', { name: 'Draf pesan' })
-  await expect(page.locator('.main-scroll')).toBeEmpty()
+  await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeEnabled()
   await expect(page.locator('.files-panel')).not.toBeVisible()
@@ -130,7 +166,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await draft.fill('Tinjau struktur proyek ini.')
   await draft.press('Enter')
   await expect(draft).toHaveValue('Tinjau struktur proyek ini.\n')
-  await expect(page.locator('.main-scroll')).toBeEmpty()
+  await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
   await selectLocale(page, 'en')
   await expect(page.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
     'Tinjau struktur proyek ini.\n',
@@ -161,7 +197,7 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
   const right = page.locator('.right-toggle')
   await right.click()
   await expect(right).toHaveAttribute('aria-expanded', 'true')
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await waitForFiniteMotion(page)
   const handle = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
   const old = Number(await handle.getAttribute('aria-valuenow'))
   const box = (await handle.boundingBox())!
@@ -247,22 +283,25 @@ test('headerless navigation, sidebar branding/settings and smooth icon-anchored 
 }) => {
   await page.goto('/')
   await expect(page.locator('header')).toHaveCount(0)
-  await expect(page.locator('main > nav')).toBeVisible()
+  await expect(page.locator('main > .workspace-header > nav')).toBeVisible()
   await page.locator('.left-toggle').click()
   await expect(page.locator('.sidebar .brand')).toBeVisible()
   await expect(page.locator('.sidebar .brand-mark')).toHaveCount(1)
   await expect(page.locator('.sidebar select')).toHaveCount(0)
   await expect(page.locator('.sidebar-settings-action')).toHaveCount(0)
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await waitForFiniteMotion(page)
   await page.evaluate(() => {
     ;(document.querySelector('.left-toggle') as HTMLButtonElement).click()
   })
   await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
   const pose = await page.locator('.sidebar').evaluate((el) => {
-    document.getAnimations().forEach((animation) => {
-      animation.pause()
-      animation.currentTime = 180
-    })
+    document
+      .getAnimations()
+      .filter((a) => a instanceof CSSTransition)
+      .forEach((animation) => {
+        animation.pause()
+        animation.currentTime = 180
+      })
     const style = getComputedStyle(el)
     const matrix = new DOMMatrix(style.transform)
     return {
@@ -283,13 +322,18 @@ test('headerless navigation, sidebar branding/settings and smooth icon-anchored 
   expect(pose.skewX).toBe(0)
   expect(pose.skewY).toBe(0)
   await evidence(page, 'panel_mid-close')
-  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+  await page.evaluate(() =>
+    document
+      .getAnimations()
+      .filter((a) => a instanceof CSSTransition)
+      .forEach((a) => a.finish()),
+  )
   await expect(page.locator('.sidebar')).not.toBeVisible()
   // Reversing a transition must continue from its current pose, not snap to an endpoint.
   await page.locator('.left-toggle').click()
   await page.locator('.left-toggle').click()
   await page.locator('.left-toggle').click()
-  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await waitForFiniteMotion(page)
   expect(await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).clipPath)).toBe(
     'none',
   )
@@ -305,9 +349,7 @@ for (const width of [900, 1100]) {
     await page.goto('/')
     const composer = page.locator('.composer-box')
     await page.locator('.right-toggle').click()
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
     const toggles = await page.locator('.corner-toggle').evaluateAll((elements) =>
       elements.map((el) => {
         const r = el.getBoundingClientRect()
@@ -324,28 +366,37 @@ for (const width of [900, 1100]) {
       await page.evaluate(async (selector) => {
         ;(document.querySelector(selector) as HTMLButtonElement).click()
         await new Promise(requestAnimationFrame)
-        document.getAnimations().forEach((a) => {
-          a.pause()
-          a.currentTime = 0
-        })
+        document
+          .getAnimations()
+          .filter((a) => a instanceof CSSTransition)
+          .forEach((a) => {
+            a.pause()
+            a.currentTime = 0
+          })
       }, selector)
       for (const ms of [40, 120, 220, 340, 439]) {
         await page.evaluate(
           (ms) =>
-            document.getAnimations().forEach((a) => {
-              a.currentTime = ms
-            }),
+            document
+              .getAnimations()
+              .filter((a) => a instanceof CSSTransition)
+              .forEach((a) => {
+                a.currentTime = ms
+              }),
           ms,
         )
         const actual = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         const hidePanels = await page.addStyleTag({
-          content: '.floating-panel, .corner-toggle { opacity: 0 !important; }',
+          content: '.floating-panel, .corner-toggle { visibility: hidden !important; }',
         })
         const unobstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
-        expect(actual.equals(unobstructed), `${selector} at ${ms}ms paints over the composer`).toBe(
-          true,
-        )
+        // Chromium can round gradient/AA colors differently when the adjacent
+        // layers are hidden. Compare decoded pixels, allowing only 5/255 per channel.
+        expect(
+          await maxPixelDelta(page, actual, unobstructed),
+          `${selector} at ${ms}ms paints over the composer`,
+        ).toBeLessThanOrEqual(5)
         const current = await page.locator('.corner-toggle').evaluateAll((elements) =>
           elements.map((el) => {
             const r = el.getBoundingClientRect()
@@ -354,7 +405,12 @@ for (const width of [900, 1100]) {
         )
         expect(current).toEqual(toggles)
       }
-      await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+      await page.evaluate(() =>
+        document
+          .getAnimations()
+          .filter((a) => a instanceof CSSTransition)
+          .forEach((a) => a.finish()),
+      )
     }
   })
 }
@@ -368,9 +424,7 @@ test('each expansion is anchored to its icon and reverses without a pose jump', 
     ['.right-toggle', '.files-panel'],
   ]) {
     await page.locator(toggle).click()
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
     const anchor = await page.locator(panel).evaluate((el) => {
       const rect = el.getBoundingClientRect()
       const [x, y] = getComputedStyle(el).transformOrigin.split(' ').map(Number.parseFloat)
@@ -380,19 +434,20 @@ test('each expansion is anchored to its icon and reverses without a pose jump', 
     expect(anchor.x).toBeCloseTo(icon.x + icon.width / 2, 0)
     expect(anchor.y).toBeCloseTo(icon.y + icon.height / 2, 0)
     await page.locator(toggle).click()
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
     const scales = await page.evaluate(
       async ({ toggle, panel }) => {
         const button = document.querySelector(toggle) as HTMLButtonElement
         const card = document.querySelector(panel)!
         button.click()
         await new Promise(requestAnimationFrame)
-        document.getAnimations().forEach((a) => {
-          a.pause()
-          a.currentTime = 100
-        })
+        document
+          .getAnimations()
+          .filter((a) => a instanceof CSSTransition)
+          .forEach((a) => {
+            a.pause()
+            a.currentTime = 100
+          })
         const before = new DOMMatrix(getComputedStyle(card).transform)
         button.click()
         const after = new DOMMatrix(getComputedStyle(card).transform)
@@ -404,17 +459,15 @@ test('each expansion is anchored to its icon and reverses without a pose jump', 
     expect(scales.before[0]).toBeLessThan(1)
     expect(scales.after[0]).toBeCloseTo(scales.before[0], 4)
     expect(scales.after[1]).toBeCloseTo(scales.before[1], 4)
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
   }
 })
 
 for (const width of [900, 1568]) {
-  test(`shared bottom baseline, flush footer icons and unboxed panel content at ${width}px`, async ({
+  test(`shared top inset and bottom baseline, flush footer icons and unboxed panel content at ${width}px`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 940 })
     await page.goto('/')
     const left = page.locator('.left-toggle')
     const right = page.locator('.right-toggle')
@@ -422,8 +475,10 @@ for (const width of [900, 1568]) {
     await expect(right.locator('span')).toHaveText('Konteks')
     for (const toggle of [right, left, right, left, left, right]) {
       await toggle.click()
-      await page.waitForFunction(() =>
-        document.getAnimations().every((a) => a.playState !== 'running'),
+      await waitForFiniteMotion(page)
+      await expect(page.locator('.chat-welcome-mark pre')).toHaveCSS(
+        'animation-play-state',
+        'running',
       )
       const leftOpen = (await left.getAttribute('aria-expanded')) === 'true'
       const rightOpen = (await right.getAttribute('aria-expanded')) === 'true'
@@ -435,6 +490,7 @@ for (const width of [900, 1568]) {
       ] as const) {
         if (!isOpen) continue
         const panel = (await page.locator(selector).boundingBox())!
+        expect(panel.y).toBeCloseTo(14, 0)
         expect(panel.y + panel.height).toBeCloseTo(composer.y + composer.height, 0)
         const footer = (await page.locator(`${selector} .panel-footer`).boundingBox())!
         const icon = (await button.boundingBox())!
@@ -483,9 +539,7 @@ for (const width of [900, 1568]) {
     await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf tidak boleh hilang')
     await page.locator('.left-toggle').click()
     await page.locator('.right-toggle').click()
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
     expect(
       await page.locator('.brand-mark').evaluate((el) => getComputedStyle(el).maskImage),
     ).toContain('/trulek-mark.svg')
@@ -554,9 +608,7 @@ for (const width of [900, 1568]) {
     await page.goto('/')
     await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Draf sidebar')
     await page.locator('.left-toggle').click()
-    await page.waitForFunction(() =>
-      document.getAnimations().every((a) => a.playState !== 'running'),
-    )
+    await waitForFiniteMotion(page)
     await expect(page.locator('.sidebar select')).toHaveCount(0)
     await expect(page.locator('.sidebar-folder-action')).toHaveCount(0)
     await expect(page.locator('.sidebar [aria-controls="settings-dialog"]')).toHaveCount(0)
@@ -699,7 +751,7 @@ for (const width of [900, 1568]) {
     await expect(
       page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }),
     ).toHaveAttribute('aria-current', 'true')
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await expect(page.locator('.history-turn')).toHaveCount(0)
     await openSample(page)
     await expect(page.locator('.session-row')).toHaveCount(0)
@@ -709,7 +761,7 @@ for (const width of [900, 1568]) {
     await expect(
       page.getByRole('button', { name: 'Tinjau struktur loka-site', exact: true }),
     ).toHaveAttribute('aria-current', 'true')
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue(
       'Unsent session draft',
     )
@@ -722,9 +774,9 @@ for (const width of [900, 1568]) {
     await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('none')
     await expect(page.locator('.session-row')).toHaveText('Tanpa proyek pertama')
     await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('project')
     await expect(page.locator('.session-row')).toHaveText('Tinjau struktur loka-site')
   })
@@ -845,7 +897,7 @@ for (const width of [900, 1568]) {
     await page.goto('/')
     await page.locator('.left-toggle').click()
     await page.getByRole('button', { name: 'Contract session', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     const draft = page.getByRole('textbox', { name: 'Draf pesan' })
     await draft.fill('Synthetic contract prompt')
     await page.getByRole('button', { name: 'Kirim pesan' }).click()
@@ -853,7 +905,7 @@ for (const width of [900, 1568]) {
     await expect(page.getByRole('button', { name: 'Lanjutkan pemantauan' })).toBeVisible()
     await expect(page.locator('body')).not.toContainText('RAW_CONTRACT_ERROR_MUST_NOT_RENDER')
     await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await expect(page.locator('.composer-error [role="alert"]')).toBeVisible()
     await page.getByRole('button', { name: 'Lanjutkan pemantauan' }).click()
     await page.getByRole('button', { name: 'Contract session', exact: true }).click()
@@ -862,7 +914,7 @@ for (const width of [900, 1568]) {
     await expect(page.locator('body')).not.toContainText('FOREIGN_MUST_NOT_RENDER')
     await draft.fill('Keep next draft')
     await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
     await expect(page.locator('#chat-availability')).toHaveText('Giliran sesi lain masih dipantau')
     await page.getByRole('button', { name: 'Contract session', exact: true }).click()
     await page.getByRole('button', { name: 'Hentikan respons' }).click()
@@ -894,7 +946,7 @@ for (const width of [900, 1568]) {
     }))
     expect(Math.abs(baseline.composer - baseline.panel)).toBeLessThanOrEqual(1)
     await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
-    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.main-scroll .session-history')).toHaveCount(0)
   })
 }
 
@@ -1386,7 +1438,7 @@ for (const width of [900, 1568]) {
         ({ locale }) => {
           const project = {
             id: 'homepage-project',
-            name: 'Homepage fixture',
+            name: 'Loka Site',
             path: '/synthetic/homepage-fixture',
           }
           const session = {
@@ -1441,6 +1493,10 @@ for (const width of [900, 1568]) {
                     recoveredTurns: 0,
                   }
                 case 'start_turn':
+                  if (args.projectFile) {
+                    Reflect.set(window, 'reviewedProjectFile', args.projectFile)
+                    throw { code: 'file_changed' }
+                  }
                   state.turns.push(String(args.text))
                   return { sessionId: session.id, turnId: 'homepage-turn' }
                 case 'poll_turn':
@@ -1536,7 +1592,20 @@ for (const width of [900, 1568]) {
         mimeType: 'text/markdown',
         buffer: Buffer.from('Synthetic text attachment\nNo secrets.'),
       })
-      await expect(page.locator('.attachment-list')).toContainText('notes.md')
+      const composer = page.locator('.composer-input-surface')
+      await expect(composer.locator('.attachment-list li')).toHaveText('notes.md')
+      expect(
+        await composer.evaluate((el) => {
+          const draft = el.querySelector('textarea')!.getBoundingClientRect()
+          const files = el.querySelector('.attachment-list')!.getBoundingClientRect()
+          const controls = el.querySelector('.composer-controls')!.getBoundingClientRect()
+          return draft.bottom <= files.top && files.bottom <= controls.top
+        }),
+      ).toBe(true)
+      await expect(page.locator('.composer-privacy')).toHaveCount(0)
+      if (process.env.COMPOSER_EVIDENCE && width === 1568 && !en) {
+        await page.screenshot({ path: process.env.COMPOSER_EVIDENCE })
+      }
       expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').turns)).toEqual([])
       await page.locator('.right-toggle').click()
       await page.getByRole('tab', { name: en ? 'Changes' : 'Perubahan', exact: true }).click()
@@ -1606,6 +1675,7 @@ for (const width of [900, 1568]) {
         .click()
       await expect(page.locator('.activity-list li')).toHaveCount(0)
       await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+      await expect(page.locator('.workspace-header .context-eyebrow')).toHaveCount(0)
       const start = page.getByRole('button', {
         name: en ? 'New terminal' : 'Terminal baru',
         exact: true,
@@ -1641,6 +1711,36 @@ for (const width of [900, 1568]) {
         })
         .click()
       expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').closes)).toBe(1)
+      await page
+        .locator('.main-navigation')
+        .getByRole('button', { name: 'Chat', exact: true })
+        .click()
+      await page.getByRole('tab', { name: en ? 'Files' : 'Berkas', exact: true }).click()
+      await page.getByRole('button', { name: 'index.html', exact: true }).click()
+      await page
+        .getByRole('button', { name: en ? 'Ask about this file' : 'Tanya tentang file ini' })
+        .click()
+      await page
+        .getByRole('button', { name: en ? 'Send message' : 'Kirim pesan', exact: true })
+        .click()
+      await expect(page.getByRole('alert')).toContainText(
+        en ? 'This file changed.' : 'Isi file sudah berubah.',
+      )
+      expect(await page.evaluate(() => Reflect.get(window, 'reviewedProjectFile'))).toMatchObject({
+        projectId: 'homepage-project',
+        path: 'index.html',
+        content: expect.stringContaining('Static fixture'),
+      })
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').turns)).toHaveLength(
+        1,
+      )
+      await expect(page.locator('.attachment-list')).toContainText('index.html')
+      if (!en && width === 1568 && process.env.DEMO_EVIDENCE_DIR) {
+        await mkdir(process.env.DEMO_EVIDENCE_DIR, { recursive: true })
+        await page.screenshot({
+          path: path.join(process.env.DEMO_EVIDENCE_DIR, 'File Berubah.png'),
+        })
+      }
       expect(
         (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
           .violations,
@@ -1649,3 +1749,101 @@ for (const width of [900, 1568]) {
     })
   }
 }
+
+test('opt-in file-chat mock streams, stops, and keeps partial output in session history', async ({
+  page,
+}) => {
+  await page.goto('/?demo=file-chat')
+  await openSample(page)
+  await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await page.getByRole('button', { name: 'Tanya tentang file ini' }).click()
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
+  await page.getByRole('button', { name: 'Demo README' }).click()
+  await page.getByRole('button', { name: 'Kirim pesan' }).click()
+  const response = page.locator('.live-turn pre').last()
+  await expect(response).toContainText('Simulasi (bukan')
+  await expect(page.locator('.live-turn .chat-message-assistant')).toHaveAttribute(
+    'data-streaming',
+    'true',
+  )
+  const sides = await page.locator('.live-turn .history-turn').evaluate((turn) => {
+    const bounds = turn.getBoundingClientRect()
+    const user = turn.querySelector('.chat-message-user')!.getBoundingClientRect()
+    const assistant = turn.querySelector('.chat-message-assistant')!.getBoundingClientRect()
+    return {
+      userRight: Math.abs(bounds.right - user.right),
+      assistantLeft: Math.abs(bounds.left - assistant.left),
+    }
+  })
+  await expect(page.locator('.live-turn .chat-message-user h2')).toHaveCount(0)
+  await expect(page.locator('.workspace-header')).not.toContainText('Hanya baca')
+  expect(sides.userRight).toBeLessThanOrEqual(1)
+  expect(sides.assistantLeft).toBeLessThanOrEqual(1)
+  await page.getByRole('button', { name: 'Hentikan respons' }).click()
+  await expect(page.locator('.live-turn').getByRole('status')).toHaveText('Dibatalkan')
+  await expect(page.locator('.live-turn .chat-message-assistant')).toHaveAttribute(
+    'data-streaming',
+    'false',
+  )
+  const partial = await response.innerText()
+  expect(partial).not.toContain('aset statis.')
+  await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Judul sesi' }).fill('Sesi terpisah')
+  await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
+  await expect(page.locator('.history-turn')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Demo README' }).click()
+  await expect(page.locator('.history-turn pre').last()).toHaveText(partial)
+})
+
+test('demo reviews a diff, applies only after explicit approval, and checks the sample file', async ({
+  page,
+}) => {
+  await page.goto('/?demo=file-chat')
+  await openSample(page)
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
+  await page.getByRole('button', { name: 'Demo README' }).click()
+  const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+  const send = page.getByRole('button', { name: 'Kirim pesan' })
+  const card = page.getByRole('group', { name: 'Simulasi · Permintaan baca file' })
+  await draft.fill('/diff Ubah judul README.md')
+  await send.click()
+  await expect(card).toContainText('README.md')
+  await expect(page.locator('.demo-tool-card pre')).toHaveCount(0)
+  await card.getByRole('button', { name: 'Tolak' }).click()
+  await expect(page.locator('.live-turn pre').last()).toContainText('README.md tidak dibaca.')
+  await expect(page.locator('.demo-tool-card pre')).toHaveCount(0)
+  await draft.fill('/diff Ubah judul README.md')
+  await expect(send).toBeEnabled()
+  await send.click()
+  await card.getByRole('button', { name: 'Izinkan baca' }).click()
+  const diff = page.getByRole('region', { name: 'Usulan diff · Simulasi' })
+  const turn = page.locator('.live-turn')
+  await expect(turn.locator('.chat-message-assistant + [role="status"]')).toHaveText('Selesai')
+  await expect(turn.locator('.chat-message-assistant h2')).toHaveCount(0)
+  await expect(diff).toContainText('+# Loka Studio')
+  await expect(page.locator('.live-turn')).toContainText('Tidak ada file yang diubah.')
+  if (process.env.DEMO_EVIDENCE_DIR) {
+    await mkdir(process.env.DEMO_EVIDENCE_DIR, { recursive: true })
+    await page.screenshot({ path: path.join(process.env.DEMO_EVIDENCE_DIR, 'Usulan Diff.png') })
+  }
+  await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await expect(page.locator('.code-content')).toContainText('# Loka\n')
+  await expect(page.locator('.code-content')).not.toContainText('# Loka Studio')
+  await page.locator('.main-navigation').getByRole('button', { name: 'Chat', exact: true }).click()
+  await expect(diff.getByRole('button', { name: 'Cek file contoh' })).toHaveCount(0)
+  await diff.getByRole('button', { name: 'Terapkan di simulasi' }).click()
+  await expect(diff).toContainText('Perubahan diterapkan ke file contoh.')
+  await diff.getByRole('button', { name: 'Cek file contoh' }).click()
+  await expect(diff).toContainText('Pemeriksaan contoh lulus')
+  if (process.env.DEMO_EVIDENCE_DIR) {
+    await page.screenshot({
+      path: path.join(process.env.DEMO_EVIDENCE_DIR, 'Terapkan dan Cek.png'),
+    })
+  }
+  await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await expect(page.locator('.code-content')).toContainText('# Loka Studio\n')
+  await page.reload()
+  await openSample(page)
+  await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await expect(page.locator('.code-content')).toContainText('# Loka\n')
+})

@@ -4,7 +4,11 @@ import {
   errorCode,
   validInput,
   type Completion,
+  type DemoDiff,
+  type DemoApplyResult,
+  type DemoCheckResult,
   type ErrorCode,
+  type ReviewedProjectFile,
   type TurnTicket,
   type WorkspaceBridge,
 } from '../../lib/contracts'
@@ -17,6 +21,8 @@ type Job = {
   outcome: Completion | null
   acknowledged: boolean
   error: ErrorCode | null
+  demoReadPath?: string
+  demoDiff?: DemoDiff
 }
 const same = (a: TurnTicket, b: TurnTicket) => a.turnId === b.turnId && a.sessionId === b.sessionId
 const fresh = (ticket: TurnTicket, input = ''): Job => ({
@@ -32,15 +38,26 @@ const fresh = (ticket: TurnTicket, input = ''): Job => ({
 // One renderer admission at a time; backend still owns durable admission, deadlines,
 // cancellation and completion. No renderer HTTP and no automatic prompt resend.
 export function useChatTurn(bridge: WorkspaceBridge) {
+  const demo = bridge.environment === 'fixture' && bridge.fileChatDemo === true
+  const enabled = bridge.environment === 'native' || demo
   const [job, setJob] = useState<Job | null>(null)
   const [starting, setStarting] = useState(false)
-  const [recovering, setRecovering] = useState(bridge.environment === 'native')
+  const [recovering, setRecovering] = useState(enabled)
   const [error, setError] = useState<ErrorCode | null>(null)
   const [stopError, setStopError] = useState<ErrorCode | null>(null)
   const [stopRequested, setStopRequested] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [revision, setRevision] = useState(0)
   const [discovery, setDiscovery] = useState(0)
+  const [deciding, setDeciding] = useState(false)
+  const decisionLock = useRef(false)
+  const [review, setReview] = useState<{
+    turnId: string
+    apply?: DemoApplyResult
+    check?: DemoCheckResult
+  } | null>(null)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const reviewLock = useRef(false)
   const admission = useRef(false)
   const alive = useRef(false)
   const lifetime = useRef(0)
@@ -60,7 +77,7 @@ export function useChatTurn(bridge: WorkspaceBridge) {
   }, [bridge])
 
   useEffect(() => {
-    if (bridge.environment !== 'native') return
+    if (!enabled) return
     let active = true
     void bridge
       .pendingTurns()
@@ -84,7 +101,7 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     return () => {
       active = false
     }
-  }, [bridge, discovery])
+  }, [bridge, discovery, enabled])
 
   const ticketId = job?.ticket.turnId
   useEffect(() => {
@@ -104,6 +121,10 @@ export function useChatTurn(bridge: WorkspaceBridge) {
         if (!current.outcome) {
           const result = await bridge.pollTurn(current.ticket)
           if (!active) return
+          if (demo) {
+            current.demoReadPath = result.outcome ? undefined : result.demoReadPath
+            current.demoDiff = result.demoDiff
+          }
           if (result.events.length > 32) throw { code: 'invalid_state' }
           for (const event of result.events) {
             if (!same(event, current.ticket) || event.sequence <= current.sequence) continue
@@ -160,14 +181,18 @@ export function useChatTurn(bridge: WorkspaceBridge) {
       active = false
       clearTimeout(timer)
     }
-  }, [bridge, ticketId, revision])
+  }, [bridge, demo, ticketId, revision])
 
-  async function start(sessionId: string, text: string): Promise<boolean> {
+  async function start(
+    sessionId: string,
+    text: string,
+    reviewed?: { draft: string; file: ReviewedProjectFile },
+  ): Promise<boolean> {
     if (
       admission.current ||
       recovering ||
       (latest.current && !latest.current.acknowledged) ||
-      bridge.environment !== 'native' ||
+      !enabled ||
       !validInput(text)
     )
       return false
@@ -178,10 +203,15 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     setError(null)
     try {
       // Revalidate for every explicit send. Stale displayed policy cannot authorize it.
-      const status = await bridge.providerStatus()
-      if (!isCurrent()) return false
-      if (!allowsAttempt(status)) throw { code: 'provider_unavailable' }
-      const ticket = await bridge.startTurn(sessionId, text)
+      if (!demo) {
+        const status = await bridge.providerStatus()
+        if (!isCurrent()) return false
+        if (!allowsAttempt(status)) throw { code: 'provider_unavailable' }
+      }
+      const ticket =
+        reviewed && bridge.environment === 'native'
+          ? await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
+          : await bridge.startTurn(sessionId, text)
       if (!isCurrent()) {
         void bridge.stopTurn(ticket).catch(() => {})
         return false
@@ -226,6 +256,66 @@ export function useChatTurn(bridge: WorkspaceBridge) {
       if (current()) setStopping(false)
     }
   }
+  async function decideRead(approve: boolean) {
+    const current = latest.current
+    if (
+      !demo ||
+      !bridge.decideDemoRead ||
+      !current?.demoReadPath ||
+      current.outcome ||
+      decisionLock.current
+    )
+      return
+    decisionLock.current = true
+    setDeciding(true)
+    try {
+      // Ticket validation and consuming the decision belong to the fixture bridge.
+      await bridge.decideDemoRead(current.ticket, approve)
+    } catch (cause) {
+      if (alive.current && latest.current && same(latest.current.ticket, current.ticket))
+        setStopError(errorCode(cause))
+    } finally {
+      decisionLock.current = false
+      if (alive.current) setDeciding(false)
+    }
+  }
+  async function runDemoReview(action: 'apply' | 'check') {
+    const current = latest.current
+    if (
+      !demo ||
+      !current?.demoDiff ||
+      current.outcome?.status !== 'finished' ||
+      current.outcome.turn.state !== 'completed' ||
+      reviewLock.current
+    )
+      return
+    const key = current.ticket
+    const existing = review?.turnId === key.turnId ? review : null
+    if (action === 'check' && existing?.apply !== 'applied') return
+    if (action === 'apply' && existing?.apply) return
+    reviewLock.current = true
+    setReviewBusy(true)
+    const isCurrent = () => alive.current && latest.current && same(latest.current.ticket, key)
+    try {
+      if (action === 'apply') {
+        const apply = (await bridge.applyDemoDiff?.(key)) ?? 'unavailable'
+        if (isCurrent()) setReview({ turnId: key.turnId, apply })
+      } else {
+        const check = (await bridge.checkDemoDiff?.(key)) ?? 'unavailable'
+        if (isCurrent()) setReview({ turnId: key.turnId, apply: existing?.apply, check })
+      }
+    } catch {
+      if (isCurrent())
+        setReview(
+          action === 'apply'
+            ? { turnId: key.turnId, apply: 'unavailable' }
+            : { turnId: key.turnId, apply: existing?.apply, check: 'unavailable' },
+        )
+    } finally {
+      reviewLock.current = false
+      if (alive.current) setReviewBusy(false)
+    }
+  }
   function retry() {
     if (job?.error === 'not_found' && !job.outcome) {
       setJob(null)
@@ -250,6 +340,11 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     stopError,
     stopRequested,
     stopping,
+    deciding,
+    decideRead,
+    review: review?.turnId === job?.ticket.turnId ? review : null,
+    reviewBusy,
+    runDemoReview,
     start,
     stop,
     retry,

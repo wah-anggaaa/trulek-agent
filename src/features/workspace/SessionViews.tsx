@@ -139,6 +139,28 @@ export function SessionList({
     </section>
   )
 }
+function ChatMessage({
+  role,
+  text,
+  live = false,
+  streaming = false,
+}: {
+  role: 'user' | 'assistant'
+  text: string
+  live?: boolean
+  streaming?: boolean
+}) {
+  return (
+    <div
+      className={`chat-message chat-message-${role}`}
+      data-live={live}
+      data-streaming={streaming}
+    >
+      <pre>{text}</pre>
+    </div>
+  )
+}
+
 export function SessionHistory({
   state,
   locale,
@@ -185,19 +207,9 @@ export function SessionHistory({
                   : t.turn_unknown
         return (
           <article className="history-turn" key={turn.id}>
-            <div className="history-turn-meta">
-              <span>#{turn.ordinal}</span>
-              <span>{label}</span>
-            </div>
-            <h2>{t.userMessage}</h2>
-            <pre>{turn.userText}</pre>
-            {turn.assistantText && (
-              <>
-                <h2>{t.assistantMessage}</h2>
-                <pre>{turn.assistantText}</pre>
-              </>
-            )}
-            {turn.state !== 'completed' && <p>{t.historyError}</p>}
+            <ChatMessage role="user" text={turn.userText} />
+            {turn.assistantText && <ChatMessage role="assistant" text={turn.assistantText} />}
+            <div className="history-turn-meta">{label}</div>
           </article>
         )
       })}
@@ -244,28 +256,97 @@ export function TurnActivity({
   return (
     <section className="session-history live-turn" aria-label={t.currentTurn}>
       <article className="history-turn">
-        <div className="history-turn-meta" role="status">
-          {outcome
-            ? turn?.state === 'completed'
-              ? t.turn_completed
-              : turn?.state === 'cancelled'
-                ? t.turn_cancelled
-                : t.turn_failed
-            : chat.stopRequested
-              ? t.stopWaiting
-              : t.streaming}
-        </div>
         {job.input && (
-          <>
-            <h2>{t.userMessage}</h2>
-            <pre>{job.input}</pre>
-          </>
+          <ChatMessage
+            key={`user-${job.ticket.turnId}`}
+            role="user"
+
+            text={job.input}
+            live
+          />
+        )}
+        {!outcome && !job.text && !job.demoReadPath && !chat.stopRequested && (
+          <div className="history-turn-meta" role="status">
+            <span className="chat-working" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {t.streaming}
+          </div>
+        )}
+        {job.demoReadPath && !outcome && (
+          <div className="demo-tool-card" role="group" aria-label={t.demoReadWaiting}>
+            <strong>{job.demoReadPath}</strong>
+            <p>{t.demoReadDisclosure}</p>
+            <div className="demo-tool-actions">
+              <button
+                className="secondary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(false)}
+              >
+                {t.demoReadDeny}
+              </button>
+              <button
+                className="primary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(true)}
+              >
+                {t.demoReadAllow}
+              </button>
+            </div>
+          </div>
         )}
         {job.text && (
-          <>
-            <h2>{t.assistantMessage}</h2>
-            <pre>{job.text}</pre>
-          </>
+          <ChatMessage
+            key={`assistant-${job.ticket.turnId}`}
+            role="assistant"
+            text={job.text}
+            live
+            streaming={!outcome && !chat.stopRequested}
+          />
+        )}
+        {(chat.stopRequested || outcome) && (
+          <div className="history-turn-meta" role="status">
+            {!outcome
+              ? t.stopWaiting
+              : turn?.state === 'completed'
+                ? t.turn_completed
+                : turn?.state === 'cancelled'
+                  ? t.turn_cancelled
+                  : t.turn_failed}
+          </div>
+        )}
+        {job.demoDiff && turn?.state === 'completed' && (
+          <section className="demo-tool-card" aria-label={t.demoDiffLabel}>
+            <h2>
+              {t.demoDiffLabel} · {job.demoDiff.path}
+            </h2>
+            <pre>{job.demoDiff.patch}</pre>
+            <p>{t.demoApplyDisclosure}</p>
+            <div className="demo-tool-actions">
+              {!chat.review?.apply && (
+                <button
+                  className="primary-button"
+                  disabled={chat.reviewBusy}
+                  onClick={() => void chat.runDemoReview('apply')}
+                >
+                  {t.demoApply}
+                </button>
+              )}
+              {chat.review?.apply === 'applied' && (
+                <button
+                  className="secondary-button"
+                  disabled={chat.reviewBusy}
+                  onClick={() => void chat.runDemoReview('check')}
+                >
+                  {t.demoCheck}
+                </button>
+              )}
+            </div>
+            {chat.review?.apply && <p role="status">{t[`demoApply_${chat.review.apply}`]}</p>}
+            {chat.review?.check && <p role="status">{t[`demoCheck_${chat.review.check}`]}</p>}
+          </section>
         )}
         {failure && (
           <p role="alert" className="settings-error">

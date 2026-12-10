@@ -6,6 +6,7 @@ pub mod native_credentials;
 pub mod provider;
 mod repository;
 pub mod runner;
+pub mod workspace_tool;
 
 use serde::{Deserialize, Serialize};
 

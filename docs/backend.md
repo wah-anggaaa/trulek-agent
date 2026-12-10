@@ -1723,3 +1723,38 @@ lock guards verified through the API; watcher exit0. Canonical Rust fmt/tests/
 strict Clippy pass. Final audit corrected one remaining Indonesian auth error
 label to “API key”; no Rust/transport behavior changed. The label/docs follow-up
 requires its own exact-head CI before merge; PR3 records that final result.
+
+## Experimental project `read_file` tool boundary
+
+`chat::workspace_tool::ReadTool` is a backend-only prototype, not an IPC command
+or a live provider feature. A trusted caller supplies a stored read-only session,
+its approved root map, and the turn control. The normalized mock request accepts
+only `{"name":"read_file","arguments":{"path":"README.md"}}`. It cannot select
+a project, session, or root. There is one attempt per tool instance, an 8 KiB
+request bound, and a 16 KiB UTF-8 file bound enforced by the existing relative
+workspace reader. Cancellation is checked before and after the read; this is
+not an OS-level interrupt for a blocked filesystem operation.
+
+Common sensitive names are refused as a precaution, not secret detection.
+The tool validates the relative path before invoking a host-owned approval
+callback. It does not open the file until that callback approves the path.
+Denial consumes the single attempt; cancellation or timeout during the
+callback wins over approval. A future live caller still needs a user-facing
+prompt that discloses the destination provider. The callback is synchronous
+and must not block a UI thread or wait indefinitely. Returned text is
+untrusted data: do not feed it into system instructions or let it authorize
+another action. The provider text transport still does not parse model tool calls.
+
+Headless integration cases are in `src-tauri/tests/workspace_tool.rs`. Run with
+`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --locked --test workspace_tool`.
+
+### Desktop Send with a reviewed project file
+
+The existing `start_turn` command accepts an optional `projectFile` snapshot
+separately from user text. The desktop service reloads the stored session,
+checks its project and approved root, and re-reads at most 16 KiB of UTF-8.
+On content drift it returns `file_changed` before calling the chat coordinator;
+the renderer preserves the draft and staged attachment. An accepted prompt
+uses the verified snapshot as untrusted user data. Normal text sends and the
+simulated model tool/diff flow are unchanged. This is explicit file attachment,
+not model-directed filesystem access. Rust tests require the pinned toolchain.

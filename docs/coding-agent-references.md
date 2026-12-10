@@ -1,0 +1,21 @@
+# Acuan coding agent untuk TRULEK
+
+Studi awal: pencarian GitHub dan pembacaan README delapan repository; untuk Raffia juga meninjau sumber `Message.tsx`, `ChatMode.tsx`, `Sidebar.tsx`, dan `styles.css`. Ini bukan hasil menjalankan atau mengaudit seluruh aplikasi.
+
+| Referensi                                                 | Hal yang dipelajari                                                                                              | Implikasi untuk TRULEK                                                                                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Raffia Agent](https://github.com/whyuangga/raffia-agent) | Komponen pesan memisahkan isi, aktivitas alat, dan indikator streaming; navigasi sesi punya komponen tersendiri. | Acuan utama seluruh UI dan alur: navigasi, sesi, composer, lampiran, transcript, aktivitas, dan Settings. Jangan menambah label hanya agar ruang terisi. |
+| [OpenCode](https://github.com/anomalyco/opencode)         | Desktop dan CLI; alur eksplorasi dengan permintaan izin sebelum Bash pada mode Plan.                             | Status kemampuan dan keputusan izin harus terlihat di konteks tugas, bukan sekadar opsi global.                                                          |
+| [Codex](https://github.com/openai/codex)                  | Terminal sebagai permukaan utama, dengan pengalaman desktop terpisah.                                            | Bandingkan alur agent dan tampilan desktop tanpa mencampur terminal manual dengan tindakan agent.                                                        |
+| [Cline](https://github.com/cline/cline)                   | Plan/Act, persetujuan pengguna, engine yang dipakai beberapa antarmuka.                                          | Pisahkan usulan dari eksekusi; satu kontrak event untuk backend dan UI.                                                                                  |
+| [Aider](https://github.com/Aider-AI/aider)                | Peta repositori, integrasi Git, diff dan undo.                                                                   | Berikan konteks proyek yang relevan dan perubahan yang mudah ditinjau. Jangan menyalin perilaku auto-commit.                                             |
+| [Continue](https://github.com/continuedev/continue)       | Agent tersedia lewat CLI dan beberapa IDE.                                                                       | Bandingkan alur lintas antarmuka, tetapi jangan menyalin kepadatan UI IDE ke desktop.                                                                    |
+| [OpenHands](https://github.com/OpenHands/OpenHands)       | Canvas dengan backend berbeda dan opsi isolasi per percakapan.                                                   | Pisahkan sesi dan lingkungan eksekusi; jangan menyebut simulasi sebagai eksekusi native.                                                                 |
+| [Pi](https://github.com/earendil-works/pi)                | Runtime agent terpisah dari TUI; tidak ada pembatasan permission bawaan.                                         | Ambil pemisahan runtime dan tampilan, bukan default izin prosesnya.                                                                                      |
+
+## Keputusan penerapan
+
+- Gunakan Raffia sebagai acuan pertama sebelum mengubah layar atau alur. Referensi lain mengisi kebutuhan teknis, bukan alasan untuk mencampur gaya visual.
+- Pertahankan koreksi yang sudah disepakati: pesan pengguna kanan, AI kiri, tanpa label peran; **Selesai** di bawah respons AI; lampiran di composer; tidak mengulang indikator hanya-baca di panel lain.
+- Prioritas frontend dan backend: **permintaan baca native → persetujuan → diff → Terapkan eksplisit → hasil cek**. Tindakan yang menunggu izin, berjalan, gagal, dibatalkan, dan selesai harus berasal dari event backend. Simulasi tetap ditandai.
+- Tunda fitur tambahan seperti plugin dan otomasi sampai alur inti tervalidasi.

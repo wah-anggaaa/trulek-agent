@@ -48,6 +48,23 @@ $env:VITE_ENABLE_PREVIEW_FIXTURES='1'; npm run dev
 
 This fixture is development-only and does **not** read your device, persist to SQLite, or prove the desktop integration works. Reloading the page resets the in-memory sample. It is excluded from `npm run build`; the production browser has no fake native fallback. Do not use a network-exposed dev server with real secrets.
 
+### Interactive file-chat mock
+
+With the sample fixture enabled, open `/?demo=file-chat` (or also set
+`VITE_PREVIEW_FILE_CHAT=1` to open the mock at `/`). Open **loka-site (contoh)**,
+select `README.md`, click **Tanya tentang file ini**, then open navigation and
+select **Demo README** before pressing **Kirim**. The scripted reply streams in chunks and is
+labelled as a simulation. Stop keeps partial output in session history until
+you reload the preview. In **Demo README**, send a question without an
+attachment to try the simulated read approval, or send `/diff Ubah judul
+README.md` to review a scripted patch after approval. Denying the read does
+not produce a patch. **Terapkan di simulasi** applies it only to this page's
+in-memory README after checking that the original content still matches.
+**Cek file contoh** verifies the new title without launching a shell. A page
+reload restores the original sample. There are no provider requests, API keys, device
+files or persistent history involved. This exercises the UI flow, not Tauri
+or live inference.
+
 ## Desktop development (not yet validated here)
 
 Install the [official Tauri prerequisites](https://github.com/tauri-apps/tauri-docs/blob/v2/src/content/docs/start/prerequisites.mdx), including Rust and Windows C++ tools/WebView2 or Linux WebKitGTK development libraries. `rust-toolchain.toml` pins the toolchain; the selected Tauri version requires Rust 1.92+.
