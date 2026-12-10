@@ -4,18 +4,32 @@ Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
 has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
+## Current next-stage checkpoint — Backend2 configuration, CI verification pending
+
+Backend1 PR1 is MERGED as192ceb5; main push run48403561616 also SUCCESS.
+Backend2 has started on the same active branch without switching/creating branches.
+This first slice edits the existing provider/repository/tests modules only: bounded
+provider/model metadata and transactional persistence. Five new Rust tests are
+written (42 chat tests total), **not yet compiled/run for these local changes**.
+Prior Backend1 CI is not evidence that the new configuration code compiles.
+User explicitly approved commit/push,draftPR2 and main-into-current-branch
+synchronization to obtain fresh CI evidence. No branch switch/creation or force
+push is authorized; Backend2 PR merge/release is NOT authorized. This checkpoint
+precedes the publication result: the live draft PR is authoritative for current
+checks. Local Cargo is absent (actual attempted test command exit127).
+
 ## Scope and current status
 
-| Component                                                                     | Status                                                                  |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Local session/turn repository and schema v3                                   | Rust source implemented; production SQL tested directly with SQLite     |
-| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React      |
-| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                 |
-| SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                   |
-| Rust mock-provider/repository tests                                           | **37 chat tests after audit fix; read current CI for post-fix results** |
-| Provider HTTP/SSE transport, model config and OS credential store             | NOT IMPLEMENTED; default provider fails closed                          |
-| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled       |
-| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                         |
+| Component                                                                     | Status                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Local session/turn repository and schema v3                                   | Rust source implemented; production SQL tested directly with SQLite      |
+| `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React       |
+| Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                  |
+| SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                    |
+| Rust mock-provider/repository tests                                           | **37 chat tests after audit fix; read current CI for post-fix results**  |
+| Provider HTTP/SSE transport, model config and OS credential store             | Metadata source started locally; HTTP/SSE + OS store absent; fail-closed |
+| Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled        |
+| Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                          |
 
 Python is a **test harness only**, not an app runtime, backend server or duplicate
 implementation of the streaming runner. The SQL tests read the production `.sql`
@@ -27,7 +41,7 @@ library may differ from rusqlite's bundled SQLite. Those native gates stay open.
 ## Storage and migration
 
 `Storage::open` now performs transactional v0/v1/v2→v3 migration, enables
-foreign keys on each connection, and refuses versions newer than 2. No existing
+foreign keys on each connection, and refuses versions newer than 3. No existing
 user database was opened/migrated during this work; tests use disposable DBs.
 A failed migration must roll back tables and schema version together.
 
@@ -646,3 +660,69 @@ release/tag/deploy authorized. No enablement of provider/config/OS secrets/send
 or stop/event IPC. Existing panic/unwind/destructor/spawn/cooperative-I/O/ownership
 limits remain Backend2 integration blockers before live secrets/untrusted adapters.
 This is foundation source merge,not completion of the coding-agent product.
+
+## Backend2 first implementation slice — bounded provider/model metadata
+
+Not complete Backend2. `ProviderPreset` currently enumerates OpenAI and DeepSeek
+fixed HTTPS origins only. These are initial configuration presets, not a promise
+of API/model availability or successful real-provider integration. No credentials
+or network requests were used to verify their live service behavior. Custom URLs,
+localhost/HTTP/proxies/headers and arbitrary endpoint input are not enabled; a
+later custom-origin feature needs proper URL parsing, explicit user trust and
+origin-bound credential handling, not ad-hoc string acceptance.
+
+`ProviderConfig::new` requires a1..128byte ASCII model ID starting alphanumeric,
+then alphanumeric or `- _ . / :`; no spaces/controls/NUL/query characters/URL form,
+no silent trim/default-model fallback. Model is a future JSON value, never a path,
+URL suffix or header. Private fields/no Deserialize implementation prevent
+bypassing construction via current APIs. Debug redacts model; serialization is
+non-secret metadata only. There is no key/token/header input field or secret API.
+A user can still paste sensitive ASCII into a model field; do not promise this
+metadata is an encrypted vault or an all-purpose secret detector.
+
+Storage uses the existing preferences table, no new schema/dependency/lockfile.
+Only `chat.provider_preset` and `chat.provider_model` are written inside one
+IMMEDIATE transaction. Getter reads both through ONE SQL statement/snapshot and
+revalidates known preset/model; malformed/incomplete/unknown stored values produce
+safe storage error instead of falling back to another origin/model. Missing both
+means unconfigured. Scoped idempotent clear removes only those two metadata keys,
+not locale/projects/sessions/history/credentials. Config clear is NOT credential
+deletion: an OS secret backend does not exist yet. This API is not exposed to the
+renderer/native commands or automatically consumed by the runner. Production
+UnavailableProvider stays fail-closed even after valid metadata is stored.
+
+Five tests in the existing chat.rs target real production types/Storage/rusqlite:
+
+1. model length/ASCII/control/URL validation,fixed origins,redacted Debug;
+2. fresh/read/update/reopen/scoped idempotent clear without touching locale/chat;
+3. missing one field/unknown preset/corrupt model rejected from actual SQLite;
+4. trigger-injected failure on second write rolls back both fields,including view
+   from a separate connection;
+5. saving config does not make UnavailableProvider infer or emit assistant text.
+
+Actual checks: existing production-SQL suite23/23,frontend13/13,lint,typecheck,
+format/diff PASS locally. Four literal configuration SQL statements extracted
+from production repository.rs were also executed directly against disposable
+SQLite (fresh/read/write/fault rollback/scoped-clear smoke PASS). That ad-hoc SQL
+smoke is NOT Rust validator/rusqlite/provider execution or five new passing Rust
+tests. The5 new tests and canonical Rust fmt/Clippy await real compiler/CI. WASM
+formatter only; `cargo test --no-default-features --locked` attempted,exit127.
+No new test-only backend,production mock,UI/doc file/screenshot/dependency added.
+
+Next bounded slice: real OS credential-store implementation (explicit supported
+Windows/Linux backends,fail closed when unavailable/no plaintext fallback),with
+origin/account binding,redacted secret types,no read-secret IPC and fault tests.
+Only after that add bounded HTTP/SSE and local mock-server integration tests. A
+turn must snapshot config+matching credential origin before I/O;changing settings
+must never rebind a live turn's key. Existing panic/diagnostic/owned-recovery/worker
+resource limits remain before live secret/provider exposure. No live provider,
+UI send/stop/event IPC or untrusted adapter is enabled by this metadata slice.
+
+### Publication authorization for Backend2
+
+User selected “Ya,buka draft PR#2”,explicitly permitting commit/push and local merge
+of main into this same active branch before opening a draft. Backend1 was squash
+merged,so synchronizing ancestry is needed for a Backend2-only diff rather than
+re-publishing the entire foundation. No new branch,branch deletion,force-push,
+Backend2 PR merge or release. This doc checkpoint is before fresh CI results;
+never count the old Backend1 suite as this new code's verification.

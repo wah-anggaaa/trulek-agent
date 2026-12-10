@@ -1,21 +1,22 @@
 # Implementation progress
 
-Updated: 2026-12-09. Branch: `arena/a5926a40-trulek-agent`; base `26152b3b78af7a03c7d2af8b47a1dc97a0766de4`.
-[PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1) records live merge status.
+Updated: 2026-12-09. Active branch: `arena/a5926a40-trulek-agent`.
 
-**Current: SOURCE AUDIT COMPLETE; FOUNDATION MERGE AUTHORIZED SUBJECT TO FINAL CI.**
-A1 SQLite NULL/CHECK integrity bug fixedf069fbc via transactional schema3;A2 README
-privacy/CI/lock contradictions fixed11e5bca. Post-fix CI48397203925 at11e5bca all5
-PASS,including chat37/SQL23/frontend13/browser5/native tests/Clippy/deny/bundles.
-Local SQL23/frontend13/browser5/lint/typecheck/build/licenses/npm audit pass.
-After explicit disclosure, user chose **“Merge fondasi; smoke wajib sebelum rilis”**.
-Manual install/native IPC/picker/restart/accessibility remains NOT EXECUTED, now a
-mandatory pre-release gate by user decision, not a fabricated pass. This supersedes
-older pre-merge manual-blocker wording below. Final docs HEAD checks must be green
-before direct authorized merge; no further merge authorization needed. No release,
-deploy, live provider, credential store or UI send is enabled. Full native artifact
-notices/SBOM/compliance still required before distribution. Actual merge is recorded
-by the PR, not preclaimed by this pre-merge documentation commit.
+**Current: BACKEND1 MERGED; BACKEND2 FIRST SLICE AWAITING FRESH CI.**
+PR1 squash192ceb5 verified on main; exact final PR CI48401213491 all5PASS and main
+pushCI48403561616 SUCCESS. Source audit fixed A1 SQLite NULL/CHECK via schema3 and
+A2 README privacy/CI contradictions. User explicitly deferred still-unperformed
+native/manual smoke to mandatory BEFORE RELEASE,not a pass;native distribution
+notices/SBOM/compliance also pending. No release/deploy/live provider/send enabled.
+
+Backend2 now adds bounded preset/model metadata and atomic/revalidated persistence
+in existing provider.rs/repository.rs,plus5 Rust tests in existing chat.rs (42total).
+These changes are NOT compiled/tested by Rust at this checkpoint;
+Cargo attempted exit127. Existing SQL23/frontend13/lint/typecheck/format/diff and
+literal production configuration-SQL smoke pass. Earlier37-test Backend1 CI is
+not proof for these new5. No keyring/credential storage/HTTP-SSE/send-stop IPC yet.
+User has now approved commit/push,main-into-current-branch sync and draftPR2;no new branch/force-push/PR2 merge/release.
+Details/limits/next slice in existing backend.md. Backend2 is NOT complete.
 
 Everything in the original status/checkpoint log below is historical, superseded
 by this current summary and subsequent audit evidence. Preserve the chronology,
@@ -383,3 +384,23 @@ once final checks pass, NOT to mark tests executed. Installer/native launch/pick
 restart/accessibility and distribution notices remain unchecked. Earlier requests
 for audit-first and no release still apply; audit code complete after A1/A2 fixes,
 manual release verification outstanding. PR1 is authoritative for merge status.
+
+## Backend2 local configuration slice
+
+Five production Rust tests added (42chat total),currently UNRUN because local Cargo
+absent. Added fixed HTTPS presets OpenAI/DeepSeek and conservative128byte model
+validation;private fields/no Deserialize bypass,Debug redacted. Existing SQLite
+preferences stores only preset/model in one transaction;one-statement getter
+revalidates/never mixes snapshots,scoped clear preserves chat/locale. Injected
+second-write rollback and fail-closed adapter tests written. No credentials,
+network,IPC,UI/dependency/lock/schema/doc files added. Existing SQL23/frontend13,
+lint/typecheck/format/diff pass;literal production config-SQL smoke passes,not a
+Rust pass. Await permission for commit/push/draftPR2 and main-into-current-branch
+sync so fresh CI can execute the new Rust code without duplicating Backend1 diff.
+
+### Backend2 publication authorization received
+
+User selected “Ya,buka draft PR#2”:commit/push and local main sync on the same
+branch approved to obtain actual Rust CI. No PR2 merge/release or force-push.
+This checkpoint precedes publication/check results; live draft PR checks are
+current evidence,not the earlier Backend1 run.

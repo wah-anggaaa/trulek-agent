@@ -2,6 +2,28 @@
 
 Date: 2026-12-09. See [progress](progress.md) for actual results. A checked frontend item does not certify the native backend.
 
+## Current Backend2 source checkpoint — fresh CI pending
+
+Backend1 PR1 merged192ceb5;final PR CI48401213491 and main pushCI48403561616 passed.
+The historical audit checklists below remain evidence,not a statement that PR1 is
+still open. User decision keeps manual native smoke mandatory before release.
+
+- [x] Implement bounded provider/model metadata in existing production modules.
+- [x] Add atomic SQLite metadata write,one-statement revalidated read,scoped clear.
+- [x] Add5 real-type/store regression tests in existing Rust chat.rs (42total).
+- [x] Existing SQL23/frontend13/lint/typecheck/format/diff plus actual embedded config SQL smoke pass locally.
+- [ ] Compile/run new Rust tests and canonical fmt/Clippy;local Cargo exit127.
+- [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
+- [ ] Implement/test actual Windows/Linux OS credential store,no plaintext fallback.
+- [ ] Bounded HTTP/SSE + real local mock HTTP server,faults/deadline/cancel tests.
+- [ ] Owned restart recovery,panic/diagnostic/resource-lifecycle secret-safe gates.
+- [ ] Native send/stop/events integration,then UI enablement/platform tests.
+
+This metadata slice does not accept/store a credential or grant network I/O.
+Fixed presets only;custom-origin support not yet implemented. Model metadata is
+plaintext local data,not an encrypted vault. No new IPC/dependency/schema/lock/UI.
+Publication is authorized;this documentation checkpoint precedes its result. Live draft PR checks are authoritative. Backend2 remains INCOMPLETE;no PR2 merge/release permission.
+
 ## Current publication / audit gate
 
 [PR1](https://github.com/wah-anggaaa/trulek-agent/pull/1). Source audit is complete

@@ -1241,3 +1241,152 @@ fn malformed_legacy_state_fails_upgrade_without_repair_or_partial_migration() {
         0
     );
 }
+
+// Backend2 configuration slice: production validation/persistence, not a second
+// backend. No network or OS credential store is called by these tests.
+#[test]
+fn provider_config_is_bounded_metadata_with_fixed_https_origins() {
+    use trulek_core::chat::provider::{ProviderConfig, ProviderPreset};
+    for (preset, endpoint) in [
+        (ProviderPreset::OpenAi, "https://api.openai.com/v1"),
+        (ProviderPreset::DeepSeek, "https://api.deepseek.com/v1"),
+    ] {
+        let config = ProviderConfig::new(preset, "owner/model-v1.2:free").unwrap();
+        assert_eq!(config.preset(), preset);
+        assert_eq!(config.model(), "owner/model-v1.2:free");
+        assert_eq!(config.base_url(), endpoint);
+        assert!(!format!("{config:?}").contains(config.model()));
+        assert!(ProviderConfig::new(preset, &"m".repeat(128)).is_ok());
+        for model in [
+            "",
+            " ",
+            " model",
+            "model ",
+            "model\n",
+            "model\0",
+            "m\todel",
+            "model?key=value",
+            "https://host",
+            "../model",
+            "-model",
+            "é",
+        ] {
+            let error = ProviderConfig::new(preset, model).unwrap_err();
+            assert_eq!(error.code, "invalid_request");
+            assert!(!format!("{error:?}").contains("key=value"));
+        }
+        assert_eq!(
+            ProviderConfig::new(preset, &"m".repeat(129))
+                .unwrap_err()
+                .code,
+            "invalid_request"
+        );
+    }
+}
+
+#[test]
+fn provider_config_persists_reopens_updates_and_clears_without_touching_chat() {
+    use trulek_core::chat::provider::{ProviderConfig, ProviderPreset};
+    let (temp, mut db) = store();
+    assert!(db.provider_config().unwrap().is_none());
+    db.set_locale("en").unwrap();
+    let session = db
+        .create_session(None, "Kept", "en", AccessMode::ReadOnly)
+        .unwrap();
+    let first = ProviderConfig::new(ProviderPreset::OpenAi, "gpt-example").unwrap();
+    db.set_provider_config(&first).unwrap();
+    drop(db);
+    let path = temp.path().join("chat.db");
+    let mut db = Storage::open(&path).unwrap();
+    assert_eq!(db.provider_config().unwrap(), Some(first));
+    let second = ProviderConfig::new(ProviderPreset::DeepSeek, "deepseek-chat").unwrap();
+    db.set_provider_config(&second).unwrap();
+    assert_eq!(db.provider_config().unwrap(), Some(second));
+    db.clear_provider_config().unwrap();
+    db.clear_provider_config().unwrap();
+    assert!(db.provider_config().unwrap().is_none());
+    assert_eq!(db.snapshot().unwrap().locale, "en");
+    assert_eq!(db.session(&session.id).unwrap().title, "Kept");
+    drop(db);
+    assert!(Storage::open(&path)
+        .unwrap()
+        .provider_config()
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn provider_config_rejects_incomplete_unknown_or_malformed_stored_metadata() {
+    let (temp, db) = store();
+    let conn = rusqlite::Connection::open(temp.path().join("chat.db")).unwrap();
+    for (preset, model) in [
+        (Some("open_ai"), None),
+        (None, Some("model")),
+        (Some("custom_https"), Some("model")),
+        (Some("https://untrusted.example"), Some("model")),
+        (Some("open_ai"), Some(" bad-model")),
+        (Some("deep_seek"), Some("")),
+    ] {
+        conn.execute(
+            "DELETE FROM preferences WHERE key IN ('chat.provider_preset','chat.provider_model')",
+            [],
+        )
+        .unwrap();
+        for (key, value) in [
+            ("chat.provider_preset", preset),
+            ("chat.provider_model", model),
+        ] {
+            if let Some(value) = value {
+                conn.execute(
+                    "INSERT INTO preferences(key,value) VALUES (?1,?2)",
+                    [key, value],
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(db.provider_config().unwrap_err().code, "storage");
+    }
+}
+
+#[test]
+fn provider_config_failed_second_write_rolls_back_both_fields() {
+    use trulek_core::chat::provider::{ProviderConfig, ProviderPreset};
+    let (temp, mut db) = store();
+    let before = ProviderConfig::new(ProviderPreset::OpenAi, "first-model").unwrap();
+    db.set_provider_config(&before).unwrap();
+    let conn = rusqlite::Connection::open(temp.path().join("chat.db")).unwrap();
+    conn.execute_batch("CREATE TRIGGER reject_model_update BEFORE UPDATE ON preferences WHEN NEW.key='chat.provider_model' BEGIN SELECT RAISE(FAIL,'synthetic config failure'); END;").unwrap();
+    let after = ProviderConfig::new(ProviderPreset::DeepSeek, "second-model").unwrap();
+    assert_eq!(db.set_provider_config(&after).unwrap_err().code, "storage");
+    assert_eq!(db.provider_config().unwrap(), Some(before.clone()));
+    // A separate reader must also observe the entire old configuration.
+    assert_eq!(
+        Storage::open(&temp.path().join("chat.db"))
+            .unwrap()
+            .provider_config()
+            .unwrap(),
+        Some(before)
+    );
+}
+
+#[test]
+fn saved_provider_metadata_does_not_enable_or_change_the_fail_closed_adapter() {
+    use trulek_core::chat::provider::{ProviderConfig, ProviderPreset};
+    let (_temp, mut db) = store();
+    db.set_provider_config(&ProviderConfig::new(ProviderPreset::OpenAi, "model").unwrap())
+        .unwrap();
+    let s = db
+        .create_session(None, "No inference", "id", AccessMode::Workspace)
+        .unwrap();
+    let t = run_turn(
+        &mut db,
+        &s.id,
+        "hello",
+        &UnavailableProvider,
+        &control(),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(t.error_code.as_deref(), Some("provider_unavailable"));
+    assert!(t.assistant_text.is_empty());
+}

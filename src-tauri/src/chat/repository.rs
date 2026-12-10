@@ -189,3 +189,56 @@ impl Storage {
         Ok(context)
     }
 }
+
+impl Storage {
+    /// Read both fields in one statement/snapshot: never pair a new origin with
+    /// an old model during a concurrent update. Persisted data is revalidated.
+    pub fn provider_config(&self) -> Result<Option<super::provider::ProviderConfig>> {
+        use super::provider::{ProviderConfig, ProviderPreset};
+        let (preset, model): (Option<String>, Option<String>) = self.conn.query_row(
+            "SELECT (SELECT value FROM preferences WHERE key='chat.provider_preset'),
+                    (SELECT value FROM preferences WHERE key='chat.provider_model')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        match (preset, model) {
+            (None, None) => Ok(None),
+            (Some(preset), Some(model)) => {
+                let preset =
+                    ProviderPreset::from_stored(&preset).ok_or_else(|| AppError::new("storage"))?;
+                ProviderConfig::new(preset, &model)
+                    .map(Some)
+                    .map_err(|_| AppError::new("storage"))
+            }
+            _ => Err(AppError::new("storage")),
+        }
+    }
+    /// Metadata only: no key/header/secret column, environment or file fallback.
+    /// A validated config does not change UnavailableProvider or grant network I/O.
+    pub fn set_provider_config(&mut self, config: &super::provider::ProviderConfig) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO preferences(key,value) VALUES ('chat.provider_preset',?1)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [config.preset().as_str()],
+        )?;
+        tx.execute(
+            "INSERT INTO preferences(key,value) VALUES ('chat.provider_model',?1)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [config.model()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    /// Idempotently remove only these two metadata keys. This does not delete
+    /// credentials (no credential backend exists yet) or erase chat/history.
+    pub fn clear_provider_config(&mut self) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM preferences WHERE key IN ('chat.provider_preset','chat.provider_model')",
+            [],
+        )?;
+        Ok(())
+    }
+}

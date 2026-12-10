@@ -91,3 +91,78 @@ impl Provider for UnavailableProvider {
         Err(Failure::Unavailable)
     }
 }
+
+/// Backend-owned, fixed origins only. Custom URLs, HTTP, proxies, headers and
+/// credential input are deliberately not part of this first configuration slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderPreset {
+    OpenAi,
+    DeepSeek,
+}
+impl ProviderPreset {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenAi => "open_ai",
+            Self::DeepSeek => "deep_seek",
+        }
+    }
+    pub(crate) fn from_stored(value: &str) -> Option<Self> {
+        match value {
+            "open_ai" => Some(Self::OpenAi),
+            "deep_seek" => Some(Self::DeepSeek),
+            _ => None,
+        }
+    }
+}
+
+/// Validated non-secret metadata, not provider readiness or permission to send.
+/// Private fields and no Deserialize implementation prevent validation bypass.
+/// An eventual IPC command must construct it through `new`, not trust raw JSON.
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderConfig {
+    preset: ProviderPreset,
+    model: String,
+}
+impl std::fmt::Debug for ProviderConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Even a field intended as non-secret metadata may contain pasted text.
+        f.debug_struct("ProviderConfig")
+            .field("preset", &self.preset)
+            .field("model", &"[REDACTED]")
+            .finish()
+    }
+}
+impl ProviderConfig {
+    pub fn new(preset: ProviderPreset, model: &str) -> crate::error::Result<Self> {
+        // Intentionally conservative ASCII IDs, byte-bounded. Model is a future
+        // JSON value, never a URL/path/header. No trimming or inferred fallback.
+        if model.is_empty()
+            || model.len() > 128
+            || !model.as_bytes()[0].is_ascii_alphanumeric()
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
+            || model.contains("://")
+        {
+            return Err(crate::error::AppError::new("invalid_request"));
+        }
+        Ok(Self {
+            preset,
+            model: model.into(),
+        })
+    }
+    pub fn preset(&self) -> ProviderPreset {
+        self.preset
+    }
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+    pub fn base_url(&self) -> &'static str {
+        match self.preset {
+            ProviderPreset::OpenAi => "https://api.openai.com/v1",
+            ProviderPreset::DeepSeek => "https://api.deepseek.com/v1",
+        }
+    }
+}
