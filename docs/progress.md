@@ -491,3 +491,15 @@ native-buffer hygiene,HTTP-SSE/mockHTTP+deadline/cancel,active-lease revocation,
 exclusive-owner recovery and native send/stop/events. An immutable lease is a
 snapshot,NOT deletion-triggered cancellation. Backend2 stays incomplete;PR2 draft,
 no merge/release/provider activation. No model/key secrets used in testing.
+
+### Credential-boundary CI result
+
+Source d5d0936/run48479753028 ALL5 SUCCESS,verified by API and watcher exit0.
+60chat Rust tests plus4 compile-fail doctests run in real headless/native CI
+Windows+Linux;canonical fmt/strict Clippy/locked audit and native bundles/artifact/
+lock guards all pass. Frontend SQL23/unit13/browser5 and existing checks pass.
+Native Linux4m03,Windows4m54. Local Cargo remains absent,no local Rust-pass claim.
+Boundary slice complete for stated scope,NOT OS credential implementation or
+Backend2 completion. Existing app remains unavailable/send disabled;no secret
+store is registered,zeroization/native stores/HTTP/lifecycle still open. PR2
+OPEN DRAFT,no merge/release. Existing documents updated,no new report file.

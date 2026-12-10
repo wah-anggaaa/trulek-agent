@@ -5,9 +5,9 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 ## Current Backend2 checkpoint — draft PR2, headless verified
 
 - [x] Implement injected credential boundary and fixed provider-origin identities,without fallback/adapter registration.
-- [x] Add18 regression tests (60chat total) and4 compile-fail doctests for secret/lease non-Clone/non-Serialize;execution pending CI.
+- [x] Add18 regression tests (60chat total) and4 compile-fail doctests for secret/lease non-Clone/non-Serialize;real Windows/Linux headless/native CI48479753028 at d5d0936 PASS.
 - [x] Local SQL23/frontend13/lint/typecheck/format/diff pass;not local Rust execution.
-- [ ] Verify this credential-boundary source with real Rust tests/doctests/fmt/Clippy and full native CI.
+- [x] Credential-boundary source d5d0936/run48479753028 ALL5 SUCCESS:real Rust tests/doctests/fmt/strict Clippy,locked audit,native Linux/Windows bundles/artifacts/lock guards. This does not check off native credential-store integration.
 - [ ] Native OS-store adapters+buffer zeroization+bounded native reads+atomic update guarantees and native-store tests (mock boundary is NOT completion).
 
 - [x] User selects option1:continue using actual CI while official local downloads are blocked.

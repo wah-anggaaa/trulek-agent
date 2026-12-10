@@ -938,3 +938,23 @@ Cargo remains unavailable as previously recorded. New Rust60+4 doctest/canonical
 fmt/strict Clippy/native packaging/audit results are pending actual latest-head
 CI. No dependency/manifest/lock/schema/network/IPC/frontend changes. PR2 remains
 OPEN DRAFT,no merge/release/deploy;Backend2 INCOMPLETE and send disabled.
+
+### Credential-boundary source verified — d5d0936/run48479753028
+
+GitHub API verifies ALL5 SUCCESS at source commit
+d5d09366efe31e0e95d7a955b03b32d7d540a162;watcher exited0. Both headless lanes and
+both native lanes executed the unchanged cargo test commands (no filters/ignore
+flags):60chat tests,including18 credential-boundary regressions,and4 compile-fail
+doctests. Canonical cargo fmt,strict Clippy,locked fetch/cargo-deny version+audit,
+frontend SQL23/unit13/browser5/build/license checks and newly built Linux
+deb/AppImage + WindowsNSIS upload/lock guards successful. Native Linux4m03s,
+Windows4m54s;headless Linux30s/Windows1m47s;frontend1m20s. These are remote,not
+local Rust results. Existing pinned action Node20-deprecation warnings remain
+(nonfailing);no action/permission/gate change in this slice.
+
+Scope outcome:injected credential boundary **implemented and CI verified**;
+actual OS secure stores and all previously listed memory/HTTP/lifecycle gates
+**NOT done**. Mock rotation atomicity is not a native-store certification.
+No live provider,IPC,key input UI,network,dependency/schema/lock changes. PR2
+still OPEN DRAFT,no merge/release/deploy/manual native smoke pass. Follow-up docs
+only update evidence;they do not change tested source/workflow/build inputs.
