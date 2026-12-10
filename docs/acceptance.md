@@ -284,3 +284,16 @@ terminal events are best effort, acknowledgment/history authoritative; no UI sen
 Ready for audit is not permission to merge, a smoke-tested installer or completed
 live inference. Public repository artifact access applies; do not claim private
 bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
+
+## Floating workspace checkpoint — revision 05
+
+- [x] Preserve TRULEK palette/top navigation and blank initial center.
+- [x] Independent bottom-left/bottom-right toggles; panels start folded.
+- [x] Paper-fold animation, reduced-motion alternative, hidden controls inert.
+- [x] Panels consume space rather than cover composer; pointer/keyboard resizing.
+- [x] Composer/context row follows available center; local draft survives toggles.
+- [x] Project/file browsing retained; unavailable sessions/context tabs labelled honestly.
+- [x] Escape/focus restoration, ID/EN Axe, compact-layout and resize browser regression.
+- [x] Frontend build/lint/format, unit14/browser7, npm notices/audit checks passed.
+- [ ] Installed desktop/manual screen-reader/zoom validation of new layout.
+- [ ] Live provider send/stream/stop and session UI (not enabled by this redesign).

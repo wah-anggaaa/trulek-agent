@@ -1,10 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react'
 import {
   ArrowRight,
   ArrowUp,
   Check,
   ChevronRight,
   Circle,
+  Monitor,
+  GitCompareArrows,
+  AppWindow,
+  Activity,
+  Sparkles,
   FileCode2,
   FileText,
   Folder,
@@ -20,8 +32,6 @@ import {
   Plus,
   Send,
   ChevronDown,
-  Paperclip,
-  Settings2,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -48,12 +58,91 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   const [error, setError] = useState<ErrorCode | null>(null)
   const [busy, setBusy] = useState(true)
   const [filter, setFilter] = useState('')
-  const [sidebar, setSidebar] = useState(true)
+  const [sidebar, setSidebar] = useState(false)
   const [filesPanel, setFilesPanel] = useState(false)
   const [draft, setDraft] = useState('')
   const [sampleDialog, setSampleDialog] = useState(false)
+  const [panelWidths, setPanelWidths] = useState({ left: 272, right: 300 })
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
+  const [resizing, setResizing] = useState(false)
+  const drag = useRef<{ side: 'left' | 'right'; x: number; width: number; pointer: number } | null>(
+    null,
+  )
+  const leftToggle = useRef<HTMLButtonElement>(null)
+  const rightToggle = useRef<HTMLButtonElement>(null)
+  const room = Math.max(0, windowWidth - 352)
+  const leftWidth = Math.min(panelWidths.left, Math.max(180, room - (filesPanel ? 180 : 0)))
+  const rightWidth = Math.min(panelWidths.right, Math.max(180, room - (sidebar ? leftWidth : 0)))
+  const maxLeft = Math.max(180, Math.min(440, room - (filesPanel ? rightWidth : 0)))
+  const maxRight = Math.max(180, Math.min(440, room - (sidebar ? leftWidth : 0)))
+  useEffect(() => {
+    const resize = () => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  function resizePanel(side: 'left' | 'right', width: number) {
+    const max = side === 'left' ? maxLeft : maxRight
+    const next = Math.round(Math.max(180, Math.min(max, width)))
+    // Freeze the opposite panel at its rendered width after a viewport clamp.
+    // Otherwise it would consume freed space and prevent reversing the drag.
+    setPanelWidths({
+      left: side === 'left' ? next : leftWidth,
+      right: side === 'right' ? next : rightWidth,
+    })
+  }
+  function resizeStart(event: PointerEvent<HTMLDivElement>, side: 'left' | 'right') {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = {
+      side,
+      x: event.clientX,
+      width: side === 'left' ? leftWidth : rightWidth,
+      pointer: event.pointerId,
+    }
+    setResizing(true)
+  }
+  function resizeMove(event: PointerEvent<HTMLDivElement>) {
+    const current = drag.current
+    if (!current || event.pointerId !== current.pointer) return
+    resizePanel(
+      current.side,
+      current.width + (event.clientX - current.x) * (current.side === 'left' ? 1 : -1),
+    )
+  }
+  function resizeEnd() {
+    drag.current = null
+    setResizing(false)
+  }
+  function resizeKey(event: KeyboardEvent<HTMLDivElement>, side: 'left' | 'right') {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const width = side === 'left' ? leftWidth : rightWidth
+    const direction = (event.key === 'ArrowRight' ? 1 : -1) * (side === 'left' ? 1 : -1)
+    resizePanel(
+      side,
+      event.key === 'Home'
+        ? 180
+        : event.key === 'End'
+          ? side === 'left'
+            ? maxLeft
+            : maxRight
+          : width + direction * (event.shiftKey ? 40 : 10),
+    )
+  }
+  function closePanel(side: 'left' | 'right') {
+    if (side === 'left') {
+      setSidebar(false)
+      leftToggle.current?.focus()
+    } else {
+      setFilesPanel(false)
+      rightToggle.current?.focus()
+    }
+  }
+
   const dialog = useRef<HTMLDialogElement>(null)
   const sampleButton = useRef<HTMLButtonElement>(null)
+  const sampleTrigger = useRef<HTMLElement | null>(null)
   const request = useRef(0)
   const t = messages[locale]
 
@@ -73,7 +162,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           const rows = await bridge.listDirectory(active.id, '')
           if (alive) {
             setProject(active)
-            setFilesPanel(true)
             setEntries(rows)
           }
         }
@@ -119,12 +207,17 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     setEntries(await bridge.listDirectory(next.id, ''))
   }
   function openFolder() {
-    if (bridge.environment === 'fixture') setSampleDialog(true)
-    else void operate(async () => activate(await bridge.pickWorkspace()))
+    if (bridge.environment === 'fixture') {
+      sampleTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setSampleDialog(true)
+    } else void operate(async () => activate(await bridge.pickWorkspace()))
   }
   function closeSample() {
     setSampleDialog(false)
-    sampleButton.current?.focus()
+    if (sampleTrigger.current?.isConnected && !sampleTrigger.current.closest('[inert]'))
+      sampleTrigger.current.focus()
+    else sampleButton.current?.focus()
   }
   async function chooseEntry(entry: Entry) {
     if (!project) return
@@ -151,7 +244,17 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   const unavailable = bridge.environment === 'unavailable'
   const isPreview = bridge.environment !== 'native'
   return (
-    <div className={`app ${sidebar ? '' : 'nav-collapsed'} ${filesPanel ? '' : 'files-collapsed'}`}>
+    <div
+      className={`app ${resizing ? 'is-resizing' : ''}`}
+      style={
+        {
+          '--left-width': `${leftWidth}px`,
+          '--right-width': `${rightWidth}px`,
+          '--left-space': sidebar ? `${leftWidth + 14}px` : '0px',
+          '--right-space': filesPanel ? `${rightWidth + 14}px` : '0px',
+        } as CSSProperties
+      }
+    >
       <header className="topbar">
         <a className="brand" href="#main" aria-label="TRULEK">
           <BirdMark />
@@ -192,14 +295,44 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </label>
         </div>
       </header>
-      <aside className="sidebar" aria-label={t.recent}>
+      <aside
+        id="project-panel"
+        className="sidebar floating-panel"
+        data-open={sidebar}
+        inert={!sidebar}
+        aria-hidden={!sidebar}
+        aria-label={t.recent}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            closePanel('left')
+          }
+        }}
+      >
+        <div
+          role="separator"
+          aria-label={t.resizeNavigation}
+          aria-orientation="vertical"
+          aria-controls="project-panel"
+          aria-valuemin={180}
+          aria-valuemax={maxLeft}
+          aria-valuenow={Math.round(leftWidth)}
+          tabIndex={sidebar ? 0 : -1}
+          className="panel-resizer left-resizer"
+          onPointerDown={(event) => resizeStart(event, 'left')}
+          onPointerMove={resizeMove}
+          onPointerUp={resizeEnd}
+          onPointerCancel={resizeEnd}
+          onLostPointerCapture={resizeEnd}
+          onKeyDown={(event) => resizeKey(event, 'left')}
+          onDoubleClick={() => resizePanel('left', 272)}
+        />
         <div className="sidebar-section-heading">
           <span>{t.recent}</span>
           <button
             className="icon-button"
-            ref={sampleButton}
-            aria-label={t.open}
-            title={t.open}
+            aria-label={t.openAnother}
+            title={t.openAnother}
             onClick={openFolder}
             disabled={busy || unavailable}
           >
@@ -232,6 +365,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <strong>{t.noRecent}</strong>
           </div>
         )}
+        <div className="session-placeholder">
+          <span>{t.sessions}</span>
+          <p>{t.sessionsUnavailable}</p>
+        </div>
         <div className="sidebar-bottom">
           <button
             className="sidebar-folder-action"
@@ -244,38 +381,15 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         </div>
       </aside>
       <main id="main" className="main" tabIndex={-1}>
-        <div className="workspace-toolbar">
-          <div className="toolbar-breadcrumb">
-            <button
-              className="icon-button"
-              aria-label={sidebar ? t.hideSidebar : t.showSidebar}
-              title={sidebar ? t.hideSidebar : t.showSidebar}
-              onClick={() => setSidebar(!sidebar)}
-            >
-              {sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
-            </button>
-            <span className="toolbar-line" />
-            <div className="session-context">
-              <span className="context-eyebrow">{project?.name ?? t.workspace}</span>
-              <h1>{t.chat}</h1>
-            </div>
-          </div>
-          <div className="toolbar-actions">
+        {project && (
+          <div className="workspace-toolbar">
+            <span className="context-eyebrow">{project.name}</span>
             <span className="read-only">
               <LockKeyhole size={11} />
               {t.readOnly}
             </span>
-            {!filesPanel && (
-              <button
-                className="icon-button"
-                aria-label={t.showFiles}
-                onClick={() => setFilesPanel(true)}
-              >
-                <PanelRightOpen size={17} />
-              </button>
-            )}
           </div>
-        </div>
+        )}
         {isPreview && (
           <div className="preview-notice">
             <span>{t.preview}</span>
@@ -351,62 +465,156 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         </div>
         <section className="composer-dock" aria-label={t.composer}>
           <div className="composer-box">
-            <textarea
-              aria-label={t.messageDraft}
-              placeholder={t.messagePlaceholder}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              aria-describedby="chat-availability"
-              spellCheck={false}
-            />
-            <div className="composer-controls">
-              <div className="composer-options">
-                <button
-                  className="icon-button"
-                  disabled
-                  aria-label={t.attach}
-                  title={t.notAvailable}
-                >
-                  <Paperclip size={15} />
-                </button>
-                <span className="composer-project" title={project?.path}>
-                  <FolderOpen size={15} />
-                  {project?.name ?? t.noProject}
-                </span>
-                <span className="composer-divider" />
-                <button className="composer-option" disabled>
-                  <Settings2 size={13} />
-                  {t.model}
-                  <ChevronDown size={12} />
-                </button>
-                <span className="composer-divider" />
-                <button className="composer-option" disabled>
-                  {t.agent}
-                  <ChevronDown size={12} />
-                </button>
-                <span className="composer-divider" />
-                <span className="composer-readonly">
-                  <LockKeyhole size={12} />
-                  {t.readOnly}
-                </span>
-              </div>
-              <div className="composer-submit">
-                <span id="chat-availability">{t.chatUnavailable}</span>
-                <button
-                  className="icon-button send-button"
-                  disabled
-                  aria-label={t.send}
-                  title={t.chatUnavailable}
-                >
-                  <Send size={17} />
-                </button>
+            <div className="composer-context">
+              <span className="device-context">
+                <Monitor size={13} />
+                {t.thisComputer}
+                <ChevronDown size={11} />
+              </span>
+              <span className="context-dot">·</span>
+              <button
+                ref={sampleButton}
+                className="project-picker"
+                aria-label={project ? t.chooseProject : t.open}
+                title={project?.path ?? t.open}
+                onClick={openFolder}
+                disabled={busy || unavailable}
+              >
+                <FolderOpen size={13} />
+                <span>{project?.name ?? t.noProject}</span>
+                <ChevronDown size={11} />
+              </button>
+            </div>
+            <div className="composer-input-surface">
+              <textarea
+                aria-label={t.messageDraft}
+                placeholder={t.messagePlaceholder}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                aria-describedby="chat-availability"
+                spellCheck={false}
+              />
+              <div className="composer-controls">
+                <div className="composer-options">
+                  <button
+                    className="icon-button"
+                    disabled
+                    aria-label={t.attach}
+                    title={t.notAvailable}
+                  >
+                    <Plus size={16} />
+                  </button>
+                  <button className="composer-option model-option" disabled title={t.notAvailable}>
+                    <Sparkles size={13} />
+                    {t.model}
+                    <ChevronDown size={11} />
+                  </button>
+                </div>
+                <div className="composer-submit">
+                  <span className="composer-readonly" title={t.noMutation}>
+                    <ShieldCheck size={12} />
+                    {t.readOnly}
+                  </span>
+                  <button
+                    className="icon-button send-button"
+                    disabled
+                    aria-label={t.send}
+                    title={t.chatUnavailable}
+                  >
+                    <Send size={16} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
+          <div className="composer-footnote" id="chat-availability">
+            <span className="status-dot" />
+            {t.chatUnavailable}
+            <span className="footnote-dot">·</span>
+            <span>{t.localDraft}</span>
+          </div>
         </section>
       </main>
-      {filesPanel && (
-        <aside className="files-panel" aria-label={t.files}>
+      <aside
+        id="context-panel"
+        className="files-panel floating-panel"
+        data-open={filesPanel}
+        inert={!filesPanel}
+        aria-hidden={!filesPanel}
+        aria-label={t.contextPanel}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            closePanel('right')
+          }
+        }}
+      >
+        <div
+          role="separator"
+          aria-label={t.resizeContext}
+          aria-orientation="vertical"
+          aria-controls="context-panel"
+          aria-valuemin={180}
+          aria-valuemax={maxRight}
+          aria-valuenow={Math.round(rightWidth)}
+          tabIndex={filesPanel ? 0 : -1}
+          className="panel-resizer right-resizer"
+          onPointerDown={(event) => resizeStart(event, 'right')}
+          onPointerMove={resizeMove}
+          onPointerUp={resizeEnd}
+          onPointerCancel={resizeEnd}
+          onLostPointerCapture={resizeEnd}
+          onKeyDown={(event) => resizeKey(event, 'right')}
+          onDoubleClick={() => resizePanel('right', 300)}
+        />
+        <div className="context-tabs" role="tablist" aria-label={t.contextPanel}>
+          <button
+            id="files-tab"
+            role="tab"
+            aria-selected="true"
+            aria-controls="files-content"
+            title={t.files}
+          >
+            <FileText size={14} />
+            <span>{t.files}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected="false"
+            disabled
+            title={t.notAvailable}
+            aria-label={`${t.changes}: ${t.notAvailable}`}
+          >
+            <GitCompareArrows size={14} />
+            <span>{t.changes}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected="false"
+            disabled
+            title={t.notAvailable}
+            aria-label={`${t.projectPreview}: ${t.notAvailable}`}
+          >
+            <AppWindow size={14} />
+            <span>{t.projectPreview}</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected="false"
+            disabled
+            title={t.notAvailable}
+            aria-label={`${t.activity}: ${t.notAvailable}`}
+          >
+            <Activity size={14} />
+            <span>{t.activity}</span>
+          </button>
+        </div>
+        <div
+          id="files-content"
+          role="tabpanel"
+          aria-labelledby="files-tab"
+          className="files-content"
+        >
           <div className="files-header">
             <div>
               <FileText size={15} />
@@ -415,8 +623,8 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             </div>
             <button
               className="icon-button"
-              aria-label={t.hideFiles}
-              onClick={() => setFilesPanel(false)}
+              aria-label={t.closeContext}
+              onClick={() => closePanel('right')}
             >
               <PanelRightClose size={17} />
             </button>
@@ -512,8 +720,32 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <Circle size={7} fill="currentColor" />
             <span className="mono">{t.readOnly}</span>
           </div>
-        </aside>
-      )}
+        </div>
+      </aside>
+      <button
+        ref={leftToggle}
+        className={`corner-toggle left-toggle ${sidebar ? 'active' : ''}`}
+        aria-label={sidebar ? t.hideSidebar : t.showSidebar}
+        aria-expanded={sidebar}
+        aria-controls="project-panel"
+        onClick={() => setSidebar(!sidebar)}
+        title={sidebar ? t.hideSidebar : t.showSidebar}
+      >
+        {sidebar ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+        <span>{t.projectsLabel}</span>
+      </button>
+      <button
+        ref={rightToggle}
+        className={`corner-toggle right-toggle ${filesPanel ? 'active' : ''}`}
+        aria-label={filesPanel ? t.hideFiles : t.showFiles}
+        aria-expanded={filesPanel}
+        aria-controls="context-panel"
+        onClick={() => setFilesPanel(!filesPanel)}
+        title={filesPanel ? t.hideFiles : t.showFiles}
+      >
+        <span>{t.contextLabel}</span>
+        {filesPanel ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+      </button>
       <dialog
         ref={dialog}
         className="sample-dialog"

@@ -7,7 +7,7 @@ async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
   await mkdir(process.env.EVIDENCE_DIR, { recursive: true })
   await page.screenshot({
-    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-04.png`),
+    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-05.png`),
     fullPage: true,
   })
 }
@@ -32,7 +32,7 @@ test('preview is explicit; keyboard opens sample dialog; cancel leaves workspace
   await expect(page.getByRole('dialog')).not.toBeVisible()
   await expect(open).toBeFocused()
   await openSample(page)
-  await page.getByRole('button', { name: 'Buka folder', exact: true }).click()
+  await page.getByRole('button', { name: 'Pilih proyek', exact: true }).click()
   await page.getByRole('button', { name: 'Batal', exact: true }).click()
   await expect(page.locator('.context-eyebrow')).toHaveText('loka-site')
 })
@@ -56,6 +56,7 @@ test('browse nested directories, filter, read and report binary error', async ({
   await evidence(page, 'workspace_web-preview_id_error')
   await page.getByRole('button', { name: 'Tutup pesan kesalahan' }).click()
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
+  await page.getByRole('button', { name: 'Buka navigasi' }).click()
   await page.getByRole('button', { name: 'Ciutkan navigasi' }).click()
   await page.setViewportSize({ width: 1000, height: 760 })
   await evidence(page, 'workspace_web-preview_id_collapsed')
@@ -118,4 +119,88 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   expect(box!.y + box!.height).toBeLessThanOrEqual(640)
   await expect(page.getByRole('textbox', { name: 'Message draft' })).toBeVisible()
   await evidence(page, 'chat-shell_web-preview_en_draft-compact')
+})
+
+test('floating panels reserve space, resize by pointer and keyboard, fold independently and preserve the draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const composer = page.locator('.composer-box')
+  const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+  await draft.fill('Jangan hilangkan draf ini.')
+  const initial = (await composer.boundingBox())!
+  const left = page.locator('.left-toggle')
+  await left.click()
+  await expect(left).toHaveAttribute('aria-expanded', 'true')
+  const right = page.locator('.right-toggle')
+  await right.click()
+  await expect(right).toHaveAttribute('aria-expanded', 'true')
+  const handle = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
+  const old = Number(await handle.getAttribute('aria-valuenow'))
+  const box = (await handle.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 48, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect(handle).toHaveAttribute('aria-valuenow', String(old + 48))
+  await handle.focus()
+  await page.keyboard.press('Home')
+  await expect(handle).toHaveAttribute('aria-valuenow', '180')
+  await page.keyboard.press('Escape')
+  await expect(left).toBeFocused()
+  await expect(left).toHaveAttribute('aria-expanded', 'false')
+  await expect(right).toHaveAttribute('aria-expanded', 'true')
+  const rightHandle = page.getByRole('separator', { name: 'Ukuran panel konteks' })
+  const rightWidth = Number(await rightHandle.getAttribute('aria-valuenow'))
+  await rightHandle.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(rightHandle).toHaveAttribute('aria-valuenow', String(rightWidth + 10))
+  await page.keyboard.press('ArrowRight')
+  await expect(rightHandle).toHaveAttribute('aria-valuenow', String(rightWidth))
+  await expect(draft).toHaveValue('Jangan hilangkan draf ini.')
+  await page.getByRole('button', { name: 'Buka navigasi', exact: true }).click()
+  await page.getByRole('separator', { name: 'Ukuran panel navigasi' }).dblclick()
+  await page.setViewportSize({ width: 900, height: 640 })
+  const narrowLeft = page.getByRole('separator', { name: 'Ukuran panel navigasi' })
+  const narrowRight = page.getByRole('separator', { name: 'Ukuran panel konteks' })
+  const beforeLeft = Number(await narrowLeft.getAttribute('aria-valuenow'))
+  const beforeRight = Number(await narrowRight.getAttribute('aria-valuenow'))
+  await narrowLeft.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(narrowLeft).toHaveAttribute('aria-valuenow', String(beforeLeft - 10))
+  await expect(narrowRight).toHaveAttribute('aria-valuenow', String(beforeRight))
+  await page.keyboard.press('ArrowRight')
+  await expect(narrowLeft).toHaveAttribute('aria-valuenow', String(beforeLeft))
+  await expect(async () => {
+    const l = (await page.locator('.sidebar').boundingBox())!
+    const r = (await page.locator('.files-panel').boundingBox())!
+    const c = (await composer.boundingBox())!
+    expect(c.x).toBeGreaterThanOrEqual(l.x + l.width)
+    expect(c.x + c.width).toBeLessThanOrEqual(r.x)
+    expect(c.y + c.height).toBeLessThan(640)
+    expect(c.width).toBeLessThan(initial.width)
+  }).toPass()
+  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
+  expect(
+    (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+      .violations,
+  ).toEqual([])
+  await evidence(page, 'floating-panels_both-open_compact')
+})
+
+test('reduced motion disables folds; closing panels removes hidden controls from keyboard navigation', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const toggle = page.getByRole('button', { name: 'Buka panel berkas', exact: true })
+  await toggle.click()
+  expect(
+    await page.locator('.files-panel').evaluate((el) => getComputedStyle(el).transitionDuration),
+  ).toBe('0s')
+  await page.getByRole('button', { name: 'Tutup panel konteks' }).click()
+  await expect(toggle).toBeFocused()
+  await expect(page.locator('.files-panel')).toHaveAttribute('inert', '')
+  await expect(page.locator('.files-panel')).not.toBeVisible()
 })

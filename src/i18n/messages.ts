@@ -1,4 +1,19 @@
 const id = {
+  resizeNavigation: 'Ukuran panel navigasi',
+  resizeContext: 'Ukuran panel konteks',
+  sessions: 'SESI',
+  sessionsUnavailable: 'Riwayat sesi belum terhubung ke tampilan ini.',
+  thisComputer: 'Perangkat ini',
+  chooseProject: 'Pilih proyek',
+  localDraft: 'Draf tersimpan di memori saja',
+  contextPanel: 'Panel konteks',
+  changes: 'Perubahan',
+  projectPreview: 'Preview',
+  activity: 'Aktivitas',
+  projectsLabel: 'Proyek',
+  contextLabel: 'Konteks',
+  closeContext: 'Tutup panel konteks',
+
   mainNavigation: 'Navigasi utama',
   chat: 'Chat',
   terminal: 'Terminal',
@@ -101,6 +116,21 @@ const id = {
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
+  resizeNavigation: 'Navigation panel width',
+  resizeContext: 'Context panel width',
+  sessions: 'SESSIONS',
+  sessionsUnavailable: 'Session history is not connected to this view yet.',
+  thisComputer: 'This computer',
+  chooseProject: 'Choose project',
+  localDraft: 'Draft in memory only',
+  contextPanel: 'Context panel',
+  changes: 'Changes',
+  projectPreview: 'Preview',
+  activity: 'Activity',
+  projectsLabel: 'Projects',
+  contextLabel: 'Context',
+  closeContext: 'Close context panel',
+
   mainNavigation: 'Main navigation',
   chat: 'Chat',
   terminal: 'Terminal',

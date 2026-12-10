@@ -742,3 +742,24 @@ reports only,no new module/dependency/schema/lock/workflow/frontend files.
 Actual installed IPC/platform smoke/Windows ACL/native-memory-latency-copy/OS fault/
 panic diagnostics and release notices/SBOM gates remain. PR2 OPEN DRAFT,no merge/
 release/deploy. Final docs-only head will be revalidated separately.
+
+## UI revision 05 — floating paper-fold workspace (2026-12-09)
+
+Implemented the approved reference layout while retaining TRULEK colors and
+CHAT / TERMINAL / PENGATURAN navigation. Initial center stays blank. Independent
+bottom-left project navigation and bottom-right context panels start folded,
+reserve grid space when open, and resize by pointer or arrow/Home/End keys.
+Paper-fold transitions respect reduced motion; hidden controls are inert; Escape
+closes and restores focus. The bottom composer follows the remaining center width,
+with project/context above its local-memory draft. Project browsing/file reading
+reuse the existing bridge. Session history and Changes/Preview/Activity are honest
+unavailable placeholders; sending, attachments, model selection, Terminal and
+Settings remain disabled. No backend, IPC, dependencies or lockfiles changed.
+
+Verification: build/typecheck, lint, format, 14 unit tests, seven Playwright tests,
+ID/EN and compact-layout Axe checks, no remote runtime requests, npm license check,
+and npm audit (zero vulnerabilities) pass. Browser regression includes independent
+folds, draft retention, pointer/keyboard resize, opposite-panel stability after
+viewport clamping, 900×640 non-overlap, focus/inert and reduced motion. Screenshots
+were captured locally and reviewed; they are synthetic web-preview evidence, not
+native desktop or live-agent proof. Native/manual release gates remain unchanged.

@@ -24,7 +24,7 @@ function bridge(): WorkspaceBridge {
 }
 
 describe('workspace flow', () => {
-  it('keeps the initial center empty with folder access in the sidebar', async () => {
+  it('keeps the initial center empty with folder access in the composer and panels folded', async () => {
     const api = bridge()
     const { container } = render(<App bridge={api} />)
     await waitFor(() =>
@@ -32,8 +32,9 @@ describe('workspace flow', () => {
     )
     expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
     expect(
-      screen.getByRole('button', { name: 'Buka folder proyek' }).closest('aside'),
+      screen.getByRole('button', { name: 'Buka folder proyek' }).closest('.composer-box'),
     ).not.toBeNull()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   })
   it('accepts a local draft without sending or inventing an agent response', async () => {
     const api = bridge()
@@ -69,7 +70,7 @@ describe('workspace flow', () => {
     await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
     await screen.findByRole('button', { name: 'README.md' })
     vi.mocked(api.pickWorkspace).mockResolvedValue(null)
-    await user.click(screen.getByRole('button', { name: 'Buka folder' }))
+    await user.click(screen.getByRole('button', { name: 'Pilih proyek' }))
     expect(document.querySelector('.context-eyebrow')).toHaveTextContent('loka-site')
   })
   it('maps safe error codes, never prints raw native errors or secrets', async () => {
@@ -92,6 +93,7 @@ describe('workspace flow', () => {
       lastProjectId: project.id,
     })
     render(<App bridge={api} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Open files panel' }))
     expect(await screen.findByRole('button', { name: 'README.md' })).toBeVisible()
     expect(api.activateRecent).toHaveBeenCalledWith(project.id)
     expect(document.documentElement.lang).toBe('en')
@@ -117,5 +119,30 @@ describe('workspace flow', () => {
     render(<App bridge={api} />)
     expect(await screen.findByRole('button', { name: 'Buka folder proyek' })).toBeDisabled()
     expect(api.pickWorkspace).not.toHaveBeenCalled()
+  })
+  it('opens independent panels, resizes with keyboard, and restores focus on Escape without losing a draft', async () => {
+    const user = userEvent.setup()
+    render(<App bridge={bridge()} />)
+    await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Draf tetap ada')
+    const left = screen.getByRole('button', { name: 'Buka navigasi' })
+    const right = screen.getByRole('button', { name: 'Buka panel berkas' })
+    expect(left).toHaveAttribute('aria-expanded', 'false')
+    await user.click(left)
+    await user.click(right)
+    const resize = screen.getByRole('separator', { name: 'Ukuran panel navigasi' })
+    const width = Number(resize.getAttribute('aria-valuenow'))
+    resize.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(Number(resize.getAttribute('aria-valuenow'))).toBe(width + 10)
+    await user.keyboard('{Home}')
+    expect(resize).toHaveAttribute('aria-valuenow', '180')
+    await user.keyboard('{Escape}')
+    expect(left).toHaveFocus()
+    expect(left).toHaveAttribute('aria-expanded', 'false')
+    expect(right).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Draf tetap ada')
+    expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: /Preview/ })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeDisabled()
   })
 })
