@@ -17,6 +17,7 @@ fn main() {
             "credential_policy",
             "replace_provider_key",
             "delete_provider_key",
+            "fetch_provider_models",
             "pending_turns",
             "start_turn",
             "stop_turn",

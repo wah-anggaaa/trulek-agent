@@ -443,5 +443,18 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Remove HTTP fixture's connect-before-100ms assumption; synchronize real-request cancellation/revocation and cover pre-connect expiry; product deadlines unchanged.
 - [x] Local unit51/browser29/SQL23, build/typecheck/lint/format/diff/licenses pass.
 - [x] Three R18 screenshots uploaded to existing Drive trulek-ss; synthetic credential captures explicitly labelled (links in progress.md).
-- [ ] Final-head canonical Rust/native/CI gate: consult PR2 exact-head checks before merge; failed e078479/CI48561837486 is not accepted evidence.
+- [x] R18 final d57ca3c / CI48563412268 ALL5 SUCCESS; PR2 merged as 31e3f39 after audit. Failed e078479/CI48561837486 was not used as passing evidence.
 - [ ] Installed-native/manual/live/security/compliance release checks remain deferred, not passed; no release/deploy approval.
+
+## R19 — provider model catalog
+
+- [x] User-facing API Key labels, Provider → Key → Fetch → Model flow in ID/EN.
+- [x] Explicit fetch uses saved key and returns real provider IDs only; no fake production catalog/auto-request/retry.
+- [x] Empty/error/loading states, sorted/deduplicated options, manual ID fallback and explicit config save.
+- [x] Narrow fixed-preset native command/ACL/manifest; Windows catalog-only read separate from disabled inference.
+- [x] Fixed HTTPS GET, no conversation, redirect/proxy/retry/decompression disabled; response/row/ID bounds and safe errors.
+- [x] Fixed pool/one admission/deadline/epoch/shutdown/retained ownership; tests cover stalled native operation and cooperative cancellation.
+- [x] Local unit57/browser29/SQL23/build/typecheck/lint/format/diff/licenses/npm audit pass; four labelled screenshots in Drive.
+- [ ] Follow-up exact-head Rust/native canonical fmt/tests/strict Clippy/audit/packages CI gate; consult follow-up PR evidence.
+- [ ] Actual provider-key/catalog/installed-native manual validation remains unperformed (no real key/provider host access).
+- [ ] Linux catalog/key management, live inference/tools/terminal and release security/manual/notices/compliance gates remain incomplete.

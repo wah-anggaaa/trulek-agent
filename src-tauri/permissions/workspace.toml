@@ -18,5 +18,5 @@ commands.allow = ["provider_status", "set_provider_config", "clear_provider_conf
 
 [[permission]]
 identifier = "credential-management"
-description = "Fixed-preset write/delete-only OS credential management. No key readback or live transport activation. Windows only; Linux fails closed."
-commands.allow = ["credential_policy", "replace_provider_key", "delete_provider_key"]
+description = "Fixed-preset write/delete-only OS credential management. Fixed GET /models using a saved key; no key readback or inference activation. Windows only; Linux fails closed."
+commands.allow = ["credential_policy", "replace_provider_key", "delete_provider_key", "fetch_provider_models"]

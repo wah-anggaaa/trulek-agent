@@ -1,5 +1,7 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+> **Current R19 policy:** Windows saved-key reads are now allowed only for explicit fixed-origin model catalog requests. Inference reads and DisabledTransport remain closed; Linux stays gated. Older write/delete-only/no-network descriptions below are historical checkpoints.
+
 Latest R17: desktop now uses ManagementCredentialStore + DisabledTransport.
 Only Windows credential write/delete is enabled; reads and inference remain
 unavailable everywhere. Linux management is disabled pending DBus/prompt review.
@@ -1625,3 +1627,45 @@ canonical Rust fmt/tests/Clippy/native evidence must come from final-head CI.
 PR2 records the final checks/merge result. Screenshots and honest synthetic labels
 are linked in progress.md. Merge authorization is not live activation or release
 authorization; installed-native smoke remains mandatory before release.
+
+### R19 — explicit provider model catalog
+
+`fetch_provider_models(preset)` is registered in the local-main capability,
+build manifest and invoke handler. Only fixed OpenAI/DeepSeek presets are accepted;
+no key, URL, headers, timeout, path, model or activation flag enters this command.
+The saved Windows key is resolved backend-side with a separate default-deny
+`read_for_models` store permission, never the inference `read()` path. Windows
+CredRead bounds/null checks and zeroizing ownership are reused; Linux returns
+unavailable before native access. No plaintext/env/browser/SQLite fallback.
+
+Explicit GET only to `https://api.openai.com/v1/models` or
+`https://api.deepseek.com/v1/models`; no conversation payload. The client disables
+proxies, redirects, retries, referer and decompression and uses sensitive auth
+headers. The request shares the four-slot HTTP pool; native read/client/DNS/TLS/
+runtime teardown stay on that worker. Each coordinator allows one catalog job
+until actual exit, including after a caller's 15-second deadline. Controls retain
+epoch/shutdown/ownership; key/config mutations revoke old jobs, and shutdown/Stop
+never wait for an OS read. A stuck OS read may retain a slot/management gate;
+there is no forced native cancellation or universal latency/copy certification.
+
+Only application/json without content-encoding is accepted. Accumulation is
+limited to 1 MiB, up to 1024 catalog rows, valid model IDs <=128 bytes; output is
+sorted/deduplicated. Unsupported IDs are omitted, malformed shapes rejected.
+401/403,429,redirect,network/protocol/size failures map to stable codes, never raw
+response bodies. No persistence, automatic retry, automatic selection, model
+capability claim or inference activation. Catalog endpoints can list non-chat
+models; fetching one is not proof that chat/tools are supported or billable
+inference will succeed. Actual provider access/manual installed-app validation
+is not claimed: loopback tests and synthetic IPC only; this workspace cannot
+reach provider hosts and no user API key was used.
+
+UI labels are API Key/Save API Key/Delete API Key in both locales; flow is
+Provider → API Key → Fetch models → select or enter Model ID → explicitly save.
+Key save != catalog success != live readiness. Empty/loading/auth/error states,
+fresh capability checks, single-request admission, safe errors, stale unmount/
+provider/key-generation guards and manual model-ID fallback are covered.
+
+Local evidence: unit57/browser29/SQL23, build/typecheck/lint/format/diff/licenses
+and npm audit (zero vulnerabilities) pass. Rust canonical fmt/tests/strict Clippy,
+isolated native catalog read, audit and packages await this follow-up's CI.
+Four R19 ID/EN screenshots uploaded to existing Drive trulek-ss (progress.md).

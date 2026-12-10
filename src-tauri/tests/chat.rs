@@ -3052,6 +3052,105 @@ mod coordinator_boundary {
         assert_eq!(backend.0.lock().unwrap().writes, 2);
     }
     #[test]
+    fn catalog_permission_is_separate_from_inference_read_and_never_mutates_chat() {
+        let (temp, mut db) = store();
+        let session = db
+            .create_session(None, "catalog", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let backend = Store::seeded();
+        let c = Arc::new(
+            Coordinator::open(
+                &temp.path().join("chat.db"),
+                backend.clone(),
+                DisabledTransport,
+            )
+            .unwrap(),
+        );
+        c.set_config(config()).unwrap();
+        assert_eq!(
+            c.fetch_models(ProviderPreset::OpenAi).unwrap_err().code,
+            "credential_unavailable"
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, 0);
+        assert!(!c.status().unwrap().live_enabled);
+        assert_eq!(c.status().unwrap().config.unwrap(), config());
+        assert_eq!(c.status().unwrap().pending_tickets, 0);
+        assert!(db.list_turns(&session.id, 0).unwrap().is_empty());
+    }
+    #[test]
+    fn catalog_native_stall_retains_admission_and_owner_but_shutdown_never_waits() {
+        use std::thread;
+        struct CatalogStore {
+            ready: mpsc::SyncSender<()>,
+            release: Mutex<mpsc::Receiver<()>>,
+        }
+        impl CredentialStore for CatalogStore {
+            fn read(&self, _: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
+                panic!("inference read forbidden")
+            }
+            fn read_for_models(
+                &self,
+                _: CredentialTarget,
+            ) -> Result<Option<Vec<u8>>, CredentialError> {
+                self.ready.send(()).unwrap();
+                self.release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(wait_bound())
+                    .unwrap();
+                Err(CredentialError::Denied)
+            }
+            fn replace(&self, _: CredentialTarget, _: &Secret) -> Result<(), CredentialError> {
+                panic!("unexpected write")
+            }
+            fn delete(&self, _: CredentialTarget) -> Result<(), CredentialError> {
+                panic!("unexpected delete")
+            }
+        }
+        let (temp, _db) = store();
+        let path = temp.path().join("chat.db");
+        let (tx, ready) = mpsc::sync_channel(1);
+        let (release, rx) = mpsc::sync_channel(1);
+        let c = Arc::new(
+            Coordinator::open(
+                &path,
+                CatalogStore {
+                    ready: tx,
+                    release: Mutex::new(rx),
+                },
+                DisabledTransport,
+            )
+            .unwrap(),
+        );
+        let other = c.clone();
+        let caller = thread::spawn(move || other.fetch_models(ProviderPreset::OpenAi));
+        ready.recv_timeout(wait_bound()).unwrap();
+        let at = std::time::Instant::now();
+        assert_eq!(
+            c.fetch_models(ProviderPreset::OpenAi).unwrap_err().code,
+            "busy"
+        );
+        c.shutdown().unwrap();
+        assert_eq!(caller.join().unwrap().unwrap_err().code, "cancelled");
+        assert!(at.elapsed() < Duration::from_millis(900));
+        drop(c);
+        assert!(
+            matches!(Coordinator::open(&path, Store::default(), DisabledTransport), Err(e) if e.code == "busy")
+        );
+        release.send(()).unwrap();
+        let until = std::time::Instant::now() + wait_bound();
+        loop {
+            match Coordinator::open(&path, Store::default(), DisabledTransport) {
+                Ok(_) => break,
+                Err(e) => {
+                    assert_eq!(e.code, "busy");
+                    assert!(std::time::Instant::now() < until);
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+    }
+    #[test]
     fn native_acl_registration_remains_local_narrow_and_transport_disabled() {
         let cap: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
@@ -3072,6 +3171,7 @@ mod coordinator_boundary {
             "credential_policy",
             "replace_provider_key",
             "delete_provider_key",
+            "fetch_provider_models",
             "pending_turns",
             "start_turn",
             "stop_turn",

@@ -671,7 +671,7 @@ for (const width of [900, 1568]) {
         })
         .click()
       await expect(modal.getByRole('status')).toContainText(
-        en ? 'does not delete credentials' : 'tidak menghapus kredensial',
+        en ? 'Saved API keys are not deleted' : 'API key tersimpan tidak dihapus',
       )
       await expect(model).toHaveValue('')
       await page.keyboard.press('Escape')
@@ -912,7 +912,16 @@ for (const width of [900, 1568]) {
       })
       await page.addInitScript(
         ({ locale }) => {
-          const state = { writes: 0, deletes: 0, fail: false, preset: '', enabled: true }
+          const state = {
+            writes: 0,
+            deletes: 0,
+            fetches: 0,
+            modelFail: false,
+            modelEmpty: false,
+            fail: false,
+            preset: '',
+            enabled: true,
+          }
           Reflect.set(window, 'credentialContractTest', state)
           Reflect.set(window, 'isTauri', true)
           Reflect.set(window, '__TAURI_INTERNALS__', {
@@ -933,6 +942,11 @@ for (const width of [900, 1568]) {
                     recoveredTurns: 0,
                     pendingTickets: 0,
                   }
+                case 'fetch_provider_models':
+                  state.fetches++
+                  if (state.modelFail)
+                    throw { code: 'provider_auth', message: 'RAW_MODEL_ERROR_MUST_NOT_RENDER' }
+                  return state.modelEmpty ? [] : ['deepseek-chat', 'deepseek-reasoner']
                 case 'credential_policy':
                   return {
                     enabled: state.enabled,
@@ -964,7 +978,7 @@ for (const width of [900, 1568]) {
         .getByRole('dialog')
         .getByRole('button', { name: 'Provider & Model', exact: true })
         .click()
-      const input = page.getByLabel('API key', { exact: true })
+      const input = page.getByLabel('API Key', { exact: true })
       await expect(input).toBeEnabled()
       await input.fill('synthetic-browser-contract-only')
       await page.keyboard.press('Escape')
@@ -978,7 +992,7 @@ for (const width of [900, 1568]) {
       await input.fill('synthetic-os-write')
       await page
         .getByRole('button', {
-          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          name: locale === 'id' ? 'Simpan API Key' : 'Save API Key',
           exact: true,
         })
         .click()
@@ -986,13 +1000,47 @@ for (const width of [900, 1568]) {
       await expect(page.locator('.credential-controls [role="status"]')).toContainText(
         locale === 'id' ? 'chat live tetap nonaktif' : 'live chat remains disabled',
       )
+      const fetchModels = page.getByRole('button', {
+        name: locale === 'id' ? 'Ambil daftar model' : 'Fetch models',
+        exact: true,
+      })
+      expect(await page.evaluate(() => Reflect.get(window, 'credentialContractTest').fetches)).toBe(
+        0,
+      )
+      await fetchModels.click()
+      const modelList = page.getByRole('combobox', {
+        name: locale === 'id' ? 'Model tersedia' : 'Available models',
+      })
+      await expect(modelList).toBeEnabled()
+      await modelList.selectOption('deepseek-chat')
+      await expect(
+        page.getByRole('textbox', { name: locale === 'id' ? 'ID model' : 'Model ID' }),
+      ).toHaveValue('deepseek-chat')
+      await expect(page.locator('body')).not.toContainText('Kredensial OS')
+      await expect(page.locator('body')).not.toContainText('OS credentials')
+      await page.evaluate(() => {
+        Reflect.get(window, 'credentialContractTest').modelFail = true
+      })
+      await fetchModels.click()
+      await expect(page.locator('.model-catalog [role="alert"]')).toBeVisible()
+      await expect(modelList).toHaveCount(0)
+      await expect(page.locator('body')).not.toContainText('RAW_MODEL_ERROR_MUST_NOT_RENDER')
+      await page.evaluate(() => {
+        const s = Reflect.get(window, 'credentialContractTest')
+        s.modelFail = false
+        s.modelEmpty = true
+      })
+      await fetchModels.click()
+      await expect(page.locator('.model-catalog [role="status"]')).toContainText(
+        locale === 'id' ? 'tidak mengembalikan' : 'no supported model',
+      )
       await input.fill('synthetic-rejected')
       await page.evaluate(() => {
         Reflect.get(window, 'credentialContractTest').fail = true
       })
       await page
         .getByRole('button', {
-          name: locale === 'id' ? 'Simpan API key ke OS' : 'Save API key to OS',
+          name: locale === 'id' ? 'Simpan API Key' : 'Save API Key',
           exact: true,
         })
         .click()
@@ -1001,7 +1049,7 @@ for (const width of [900, 1568]) {
       await expect(page.locator('body')).not.toContainText('RAW_ERROR_MUST_NOT_RENDER')
       await page
         .getByRole('button', {
-          name: locale === 'id' ? 'Hapus API key dari OS' : 'Delete API key from OS',
+          name: locale === 'id' ? 'Hapus API Key' : 'Delete API Key',
           exact: true,
         })
         .click()
@@ -1010,12 +1058,12 @@ for (const width of [900, 1568]) {
       )
       await page
         .getByRole('button', {
-          name: locale === 'id' ? 'Ya, hapus API key' : 'Yes, delete API key',
+          name: locale === 'id' ? 'Ya, hapus API Key' : 'Yes, delete API Key',
           exact: true,
         })
         .click()
       await expect(page.locator('.credential-controls [role="status"]')).toContainText(
-        locale === 'id' ? 'penghapusan' : 'deletion',
+        locale === 'id' ? 'Penghapusan' : 'deletion',
       )
       expect(
         (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
@@ -1030,7 +1078,7 @@ for (const width of [900, 1568]) {
       await page.locator('[aria-controls="settings-dialog"]').click()
       await expect(input).toBeDisabled()
       await expect(page.locator('.credential-controls')).toContainText(
-        locale === 'id' ? 'credential Linux' : 'Linux credential',
+        locale === 'id' ? 'API key di Linux' : 'API key storage on Linux',
       )
       await page.keyboard.press('Escape')
       await expect(

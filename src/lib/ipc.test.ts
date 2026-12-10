@@ -21,6 +21,7 @@ describe('IPC adapter contract (not native integration)', () => {
     await bridge.credentialPolicy()
     await bridge.replaceProviderKey('open_ai', 'synthetic-ipc-contract')
     await bridge.deleteProviderKey('deep_seek')
+    await bridge.fetchModels('deep_seek')
     await bridge.providerStatus()
     await bridge.setProviderConfig({ preset: 'deep_seek', model: 'model-id' })
     await bridge.clearProviderConfig()
@@ -47,6 +48,7 @@ describe('IPC adapter contract (not native integration)', () => {
       ['credential_policy'],
       ['replace_provider_key', { preset: 'open_ai', key: 'synthetic-ipc-contract' }],
       ['delete_provider_key', { preset: 'deep_seek' }],
+      ['fetch_provider_models', { preset: 'deep_seek' }],
       ['provider_status'],
       ['set_provider_config', { preset: 'deep_seek', model: 'model-id' }],
       ['clear_provider_config'],
@@ -65,6 +67,7 @@ describe('IPC adapter contract (not native integration)', () => {
     vi.stubEnv('VITE_ENABLE_PREVIEW_FIXTURES', '1')
     const bridge = await createBridge()
     expect(bridge.environment).toBe('unavailable')
+    await expect(bridge.fetchModels('open_ai')).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.pickWorkspace()).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.readText('any', 'secret')).rejects.toEqual({ code: 'unavailable' })
     await expect(bridge.providerStatus()).rejects.toEqual({ code: 'unavailable' })

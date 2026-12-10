@@ -89,6 +89,13 @@ pub(super) struct JobControl {
     abandoned: Arc<AtomicBool>,
 }
 impl JobControl {
+    pub(super) fn guarded(&self, revoked: Arc<AtomicBool>) -> Self {
+        Self {
+            request: self.request.guarded(revoked),
+            abandoned: self.abandoned.clone(),
+        }
+    }
+
     pub(super) fn check(&self) -> Result<(), Failure> {
         self.request.check()?;
         if self.abandoned.load(Ordering::Acquire) {

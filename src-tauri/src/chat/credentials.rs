@@ -121,6 +121,10 @@ impl CredentialTarget {
 /// errors in diagnostics. No automatic retry of an uncertain native write.
 pub trait CredentialStore: Send + Sync {
     fn read(&self, target: CredentialTarget) -> Result<Option<Vec<u8>>>;
+    /// Separate opt-in permission: GET /models only, never inference/readback IPC.
+    fn read_for_models(&self, _: CredentialTarget) -> Result<Option<Vec<u8>>> {
+        Err(CredentialError::Unavailable)
+    }
     fn replace(&self, target: CredentialTarget, secret: &Secret) -> Result<()>;
     fn delete(&self, target: CredentialTarget) -> Result<()>;
 }
@@ -201,13 +205,31 @@ impl<S: CredentialStore> CredentialVault<S> {
     /// resolve reads actual store state;no retry or cached success is implied.
     /// Other vaults/external edits/low-level SQLite writes do not auto-notify us.
     pub fn resolve(&self, config: ProviderConfig) -> Result<Option<CredentialLease>> {
+        self.resolve_with(config, false)
+    }
+    pub(crate) fn resolve_models(&self, preset: ProviderPreset) -> Result<Option<CredentialLease>> {
+        // Placeholder metadata never sent as a model or persisted.
+        let config =
+            ProviderConfig::new(preset, "catalog").map_err(|_| CredentialError::Corrupt)?;
+        self.resolve_with(config, true)
+    }
+    fn resolve_with(
+        &self,
+        config: ProviderConfig,
+        models_only: bool,
+    ) -> Result<Option<CredentialLease>> {
         let generations = self
             .generations
             .lock()
             .map_err(|_| CredentialError::Storage)?;
         let revoked = generations[Self::index(config.preset())].clone();
         let target = CredentialTarget::for_preset(config.preset());
-        match self.store.read(target)? {
+        let bytes = if models_only {
+            self.store.read_for_models(target)?
+        } else {
+            self.store.read(target)?
+        };
+        match bytes {
             None => Ok(None),
             Some(bytes) => {
                 let secret = Secret::new(bytes).map_err(|_| CredentialError::Corrupt)?;

@@ -1,5 +1,5 @@
 //! Explicit OS-only adapter. Desktop uses only the write/delete management wrapper;
-//! full reads/inference and Linux management remain unregistered.
+//! catalog-only Windows reads are separate from disabled inference reads/Linux management.
 //! No shell commands,environment-key/file fallback,unlock prompts or key logging.
 use super::credentials::{CredentialError, CredentialStore, CredentialTarget, Secret};
 use std::sync::Mutex;
@@ -56,6 +56,17 @@ pub fn management_secret(key: String) -> Result<Secret, CredentialError> {
     Ok(secret)
 }
 impl CredentialStore for ManagementCredentialStore {
+    fn read_for_models(
+        &self,
+        target: CredentialTarget,
+    ) -> Result<Option<Vec<u8>>, CredentialError> {
+        if !management_policy().enabled {
+            return Err(CredentialError::Unavailable);
+        }
+        // Windows bounded native read, used only by the fixed GET /models path.
+        // Inference read() below remains unavailable; Linux stays gated.
+        OsCredentialStore.read(target)
+    }
     fn read(&self, _: CredentialTarget) -> Result<Option<Vec<u8>>, CredentialError> {
         Err(CredentialError::Unavailable)
     }
@@ -325,6 +336,10 @@ mod tests {
                 Err(CredentialError::Unavailable)
             );
             assert_eq!(store.delete(target), Err(CredentialError::Unavailable));
+            assert_eq!(
+                store.read_for_models(target),
+                Err(CredentialError::Unavailable)
+            );
         }
     }
     #[test]
@@ -377,8 +392,13 @@ mod tests {
                 management.read(target).unwrap_err(),
                 CredentialError::Unavailable
             );
+            assert_eq!(
+                management.read_for_models(target).unwrap().unwrap(),
+                b"synthetic-management-ci"
+            );
             management.delete(target).unwrap();
             management.delete(target).unwrap();
+            assert!(management.read_for_models(target).unwrap().is_none());
             assert!(store.read(target).unwrap().is_none());
         }
     }
