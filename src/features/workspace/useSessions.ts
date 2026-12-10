@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   errorCode,
   validSessionTitle,
@@ -30,6 +30,8 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
   const currentScope = useRef(scope)
   const listRequest = useRef(0)
   const historyRequest = useRef(0)
+  // Completed live turns may be ahead of a fetched page; never page from UI rows.
+  const historyCursor = useRef(0)
   const creating = useRef(false)
   const sessionOffset = useRef(0)
   const [createBusy, setCreateBusy] = useState(false)
@@ -202,18 +204,17 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
       historyLimited: false,
     }))
     try {
-      const after = more ? (view.turns.at(-1)?.ordinal ?? 0) : 0
+      const after = more ? historyCursor.current : 0
       const rows = await bridge.listTurns(next.id, after)
       if (currentScope.current !== scope || token !== historyRequest.current) return
+      historyCursor.current = rows.at(-1)?.ordinal ?? after
       setData((old) => ({
         ...old,
         ...boundedHistory(
-          more
-            ? [
-                ...old.turns,
-                ...rows.filter((t) => !old.turns.some((existing) => existing.id === t.id)),
-              ]
-            : rows,
+          [
+            ...old.turns,
+            ...rows.filter((t) => !old.turns.some((existing) => existing.id === t.id)),
+          ].sort((a, b) => a.ordinal - b.ordinal),
         ),
         hasMoreTurns: rows.length > 0,
       }))
@@ -236,7 +237,23 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
     setHistoryError(null)
     setHistoryBusy(false)
   }
+  const acceptTurn = useCallback((turn: Turn) => {
+    setData((old) => {
+      if (old.selected?.id !== turn.sessionId) return old
+      const exists = old.turns.some((row) => row.id === turn.id)
+      return {
+        ...old,
+        ...boundedHistory(
+          (exists
+            ? old.turns.map((row) => (row.id === turn.id ? turn : row))
+            : [...old.turns, turn]
+          ).sort((a, b) => a.ordinal - b.ordinal),
+        ),
+      }
+    })
+  }, [])
   return {
+    acceptTurn,
     ...view,
     listBusy:
       bridge.environment !== 'unavailable' && (data.scope !== scope || listBusy || createBusy),

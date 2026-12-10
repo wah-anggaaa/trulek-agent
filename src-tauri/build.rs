@@ -14,6 +14,7 @@ fn main() {
             "provider_status",
             "set_provider_config",
             "clear_provider_config",
+            "pending_turns",
             "start_turn",
             "stop_turn",
             "poll_turn",

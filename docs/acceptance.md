@@ -406,3 +406,18 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Source a4460b2/CI48548984213 ALL5 SUCCESS, including Windows pinned audit-tool build, dependency audit, NSIS packaging, artifacts and lock guards. Evidence is for that source, not a later docs-only run.
 - [x] Local build/typecheck/lint/format, unit29/browser23/SQL23/diff pass; no local Cargo test pass claimed.
 - [ ] Exact original CI interleaving unproven; installed-native/live credential/transport/release gates unchanged.
+
+## Backend + frontend turn-control integration — R16
+
+- [x] Typed native start/poll/Stop/ack bridge and renderer lifecycle UI.
+- [x] Add bounded non-draining/non-secret pending-ticket discovery in coordinator/IPC/ACL + recovery consumer.
+- [x] Explicit native-policy-revalidated Send; single renderer admission; preview/disabled production stay closed.
+- [x] Input/output/event bounds, foreign/duplicate filtering, plain text and authoritative result reconciliation.
+- [x] Stop retains ticket until completion; poll/ack retry never resends a prompt; uncertain start discovers tickets.
+- [x] Recover pending tickets after renderer remount; do not claim durable tickets across backend restart.
+- [x] Session isolation, newer draft preservation, stale Stop reply protection and global retry access.
+- [x] Live completions survive older history replies; independent history cursor never skips unread pages.
+- [x] Local build/typecheck/lint/format/diff, unit44/browser25/SQL23/licenses pass.
+- [ ] Current-source canonical Rust fmt/tests/Clippy and Windows/Linux native CI pending at publication (no local Cargo).
+- [ ] Real credential entry/transport activation/live send/installed-native IPC/manual smoke remain incomplete.
+- [ ] Full coding tools/terminal and outstanding platform/security/compliance release gates remain incomplete.

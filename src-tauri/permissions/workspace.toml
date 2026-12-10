@@ -13,4 +13,4 @@ commands.allow = ["create_session", "list_sessions", "list_turns"]
 [[permission]]
 identifier = "chat-turn-control"
 description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Production transport disabled; no secret, custom URL, filesystem or tool arguments."
-commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]
+commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "pending_turns", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]

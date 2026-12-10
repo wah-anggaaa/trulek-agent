@@ -1,4 +1,23 @@
 const id = {
+  currentTurn: 'Giliran saat ini',
+  startingTurn: 'Meminta giliran…',
+  streaming: 'Menerima respons…',
+  stopTurn: 'Hentikan respons',
+  stopWaiting: 'Stop diminta; menunggu backend selesai',
+  otherSessionTurn: 'Giliran sesi lain masih dipantau',
+  resumeTurn: 'Lanjutkan pemantauan',
+  retryAck: 'Konfirmasi hasil lagi',
+  sendAttempt: 'Kirim ke provider; koneksi belum diverifikasi',
+  error_provider_auth: 'Kredensial provider tidak tersedia atau ditolak.',
+  error_provider_rate_limit: 'Batas permintaan provider tercapai. Tidak dikirim ulang otomatis.',
+  error_provider_io: 'Koneksi provider terputus. Periksa riwayat sebelum mengirim ulang.',
+  error_provider_protocol: 'Respons provider tidak didukung atau tidak lengkap.',
+  error_timeout: 'Batas waktu tercapai. Periksa hasil dan riwayat sebelum mengirim ulang.',
+  error_cancelled: 'Giliran dibatalkan.',
+  error_output_limit: 'Batas keluaran tercapai. Periksa hasil tersimpan.',
+  error_backend_cleanup_failed:
+    'Penyelesaian backend belum dapat dikonfirmasi. Jangan mengirim ulang otomatis.',
+
   generalSettings: 'Umum',
   providerSettings: 'Provider & Model',
   connectionSettings: 'Koneksi & Keamanan',
@@ -73,7 +92,8 @@ const id = {
   error_invalid_state: 'Status data berubah. Muat ulang sebelum mencoba lagi.',
   error_backend_closed: 'Backend sudah ditutup. Buka ulang aplikasi untuk melanjutkan.',
   error_backend_failed: 'Operasi backend gagal. Muat ulang status dan coba lagi.',
-  error_provider_unavailable: 'Koneksi provider belum tersedia. Tidak ada pesan yang dikirim.',
+  error_provider_unavailable:
+    'Koneksi provider belum tersedia. Periksa hasil tersimpan sebelum mencoba lagi.',
   resizeNavigation: 'Ukuran panel navigasi',
   resizeContext: 'Ukuran panel konteks',
   sessions: 'SESI',
@@ -193,6 +213,24 @@ const id = {
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
+  currentTurn: 'Current turn',
+  startingTurn: 'Requesting turn…',
+  streaming: 'Receiving response…',
+  stopTurn: 'Stop response',
+  stopWaiting: 'Stop requested; waiting for backend completion',
+  otherSessionTurn: 'Monitoring a turn in another session',
+  resumeTurn: 'Resume monitoring',
+  retryAck: 'Acknowledge result again',
+  sendAttempt: 'Send to provider; connection not verified',
+  error_provider_auth: 'Provider credentials are unavailable or were rejected.',
+  error_provider_rate_limit: 'Provider rate limit reached. No automatic resend.',
+  error_provider_io: 'Provider connection interrupted. Check history before resending.',
+  error_provider_protocol: 'Provider response is unsupported or incomplete.',
+  error_timeout: 'Time limit reached. Check the result and history before resending.',
+  error_cancelled: 'Turn cancelled.',
+  error_output_limit: 'Output limit reached. Check the saved result.',
+  error_backend_cleanup_failed:
+    'Backend cleanup could not be confirmed. Do not automatically resend.',
   generalSettings: 'General',
   providerSettings: 'Provider & Model',
   connectionSettings: 'Connection & Security',
@@ -267,7 +305,8 @@ const en: Record<MessageKey, string> = {
   error_invalid_state: 'Data state changed. Refresh before trying again.',
   error_backend_closed: 'The backend is closed. Reopen the app to continue.',
   error_backend_failed: 'The backend operation failed. Refresh the status and try again.',
-  error_provider_unavailable: 'The provider connection is unavailable. No message was sent.',
+  error_provider_unavailable:
+    'The provider connection is unavailable. Check saved results before trying again.',
   resizeNavigation: 'Navigation panel width',
   resizeContext: 'Context panel width',
   sessions: 'SESSIONS',

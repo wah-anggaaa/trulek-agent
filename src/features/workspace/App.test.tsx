@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
@@ -8,6 +8,11 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    startTurn: vi.fn().mockRejectedValue({ code: 'provider_unavailable' }),
+    pollTurn: vi.fn(),
+    stopTurn: vi.fn().mockResolvedValue(false),
+    acknowledgeTurn: vi.fn().mockResolvedValue(undefined),
+    pendingTurns: vi.fn().mockResolvedValue([]),
     snapshot: vi.fn().mockResolvedValue({ locale: 'id', projects: [], lastProjectId: null }),
     pickWorkspace: vi.fn().mockResolvedValue(project),
     activateRecent: vi.fn().mockResolvedValue(project),
@@ -294,9 +299,12 @@ describe('workspace flow', () => {
       recoveredTurns: 0,
       pendingTickets: 0,
     }
-    vi.mocked(api.providerStatus)
-      .mockResolvedValueOnce({ ...base, config: { preset: 'deep_seek', model: 'model-old' } })
-      .mockResolvedValue({ ...base, config: null })
+    vi.mocked(api.providerStatus).mockImplementation(async () => ({
+      ...base,
+      config: vi.mocked(api.clearProviderConfig).mock.calls.length
+        ? null
+        : { preset: 'deep_seek' as const, model: 'model-old' },
+    }))
     const user = userEvent.setup()
     render(<App bridge={api} />)
     await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
@@ -418,5 +426,73 @@ describe('workspace flow', () => {
     await user.click(screen.getByRole('button', { name: 'Bermasalah' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Preferensi lokal')
     expect(screen.getByRole('button', { name: 'Muat ulang riwayat' })).toBeEnabled()
+  })
+  it('wires the send/Stop/result UI to injected native tickets without rendering HTML or clearing a newer draft', async () => {
+    const api = bridge()
+    vi.mocked(api.providerStatus).mockResolvedValue({
+      config: { preset: 'open_ai', model: 'test-model' },
+      liveEnabled: true,
+      blocked: false,
+      closed: false,
+      pendingTickets: 0,
+      recoveredTurns: 0,
+    })
+    vi.mocked(api.listSessions).mockResolvedValue([
+      {
+        id: 's1',
+        title: 'Chat test',
+        projectId: null,
+        locale: 'id',
+        backend: 'text',
+        accessMode: 'read_only',
+      },
+    ])
+    let accepted!: (value: { sessionId: string; turnId: string }) => void
+    vi.mocked(api.startTurn).mockReturnValue(
+      new Promise((resolve) => {
+        accepted = resolve
+      }),
+    )
+    let finish!: (value: Awaited<ReturnType<WorkspaceBridge['pollTurn']>>) => void
+    vi.mocked(api.pollTurn).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const user = userEvent.setup()
+    const { container } = render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Chat test' }))
+    const draft = screen.getByRole('textbox', { name: 'Draf pesan' })
+    await user.type(draft, 'first prompt')
+    await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+    await user.type(draft, ' changed')
+    await act(async () => accepted({ sessionId: 's1', turnId: 't1' }))
+    expect(draft).toHaveValue('first prompt changed')
+    await user.click(await screen.findByRole('button', { name: 'Hentikan respons' }))
+    expect(api.stopTurn).toHaveBeenCalledWith({ sessionId: 's1', turnId: 't1' })
+    expect(screen.getByRole('button', { name: 'Hentikan respons' })).toBeVisible()
+    await act(async () =>
+      finish({
+        events: [],
+        outcome: {
+          status: 'finished',
+          turn: {
+            id: 't1',
+            sessionId: 's1',
+            ordinal: 1,
+            state: 'cancelled',
+            userText: 'first prompt',
+            assistantText: '<img src=x onerror=alert(1)>',
+            errorCode: 'cancelled',
+          },
+        },
+      }),
+    )
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeVisible()
+    expect(container.querySelector('.live-turn img')).toBeNull()
+    await waitFor(() => expect(api.acknowledgeTurn).toHaveBeenCalledTimes(1))
+    expect(api.startTurn).toHaveBeenCalledTimes(1)
+    expect(draft).toHaveValue('first prompt changed')
   })
 })

@@ -1409,3 +1409,22 @@ select {
 .session-scope option {
   background: var(--surface);
 }
+
+.composer-error {
+  color: #e6aa95;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 4px 14px;
+}
+.composer-error p {
+  margin: 0;
+}
+.turn-retry {
+  margin-top: 12px;
+}
+.live-turn .history-turn {
+  border-bottom: 0;
+}
+.stop-button {
+  color: var(--bg);
+}

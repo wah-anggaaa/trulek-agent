@@ -806,6 +806,14 @@ pub mod service {
             valid_id(turn_id)?;
             self.runtime.stop(session_id, turn_id)
         }
+        /// Recovery metadata only, bounded by MAX_TICKETS. Does not touch keys,
+        /// drain events, acknowledge results or infer worker completion.
+        pub fn pending_tickets(&self) -> Result<Vec<TurnTicket>> {
+            let pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            let mut tickets: Vec<_> = pending.values().map(|p| p.handle.ticket.clone()).collect();
+            tickets.sort_by(|a, b| a.turn_id.cmp(&b.turn_id));
+            Ok(tickets)
+        }
         /// Pull-based native delivery,no per-turn forwarding threads/unbounded
         /// webview push queue. At most4 tickets (INCLUDING completed-unacked),
         /// 64frames per ticket,32events per poll. History/result is authoritative.

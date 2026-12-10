@@ -207,6 +207,10 @@ async fn clear_provider_config(app: tauri::AppHandle) -> Result<()> {
     chat_task(app, |c| c.clear_config()).await
 }
 #[tauri::command]
+async fn pending_turns(app: tauri::AppHandle) -> Result<Vec<TurnTicket>> {
+    chat_task(app, |c| c.pending_tickets()).await
+}
+#[tauri::command]
 async fn start_turn(app: tauri::AppHandle, session_id: String, text: String) -> Result<TurnTicket> {
     chat_task(app, move |c| {
         c.start(&session_id, &text, std::time::Duration::from_secs(120))
@@ -316,6 +320,7 @@ pub fn run() {
             provider_status,
             set_provider_config,
             clear_provider_config,
+            pending_turns,
             start_turn,
             stop_turn,
             poll_turn,

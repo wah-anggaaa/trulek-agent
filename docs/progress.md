@@ -996,3 +996,38 @@ jobs SUCCESS** on source a4460b2, including artifact uploads and lock guards.
 This result is for that source, not a subsequent documentation-only run.
 Local build/typecheck/lint/format, unit29/browser23/SQL23/diff
 pass. Local Cargo remains absent. No live provider/secret IPC, merge/release/deploy.
+
+## R16 — work backend and frontend together: turn lifecycle
+
+Finished the renderer gap for existing native start/stop/poll/ack contracts and
+added bounded non-consuming pending-ticket discovery on both sides. Reviewed and
+retained the initial unfinished workspace draft, then fixed completion/history
+races, independent pagination cursors, pre-commit double admission, stale Stop
+replies and retry controls while another session/file is visible. New sessions
+remain blank; no onboarding copy or simulated production response was introduced.
+See backend.md for detailed contract, bounds and recovery limitations.
+
+**Local verified:** build/typecheck/lint/format/diff, 44 unit tests, 25 Chromium
+browser tests (including injected lifecycle + Axe at 900/1568px), SQL23 and license
+inventory. **Pending at source publication:** Rust canonical fmt/full tests/Clippy,
+Windows/Linux native validation via CI; local Cargo remains absent. Browser
+synthetic IPC is not installed-native/live-provider evidence. Production adapters
+remain unavailable/disabled and Send is not live. No merge/release/deploy.
+
+### Acceleration approach / next vertical slices
+
+1. Reuse backend primitives and pair each exposed command with UI + contract tests;
+   avoid another backend-only/frontend-only waterfall and do not rewrite working
+   shell/panels. This batch closes that gap for turn control/recovery.
+2. Secure credential management next: native boundary + replace/delete/status UI
+   together, keeping keys out of SQLite/browser persistence/logs, with uncertain
+   outcomes and OS-store latency/allocation reviewed before activation.
+3. Explicit live transport admission + honest provider checks + installed-native
+   end-to-end Send/stream/Stop; do not equate metadata or construction policy with
+   verified connectivity. Keep the disabled default until gates are demonstrated.
+4. Add coding tools/terminal as separate bounded vertical slices, not one huge
+   unauditable activation. Manual platform smoke/compliance stays before release.
+
+No calendar ETA is claimed from UI/fixture progress: remaining OS/security/live
+checks are material work. Run independent tests together and report completion
+per working slice; update these existing docs rather than creating new reports.

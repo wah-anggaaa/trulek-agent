@@ -729,3 +729,171 @@ for (const width of [900, 1568]) {
     await expect(page.locator('.session-row')).toHaveText('Tinjau struktur loka-site')
   })
 }
+
+// Browser-only injected native IPC contract. Not an installed Tauri app, provider
+// request or live response; this test seam is never shipped in application code.
+for (const width of [900, 1568]) {
+  test(`injected IPC turn lifecycle: streaming, session isolation, Stop and safe retry at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 890 })
+    await page.addInitScript(() => {
+      const state = {
+        starts: 0,
+        polls: 0,
+        acks: 0,
+        stops: 0,
+        active: false,
+        complete: false,
+        failPoll: true,
+        emitted: false,
+      }
+      Reflect.set(window, 'turnContractTest', state)
+      Reflect.set(window, 'isTauri', true)
+      Reflect.set(window, '__TAURI_INTERNALS__', {
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          const ticket = { sessionId: 's1', turnId: 't1' }
+          switch (command) {
+            case 'snapshot':
+              return { locale: 'id', projects: [], lastProjectId: null }
+            case 'provider_status':
+              return {
+                config: { preset: 'open_ai', model: 'synthetic-contract-model' },
+                liveEnabled: true,
+                blocked: false,
+                closed: false,
+                pendingTickets: state.active ? 1 : 0,
+                recoveredTurns: 0,
+              }
+            case 'pending_turns':
+              return state.active ? [ticket] : []
+            case 'list_sessions':
+              return ['s1', 's2'].map((id, index) => ({
+                id,
+                title: index ? 'Empty contract session' : 'Contract session',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              }))
+            case 'list_turns':
+              return []
+            case 'start_turn': {
+              if (args.sessionId !== 's1') throw { code: 'invalid_request' }
+              state.starts++
+              state.active = true
+              return ticket
+            }
+            case 'stop_turn':
+              state.stops++
+              return true
+            case 'poll_turn': {
+              state.polls++
+              if (state.failPoll) {
+                state.failPoll = false
+                throw { code: 'busy', message: 'RAW_CONTRACT_ERROR_MUST_NOT_RENDER' }
+              }
+              const events = state.emitted
+                ? []
+                : [
+                    {
+                      ...ticket,
+                      sequence: 1,
+                      kind: { type: 'text_delta', text: 'Synthetic contract partial' },
+                    },
+                    {
+                      ...ticket,
+                      sequence: 1,
+                      kind: { type: 'text_delta', text: 'DUPLICATE_MUST_NOT_RENDER' },
+                    },
+                    {
+                      sessionId: 's2',
+                      turnId: 'foreign',
+                      sequence: 99,
+                      kind: { type: 'text_delta', text: 'FOREIGN_MUST_NOT_RENDER' },
+                    },
+                  ]
+              state.emitted = true
+              return {
+                events,
+                outcome: state.complete
+                  ? {
+                      status: 'finished',
+                      turn: {
+                        id: 't1',
+                        sessionId: 's1',
+                        ordinal: 1,
+                        state: 'cancelled',
+                        userText: 'Synthetic contract prompt',
+                        assistantText: '<img src=x onerror=alert(1)> authoritative stored partial',
+                        errorCode: 'cancelled',
+                      },
+                    }
+                  : null,
+              }
+            }
+            case 'acknowledge_turn':
+              state.acks++
+              state.active = false
+              return
+            default:
+              throw { code: 'unavailable' }
+          }
+        },
+      })
+    })
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+    await draft.fill('Synthetic contract prompt')
+    await page.getByRole('button', { name: 'Kirim pesan' }).click()
+    await expect(draft).toHaveValue('')
+    await expect(page.getByRole('button', { name: 'Lanjutkan pemantauan' })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('RAW_CONTRACT_ERROR_MUST_NOT_RENDER')
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('.composer-error [role="alert"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Lanjutkan pemantauan' }).click()
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await expect(page.getByText('Synthetic contract partial', { exact: true })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('DUPLICATE_MUST_NOT_RENDER')
+    await expect(page.locator('body')).not.toContainText('FOREIGN_MUST_NOT_RENDER')
+    await draft.fill('Keep next draft')
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await expect(page.locator('#chat-availability')).toHaveText('Giliran sesi lain masih dipantau')
+    await page.getByRole('button', { name: 'Contract session', exact: true }).click()
+    await page.getByRole('button', { name: 'Hentikan respons' }).click()
+    await expect(page.getByRole('button', { name: 'Hentikan respons' })).toBeVisible()
+    await expect(page.locator('#chat-availability')).toHaveText(
+      'Stop diminta; menunggu backend selesai',
+    )
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    await page.evaluate(() => {
+      Reflect.get(window, 'turnContractTest').complete = true
+    })
+    await expect(
+      page.getByText('<img src=x onerror=alert(1)> authoritative stored partial', { exact: true }),
+    ).toBeVisible()
+    await expect(page.locator('.live-turn img')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Hentikan respons' })).toHaveCount(0)
+    await expect(draft).toHaveValue('Keep next draft')
+    const counts = await page.evaluate(() => {
+      const s = Reflect.get(window, 'turnContractTest')
+      return { starts: s.starts, stops: s.stops, acks: s.acks }
+    })
+    expect(counts).toEqual({ starts: 1, stops: 1, acks: 1 })
+    const baseline = await page.evaluate(() => ({
+      composer: document.querySelector('.composer-box')!.getBoundingClientRect().bottom,
+      panel: document.querySelector('.sidebar')!.getBoundingClientRect().bottom,
+    }))
+    expect(Math.abs(baseline.composer - baseline.panel)).toBeLessThanOrEqual(1)
+    await page.getByRole('button', { name: 'Empty contract session', exact: true }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+  })
+}

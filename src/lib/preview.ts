@@ -28,6 +28,17 @@ export function createPreviewBridge(): WorkspaceBridge {
   const sessions: Session[] = []
   return {
     environment: 'fixture',
+    startTurn: async () => {
+      throw { code: 'provider_unavailable' }
+    },
+    pollTurn: async () => {
+      throw { code: 'not_found' }
+    },
+    stopTurn: async () => false,
+    acknowledgeTurn: async () => {
+      throw { code: 'not_found' }
+    },
+    pendingTurns: async () => [],
     snapshot: async () => ({
       locale,
       projects: opened ? [project] : [],

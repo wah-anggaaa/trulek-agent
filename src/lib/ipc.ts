@@ -9,6 +9,8 @@ import type {
   ProviderStatus,
   Session,
   Turn,
+  TurnTicket,
+  TurnPoll,
 } from './contracts'
 
 const nativeBridge: WorkspaceBridge = {
@@ -25,6 +27,11 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
+  startTurn: (sessionId, text) => invoke<TurnTicket>('start_turn', { sessionId, text }),
+  pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
+  stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
+  acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
+  pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {
   throw { code: 'unavailable' }
@@ -50,5 +57,10 @@ export async function createBridge(): Promise<WorkspaceBridge> {
     createSession: unavailable,
     listSessions: unavailable,
     listTurns: unavailable,
+    startTurn: unavailable,
+    pollTurn: unavailable,
+    stopTurn: unavailable,
+    acknowledgeTurn: unavailable,
+    pendingTurns: unavailable,
   }
 }

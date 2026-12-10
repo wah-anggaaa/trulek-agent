@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
-import { validSessionTitle, type Locale, type Project } from '../../lib/contracts'
+import { validSessionTitle, errorCode, type Locale, type Project } from '../../lib/contracts'
 import type { SessionsState } from './useSessions'
+import type { ChatTurnState } from './useChatTurn'
 
 export function SessionList({
   state,
@@ -138,10 +139,18 @@ export function SessionList({
     </section>
   )
 }
-export function SessionHistory({ state, locale }: { state: SessionsState; locale: Locale }) {
+export function SessionHistory({
+  state,
+  locale,
+  omitTurnId,
+}: {
+  state: SessionsState
+  locale: Locale
+  omitTurnId?: string
+}) {
   const t = messages[locale]
-  if (!state.selected || (!state.turns.length && !state.historyBusy && !state.historyError))
-    return null
+  const turns = state.turns.filter((turn) => turn.id !== omitTurnId)
+  if (!state.selected || (!turns.length && !state.historyBusy && !state.historyError)) return null
   return (
     <section className="session-history" aria-label={t.history} aria-busy={state.historyBusy}>
       <div className="history-heading">
@@ -163,7 +172,7 @@ export function SessionHistory({ state, locale }: { state: SessionsState; locale
           </button>
         </div>
       </div>
-      {state.turns.map((turn) => {
+      {turns.map((turn) => {
         const label =
           turn.state === 'completed'
             ? t.turn_completed
@@ -208,6 +217,72 @@ export function SessionHistory({ state, locale }: { state: SessionsState; locale
         </button>
       )}
       {state.historyLimited && <p>{t.historyLimit}</p>}
+    </section>
+  )
+}
+
+export function TurnActivity({
+  chat,
+  locale,
+  sessionId,
+}: {
+  chat: ChatTurnState
+  locale: Locale
+  sessionId?: string
+}) {
+  const t = messages[locale]
+  const job = chat.job
+  if (!job || job.ticket.sessionId !== sessionId) return null
+  const outcome = job.outcome
+  const turn = outcome?.status === 'finished' ? outcome.turn : null
+  const failure =
+    outcome?.status === 'failed'
+      ? errorCode({ code: outcome.code })
+      : turn?.errorCode
+        ? errorCode({ code: turn.errorCode })
+        : null
+  return (
+    <section className="session-history live-turn" aria-label={t.currentTurn}>
+      <article className="history-turn">
+        <div className="history-turn-meta" role="status">
+          {outcome
+            ? turn?.state === 'completed'
+              ? t.turn_completed
+              : turn?.state === 'cancelled'
+                ? t.turn_cancelled
+                : t.turn_failed
+            : chat.stopRequested
+              ? t.stopWaiting
+              : t.streaming}
+        </div>
+        {job.input && (
+          <>
+            <h2>{t.userMessage}</h2>
+            <pre>{job.input}</pre>
+          </>
+        )}
+        {job.text && (
+          <>
+            <h2>{t.assistantMessage}</h2>
+            <pre>{job.text}</pre>
+          </>
+        )}
+        {failure && (
+          <p role="alert" className="settings-error">
+            {t[`error_${failure}`]}
+          </p>
+        )}
+        {job.error && (
+          <div className="turn-retry">
+            <p role="alert" className="settings-error">
+              {t[`error_${job.error}`]}
+            </p>
+            <button className="text-action" onClick={chat.retry}>
+              {outcome ? t.retryAck : t.resumeTurn}
+            </button>
+          </div>
+        )}
+      </article>
     </section>
   )
 }

@@ -2580,6 +2580,9 @@ mod coordinator_boundary {
     fn polling_orders_persisted_events_caches_outcome_and_ack_is_id_scoped() {
         let (_temp, db, c, id, _) = setup(None);
         let t = c.start(&id, "hello", wait_bound()).unwrap();
+        let discovered = c.pending_tickets().unwrap();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].turn_id, t.turn_id);
         let (result, events) = finish(&c, &t);
         let result = turn(result);
         assert_eq!(result.state, "completed");
@@ -2599,6 +2602,40 @@ mod coordinator_boundary {
         assert_eq!(c.poll(&id, &t.turn_id).unwrap_err().code, "not_found");
         assert!(!c.stop(&id, &t.turn_id).unwrap());
         assert_eq!(c.status().unwrap().pending_tickets, 0);
+    }
+    #[test]
+    fn pending_ticket_discovery_is_bounded_non_draining_and_does_not_read_credentials() {
+        let (_temp, _db, c, id, backend) = setup(None);
+        assert!(c.pending_tickets().unwrap().is_empty());
+        let mut ids = Vec::new();
+        for _ in 0..4 {
+            let ticket = c.start(&id, "recovery", wait_bound()).unwrap();
+            let _ = finish(&c, &ticket);
+            ids.push(ticket.turn_id);
+        }
+        ids.sort();
+        let reads = backend.0.lock().unwrap().reads;
+        let tickets = c.pending_tickets().unwrap();
+        assert_eq!(
+            tickets
+                .iter()
+                .map(|t| t.turn_id.clone())
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert!(tickets.iter().all(|t| t.session_id == id));
+        assert_eq!(backend.0.lock().unwrap().reads, reads);
+        assert_eq!(c.status().unwrap().pending_tickets, 4);
+        for ticket in tickets {
+            // Discovery never acknowledges or consumes a cached outcome.
+            assert!(c
+                .poll(&ticket.session_id, &ticket.turn_id)
+                .unwrap()
+                .outcome
+                .is_some());
+            c.acknowledge(&ticket.session_id, &ticket.turn_id).unwrap();
+        }
+        assert!(c.pending_tickets().unwrap().is_empty());
     }
     #[test]
     fn completed_unacknowledged_tickets_bound_admission_before_another_key_read() {
@@ -2627,6 +2664,9 @@ mod coordinator_boundary {
         let (_temp, db, c, id, _) = setup(Some(p));
         let t = c.start(&id, "live", wait_bound()).unwrap();
         ready.recv_timeout(wait_bound()).unwrap();
+        let discovered = c.pending_tickets().unwrap();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].turn_id, t.turn_id);
         assert_eq!(c.acknowledge(&id, &t.turn_id).unwrap_err().code, "busy");
         c.set_config(ProviderConfig::new(ProviderPreset::DeepSeek, "new-model").unwrap())
             .unwrap();
@@ -2996,6 +3036,7 @@ mod coordinator_boundary {
             "provider_status",
             "set_provider_config",
             "clear_provider_config",
+            "pending_turns",
             "start_turn",
             "stop_turn",
             "poll_turn",

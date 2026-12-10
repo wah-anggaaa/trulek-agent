@@ -164,4 +164,52 @@ describe('session scope and request lifecycle', () => {
     expect(result.current.historyLimited).toBe(true)
     expect(result.current.turns).toHaveLength(8)
   })
+  it('keeps a live completion while paging from the backend cursor, not its later ordinal', async () => {
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi.fn().mockResolvedValue([session('a')]),
+      listTurns: vi
+        .fn()
+        .mockResolvedValueOnce([turn(1)])
+        .mockResolvedValueOnce([turn(2)])
+        .mockResolvedValueOnce([turn(3)])
+        .mockResolvedValue([]),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'id'))
+    await waitFor(() => expect(result.current.listBusy).toBe(false))
+    await act(async () => result.current.select(session('a')))
+    act(() => result.current.acceptTurn(turn(3)))
+    expect(result.current.turns.map((t) => t.ordinal)).toEqual([1, 3])
+    await act(async () => result.current.select(session('a'), true))
+    expect(api.listTurns).toHaveBeenLastCalledWith('a', 1)
+    expect(result.current.turns.map((t) => t.ordinal)).toEqual([1, 2, 3])
+    await act(async () => result.current.select(session('a'), true))
+    expect(api.listTurns).toHaveBeenLastCalledWith('a', 2)
+    await act(async () => result.current.select(session('a'), true))
+    expect(api.listTurns).toHaveBeenLastCalledWith('a', 3)
+    expect(result.current.hasMoreTurns).toBe(false)
+    expect(result.current.turns).toHaveLength(3)
+  })
+  it('does not replace a durable live completion with an older in-flight history snapshot', async () => {
+    const pending = deferred<Turn[]>()
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi.fn().mockResolvedValue([session('a')]),
+      listTurns: vi.fn().mockReturnValue(pending.promise),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'id'))
+    await waitFor(() => expect(result.current.listBusy).toBe(false))
+    let loading!: Promise<void>
+    act(() => {
+      loading = result.current.select(session('a'))
+    })
+    act(() => result.current.acceptTurn(turn(1)))
+    await act(async () => {
+      pending.resolve([{ ...turn(1), state: 'running', assistantText: 'older partial' }])
+      await loading
+    })
+    expect(result.current.turns).toEqual([turn(1)])
+    act(() => result.current.acceptTurn({ ...turn(2), sessionId: 'other' }))
+    expect(result.current.turns).toEqual([turn(1)])
+  })
 })

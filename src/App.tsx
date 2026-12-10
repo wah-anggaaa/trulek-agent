@@ -30,6 +30,7 @@ import {
   PanelRightOpen,
   Plus,
   Send,
+  Square,
   ChevronDown,
   RefreshCw,
   Search,
@@ -37,11 +38,14 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
+import { useChatTurn } from './features/workspace/useChatTurn'
 import { useSessions } from './features/workspace/useSessions'
-import { SessionHistory, SessionList } from './features/workspace/SessionViews'
+import { SessionHistory, SessionList, TurnActivity } from './features/workspace/SessionViews'
 import { messages } from './i18n/messages'
 import {
   errorCode,
+  allowsAttempt,
+  validInput,
   type Entry,
   type ErrorCode,
   type Locale,
@@ -72,8 +76,41 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null)
+  const chat = useChatTurn(bridge)
+  const acceptTurn = sessions.acceptTurn
+  useEffect(() => {
+    if (chat.completion) acceptTurn(chat.completion)
+  }, [chat.completion, acceptTurn])
+  const canSend =
+    bridge.environment === 'native' &&
+    allowsAttempt(providerStatus) &&
+    !!sessions.selected &&
+    validInput(draft) &&
+    !chat.locked &&
+    !file
+  async function sendDraft() {
+    if (!canSend || !sessions.selected) return
+    const text = draft
+    if (await chat.start(sessions.selected.id, text))
+      setDraft((current) => (current === text ? '' : current))
+  }
   const [sampleDialog, setSampleDialog] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  useEffect(() => {
+    if (settingsOpen || bridge.environment !== 'native') return
+    let active = true
+    void bridge
+      .providerStatus()
+      .then((status) => {
+        if (active) setProviderStatus(status)
+      })
+      .catch(() => {
+        if (active) setProviderStatus(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [bridge, settingsOpen])
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const settingsDialog = useRef<HTMLDialogElement>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
@@ -431,7 +468,16 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </div>
         )}
         <div className="main-scroll" aria-busy={busy}>
-          {!file && <SessionHistory state={sessions} locale={locale} />}
+          {!file && (
+            <>
+              <SessionHistory
+                state={sessions}
+                locale={locale}
+                omitTurnId={chat.job?.ticket.turnId}
+              />
+              <TurnActivity chat={chat} locale={locale} sessionId={sessions.selected?.id} />
+            </>
+          )}
           {project && file && (
             <section className="reader-area">
               <div className="project-heading">
@@ -511,6 +557,29 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 <ChevronDown size={11} />
               </button>
             </div>
+            {chat.error && (
+              <div className="composer-error">
+                <p role="alert">{t[`error_${chat.error}`]}</p>
+                {chat.recovering && (
+                  <button className="text-action" onClick={chat.rediscover}>
+                    {t.resumeTurn}
+                  </button>
+                )}
+              </div>
+            )}
+            {chat.stopError && (
+              <p role="alert" className="composer-error">
+                {t[`error_${chat.stopError}`]}
+              </p>
+            )}
+            {chat.job?.error && (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
+              <div className="composer-error">
+                <p role="alert">{t[`error_${chat.job.error}`]}</p>
+                <button className="text-action" onClick={chat.retry}>
+                  {chat.job.outcome ? t.retryAck : t.resumeTurn}
+                </button>
+              </div>
+            )}
             <div className="composer-input-surface">
               <textarea
                 aria-label={t.messageDraft}
@@ -552,21 +621,44 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                     <ShieldCheck size={12} />
                     {t.readOnly}
                   </span>
-                  <button
-                    className="icon-button send-button"
-                    disabled
-                    aria-label={t.send}
-                    title={t.chatUnavailable}
-                  >
-                    <Send size={16} />
-                  </button>
+                  {chat.active ? (
+                    <button
+                      className="icon-button send-button stop-button"
+                      aria-label={t.stopTurn}
+                      title={t.stopTurn}
+                      disabled={chat.stopping}
+                      onClick={() => void chat.stop()}
+                    >
+                      <Square size={14} />
+                    </button>
+                  ) : (
+                    <button
+                      className="icon-button send-button"
+                      disabled={!canSend}
+                      aria-label={t.send}
+                      title={canSend ? t.sendAttempt : t.chatUnavailable}
+                      onClick={() => void sendDraft()}
+                    >
+                      <Send size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           </div>
           <div className="composer-footnote" id="chat-availability">
             <span className="status-dot" />
-            {t.chatUnavailable}
+            {chat.starting
+              ? t.startingTurn
+              : chat.active
+                ? chat.job?.ticket.sessionId !== sessions.selected?.id
+                  ? t.otherSessionTurn
+                  : chat.stopRequested
+                    ? t.stopWaiting
+                    : t.streaming
+                : allowsAttempt(providerStatus)
+                  ? t.sendAttempt
+                  : t.chatUnavailable}
           </div>
         </section>
       </main>

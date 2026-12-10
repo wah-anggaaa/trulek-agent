@@ -1469,3 +1469,57 @@ unit29/browser23/SQL23/diff pass. No local Rust test pass is claimed.
 Credential entry, transport activation, streaming UI and
 installed-native/manual/compliance release gates remain unfinished. No new IPC,
 activation, dependency, schema, merge, release or deploy.
+
+## R16 — renderer turn lifecycle and bounded recovery metadata
+
+Completed a vertical backend/renderer integration slice, retaining and reviewing
+the existing unfinished workspace draft rather than replacing it. Existing
+`start_turn`, `poll_turn`, `stop_turn`, `acknowledge_turn` commands now have typed
+bridge methods and a renderer lifecycle hook. Added only `pending_turns` to the
+native command manifest/handler and existing local-main-window turn ACL. The
+coordinator returns at most four pending ticket IDs (including finished-unacked),
+sorted deterministically; discovery never reads credentials, drains events,
+acknowledges results or releases a worker. Rust tests check live/completed discovery,
+bounds, credential-read counts and non-consuming results. Policy remains backend
+owned; no credential argument, custom endpoint or activation IPC was added.
+
+Renderer sends require an explicit click, a selected session, valid <=64 KiB
+nonblank/NUL-free UTF-8 input, native environment, no unresolved renderer ticket
+and a fresh backend-policy read. Construction `liveEnabled` permits an attempt,
+NOT proof of key/model/network readiness. Production remains DisabledTransport +
+UnavailableCredentialStore; preview sending remains unavailable and never invents
+responses. Clear only the submitted draft if it has not changed while awaiting
+admission. One renderer turn is monitored at a time, even though backend admission
+remains independently bounded. No renderer HTTP or automatic prompt retry.
+
+Polling is sequential (120 ms between replies), at most 32 events/reply and
+256 KiB rendered output; foreign/duplicate event IDs/sequences are ignored. A
+terminal event is NOT completion. Only the bounded authoritative persisted result
+can replace partial text and be acknowledged. Poll/ack failures preserve the
+ticket; explicit resume retries monitoring/ack, never start. Stop requests cancel
+but retain the ticket until actual completion. Late Stop errors cannot affect a
+new turn. Unmount requests Stop without claiming the worker is drained; uncertain
+start replies trigger discovery instead of resend. Native renderer remount discovers
+pending tickets and handles them sequentially, including completed-but-unacked
+ones. Discovery failure blocks new admission until explicitly retried. This is
+renderer reload recovery, NOT durable restoration of in-memory tickets across an
+app/backend process restart (existing owned startup handles orphaned DB rows).
+
+Stored/live text is rendered literally, with safe localized errors. Current-turn
+content is isolated to its session; recovery errors remain actionable from the
+composer even when another session/file is displayed. Completed turns merge into
+history without being overwritten by an older in-flight page. History pagination
+uses its own returned-ordinal cursor so a newly completed later turn never skips
+unread pages; sorting/dedup and 200-turn/2 MiB display caps remain enforced.
+
+Local build/typecheck/lint/format/diff, unit44/browser25/SQL23/licenses pass. New
+browser lifecycle tests inject synthetic native IPC at 900/1568px and check
+partial/result/Stop/retry/session isolation, plain-text rendering, draft/baseline
+and Axe; they do not certify native IPC, network, model or keychain access. Rust
+changes are prepared with WASM rustfmt only; canonical fmt/full Rust tests/strict
+Clippy/platform packaging still require CI for this source (Cargo absent locally).
+
+Still NOT complete: secure credential input/native allocation/prompt/latency and
+uncertain-write gates, Windows directory ACL review, explicit live activation,
+real provider verification, installed-app end-to-end send/stream/Stop/manual smoke,
+full coding tools/terminal and release compliance. No merge/release/deploy.
