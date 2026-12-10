@@ -1,6 +1,6 @@
 # TRULEK
 
-> **Current R22 combined homepage batch:** interactive native PTY/ConPTY terminals, text-only live chat wiring, UTF-8 attachments, read-only Git Changes, isolated explicit app/static previews and window-only Activity. Validation is in progress; real provider/installed-app smoke is not passed. Automatic AI command tools/approvals and file editing remain unfinished. See [current scope, security boundaries and evidence](docs/backend.md#r22-current--combined-homepage-tools-verification-in-progress). [Draft PR5](https://github.com/wah-anggaaa/trulek-agent/pull/5) stays open; **no merge without explicit user approval**, no release/deploy.
+> **Current R22 combined homepage batch:** interactive native PTY/ConPTY terminals, text-only live chat wiring, UTF-8 attachments, read-only Git Changes, isolated explicit app/static previews and window-only Activity. Feature source `50ba0b8` passed [Windows/Linux CI48609603077](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48609603077) all five jobs, including actual PTY/ConPTY regression tests, audit and locked packages. Real provider/installed-app smoke is not passed. Automatic AI command tools/approvals and file editing remain unfinished. See [current scope, security boundaries and evidence](docs/backend.md#r22-current--combined-homepage-tools-automated-checks-verified). [Draft PR5](https://github.com/wah-anggaaa/trulek-agent/pull/5) stays open; **no merge without explicit user approval**, no release/deploy.
 
 **Dibangun dengan tujuan. Dinamai sebagai pengingat.**
 
