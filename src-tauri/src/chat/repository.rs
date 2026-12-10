@@ -159,7 +159,7 @@ impl Storage {
     }
     /// Explicit recovery only after the caller has acquired exclusive application ownership.
     /// Never call on every DB connection open: it would interrupt another live worker.
-    pub fn interrupt_orphaned_turns(&self) -> Result<usize> {
+    pub(crate) fn interrupt_orphaned_turns(&self) -> Result<usize> {
         Ok(self.conn.execute(
             "UPDATE turns SET state='interrupted',error_code='interrupted' WHERE state='running'",
             [],

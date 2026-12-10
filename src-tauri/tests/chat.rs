@@ -298,9 +298,12 @@ fn refuses_overlapping_turn_and_recovers_only_explicitly() {
         "busy"
     );
     assert!(p.contexts.borrow().is_empty());
-    assert_eq!(db.interrupt_orphaned_turns().unwrap(), 1);
+    let owned = ChatRuntime::open_owned(&temp.path().join("chat.db")).unwrap();
+    assert_eq!(owned.recovered_count(), 1);
     assert_eq!(db.turn("existing").unwrap().state, "interrupted");
-    assert_eq!(db.interrupt_orphaned_turns().unwrap(), 0);
+    drop(owned);
+    let owned = ChatRuntime::open_owned(&temp.path().join("chat.db")).unwrap();
+    assert_eq!(owned.recovered_count(), 0);
     let t = run_turn(
         &mut db,
         &s.id,
@@ -1574,7 +1577,7 @@ mod credential_boundary {
     }
 
     #[test]
-    fn successful_rotation_changes_future_reads_only() {
+    fn successful_rotation_revokes_prior_leases_and_changes_future_reads() {
         let vault = CredentialVault::new(MockStore::default());
         vault
             .replace(ProviderPreset::OpenAi, secret("before"))
@@ -1587,12 +1590,11 @@ mod credential_boundary {
             .replace(ProviderPreset::OpenAi, secret("after"))
             .unwrap();
         assert_eq!(read_key(&vault, ProviderPreset::OpenAi).unwrap(), b"after");
-        // In-flight leases are snapshots,not a revocation mechanism.
         assert_eq!(
             existing
                 .api_key_for_origin(ProviderPreset::OpenAi.origin())
-                .unwrap(),
-            b"before"
+                .unwrap_err(),
+            CredentialError::Revoked
         );
     }
 
@@ -1830,6 +1832,7 @@ mod credential_boundary {
             (CredentialError::Denied, "credential_denied"),
             (CredentialError::Storage, "credential_storage"),
             (CredentialError::Corrupt, "credential_corrupt"),
+            (CredentialError::Revoked, "credential_revoked"),
             (
                 CredentialError::OriginMismatch,
                 "credential_origin_mismatch",
@@ -1920,5 +1923,420 @@ mod credential_boundary {
             let bytes = std::fs::read(entry.unwrap().path()).unwrap();
             assert!(!bytes.windows(marker.len()).any(|w| w == marker.as_bytes()));
         }
+    }
+    #[test]
+    fn failed_mutations_revoke_old_leases_but_fresh_reads_observe_actual_store() {
+        for deleting in [false, true] {
+            let backend = MockStore::default();
+            backend.seed(ProviderPreset::OpenAi, b"retained");
+            let vault = CredentialVault::new(backend.clone());
+            let old = vault
+                .resolve(config(ProviderPreset::OpenAi))
+                .unwrap()
+                .unwrap();
+            {
+                let mut state = backend.0.lock().unwrap();
+                state.write_error = Some(CredentialError::Denied);
+                state.delete_error = Some(CredentialError::Denied);
+            }
+            let result = if deleting {
+                vault.delete(ProviderPreset::OpenAi)
+            } else {
+                vault.replace(ProviderPreset::OpenAi, secret("new"))
+            };
+            assert_eq!(result.unwrap_err(), CredentialError::Denied);
+            assert_eq!(
+                old.api_key_for_origin(ProviderPreset::OpenAi.origin())
+                    .unwrap_err(),
+                CredentialError::Revoked
+            );
+            assert_eq!(
+                read_key(&vault, ProviderPreset::OpenAi).unwrap(),
+                b"retained"
+            );
+            assert_eq!(backend.0.lock().unwrap().calls.len(), 3);
+        }
+    }
+    #[test]
+    fn deletion_revokes_only_its_origin_and_explicit_config_revoke_covers_both() {
+        let backend = MockStore::default();
+        for p in [ProviderPreset::OpenAi, ProviderPreset::DeepSeek] {
+            backend.seed(p, b"synthetic");
+        }
+        let vault = CredentialVault::new(backend);
+        let a = vault
+            .resolve(config(ProviderPreset::OpenAi))
+            .unwrap()
+            .unwrap();
+        let b = vault
+            .resolve(config(ProviderPreset::DeepSeek))
+            .unwrap()
+            .unwrap();
+        vault.delete(ProviderPreset::OpenAi).unwrap();
+        assert_eq!(
+            a.api_key_for_origin(ProviderPreset::OpenAi.origin())
+                .unwrap_err(),
+            CredentialError::Revoked
+        );
+        assert!(b
+            .api_key_for_origin(ProviderPreset::DeepSeek.origin())
+            .is_ok());
+        vault.revoke_all().unwrap();
+        assert_eq!(
+            b.api_key_for_origin(ProviderPreset::DeepSeek.origin())
+                .unwrap_err(),
+            CredentialError::Revoked
+        );
+        assert!(vault
+            .resolve(config(ProviderPreset::OpenAi))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            read_key(&vault, ProviderPreset::DeepSeek).unwrap(),
+            b"synthetic"
+        );
+    }
+}
+
+// Ownership uses real OS file locks on the same test database,including child
+// processes. No real keys,external network or desktop startup is used.
+fn seed_orphan(path: &std::path::Path, session: &str, id: &str) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute(
+        include_str!("../src/chat/sql/begin_turn.sql"),
+        rusqlite::params![id, session, "unfinished"],
+    )
+    .unwrap();
+    conn.execute(
+        include_str!("../src/chat/sql/append_delta.sql"),
+        rusqlite::params!["persisted partial", id],
+    )
+    .unwrap();
+}
+fn owned_busy(path: &std::path::Path) {
+    assert!(matches!(ChatRuntime::open_owned(path), Err(e) if e.code=="busy"));
+}
+fn ownership_child(path: &std::path::Path, mode: &str, session: &str) {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "owned_runtime_child_probe", "--nocapture"])
+        .env("TRULEK_TEST_OWNER_PATH", path)
+        .env("TRULEK_TEST_OWNER_MODE", mode)
+        .env("TRULEK_TEST_OWNER_SESSION", session)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+#[test]
+fn owned_runtime_child_probe() {
+    let Some(path) = std::env::var_os("TRULEK_TEST_OWNER_PATH") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    match std::env::var("TRULEK_TEST_OWNER_MODE").unwrap().as_str() {
+        "exclusive-blocked" => owned_busy(&path),
+        "shared-blocked" => assert!(matches!(ChatRuntime::open(&path),Err(e) if e.code=="busy")),
+        "crash" => {
+            let _owner = ChatRuntime::open_owned(&path).unwrap();
+            struct Crash;
+            struct CrashStream(bool);
+            impl Provider for Crash {
+                fn open(&self, _: &Context, _: &Control) -> Result<Box<dyn TextStream>, Failure> {
+                    Ok(Box::new(CrashStream(false)))
+                }
+            }
+            impl TextStream for CrashStream {
+                fn next(&mut self, _: &Control) -> Result<Chunk, Failure> {
+                    if self.0 {
+                        std::process::exit(0)
+                    }
+                    self.0 = true;
+                    Ok(Chunk::Text("durable-before-process-exit".into()))
+                }
+            }
+            let mut db = Storage::open(&path).unwrap();
+            let session = std::env::var("TRULEK_TEST_OWNER_SESSION").unwrap();
+            let _ = run_turn(&mut db, &session, "crash input", &Crash, &control(), |_| {});
+            panic!("fault fixture must exit without destructors");
+        }
+        _ => panic!("unknown isolated test mode"),
+    }
+}
+#[test]
+fn owned_runtime_excludes_shared_and_exclusive_instances_before_recovery() {
+    let (temp, mut db) = store();
+    let path = temp.path().join("chat.db");
+    let s = db
+        .create_session(None, "lock", "id", AccessMode::ReadOnly)
+        .unwrap();
+    seed_orphan(&path, &s.id, "pending");
+    let shared = ChatRuntime::open(&path).unwrap();
+    owned_busy(&path);
+    assert_eq!(db.turn("pending").unwrap().state, "running");
+    ownership_child(&path, "exclusive-blocked", "");
+    drop(shared);
+    let owner = ChatRuntime::open_owned(&path).unwrap();
+    assert_eq!(owner.recovered_count(), 1);
+    owned_busy(&path);
+    assert!(matches!(ChatRuntime::open(&path),Err(e) if e.code=="busy"));
+    ownership_child(&path, "exclusive-blocked", "");
+    ownership_child(&path, "shared-blocked", "");
+    drop(owner);
+    let owner = ChatRuntime::open_owned(&path).unwrap();
+    assert_eq!(owner.recovered_count(), 0);
+    assert_eq!(
+        db.turn("pending").unwrap().assistant_text,
+        "persisted partial"
+    );
+}
+#[test]
+fn owned_runtime_recovers_after_real_process_exit_without_destructors() {
+    let (temp, mut db) = store();
+    let path = temp.path().join("chat.db");
+    let s = db
+        .create_session(None, "crash", "id", AccessMode::ReadOnly)
+        .unwrap();
+    let completed = run_turn(
+        &mut db,
+        &s.id,
+        "before",
+        immediate().as_ref(),
+        &control(),
+        |_| {},
+    )
+    .unwrap();
+    ownership_child(&path, "crash", &s.id);
+    let rows = db.list_turns(&s.id, 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].state, "running");
+    assert_eq!(rows[1].assistant_text, "durable-before-process-exit");
+    let owner = ChatRuntime::open_owned(&path).unwrap();
+    assert_eq!(owner.recovered_count(), 1);
+    let recovered = db.turn(&rows[1].id).unwrap();
+    assert_eq!(recovered.state, "interrupted");
+    assert_eq!(recovered.error_code.as_deref(), Some("interrupted"));
+    assert_eq!(recovered.assistant_text, rows[1].assistant_text);
+    assert_eq!(db.turn(&completed.id).unwrap().state, "completed");
+    let result = owner
+        .start(&s.id, "after", immediate(), wait_bound(), |_| {})
+        .unwrap()
+        .wait(wait_bound())
+        .unwrap();
+    assert_eq!(result.state, "completed");
+}
+#[test]
+fn owned_runtime_lock_precedes_database_creation_and_never_truncates_sidecar() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("fresh.db");
+    let sidecar = temp.path().join("fresh.db.owner.lock");
+    std::fs::write(&sidecar, b"synthetic-persistent-marker").unwrap();
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&sidecar)
+        .unwrap();
+    file.try_lock().unwrap();
+    owned_busy(&path);
+    assert!(!path.exists());
+    drop(file);
+    drop(ChatRuntime::open_owned(&path).unwrap());
+    assert_eq!(
+        std::fs::read(sidecar).unwrap(),
+        b"synthetic-persistent-marker"
+    );
+}
+#[test]
+fn owned_runtime_recovery_failure_rolls_back_all_rows_and_releases_lock() {
+    let (temp, mut db) = store();
+    let path = temp.path().join("chat.db");
+    for id in ["orphan-a", "orphan-b"] {
+        let s = db
+            .create_session(None, id, "id", AccessMode::ReadOnly)
+            .unwrap();
+        seed_orphan(&path, &s.id, id);
+    }
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("CREATE TRIGGER deny_recovery BEFORE UPDATE ON turns WHEN NEW.id='orphan-b' BEGIN SELECT RAISE(ABORT,'synthetic recovery fault'); END;").unwrap();
+    assert!(matches!(ChatRuntime::open_owned(&path),Err(e) if e.code=="storage"));
+    for id in ["orphan-a", "orphan-b"] {
+        assert_eq!(db.turn(id).unwrap().state, "running");
+    }
+    let shared = ChatRuntime::open(&path).unwrap();
+    drop(shared);
+    conn.execute_batch("DROP TRIGGER deny_recovery;").unwrap();
+    assert_eq!(ChatRuntime::open_owned(&path).unwrap().recovered_count(), 2);
+}
+#[test]
+fn owned_runtime_drop_and_shutdown_keep_lock_until_noncooperating_worker_exits() {
+    let (temp, mut db) = store();
+    let path = temp.path().join("chat.db");
+    let s = db
+        .create_session(None, "shutdown", "id", AccessMode::ReadOnly)
+        .unwrap();
+    let owner = ChatRuntime::open_owned(&path).unwrap();
+    let (p, ready, release) = gated();
+    let handle = owner.start(&s.id, "live", p, wait_bound(), |_| {}).unwrap();
+    ready.recv_timeout(wait_bound()).unwrap();
+    assert_eq!(owner.shutdown().unwrap(), 1);
+    assert!(
+        matches!(owner.start(&s.id,"not stored",immediate(),wait_bound(), |_|{}),Err(e) if e.code=="backend_closed")
+    );
+    assert_eq!(db.list_turns(&s.id, 0).unwrap().len(), 1);
+    drop(owner);
+    owned_busy(&path);
+    assert_eq!(db.turn(&handle.ticket.turn_id).unwrap().state, "running");
+    release.send(()).unwrap();
+    assert_eq!(handle.wait(wait_bound()).unwrap().state, "cancelled");
+    // Result delivery precedes thread stack exit;wait for the actual OS lock,
+    // not merely active_count. Bounded retry is TEST-only,never recovery policy.
+    let until = std::time::Instant::now() + wait_bound();
+    loop {
+        match ChatRuntime::open_owned(&path) {
+            Ok(next) => {
+                assert_eq!(next.recovered_count(), 0);
+                break;
+            }
+            Err(e) => {
+                assert_eq!(e.code, "busy");
+                assert!(std::time::Instant::now() < until);
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+#[test]
+fn owned_runtime_canonical_aliases_share_lock() {
+    let (temp, _db) = store();
+    let path = temp.path().join("chat.db");
+    let _owner = ChatRuntime::open_owned(&path).unwrap();
+    std::fs::create_dir(temp.path().join("nested")).unwrap();
+    owned_busy(&temp.path().join("nested").join("..").join("chat.db"));
+    #[cfg(unix)]
+    {
+        let link = temp.path().join("alias.db");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        owned_busy(&link);
+    }
+}
+#[test]
+fn owned_runtime_rejects_sidecar_symlink_or_directory_without_touching_database() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("fresh.db");
+    std::fs::create_dir(temp.path().join("fresh.db.owner.lock")).unwrap();
+    assert!(ChatRuntime::open_owned(&path).is_err());
+    assert!(!path.exists());
+    #[cfg(unix)]
+    {
+        let other = temp.path().join("other.db");
+        std::os::unix::fs::symlink(&path, temp.path().join("other.db.owner.lock")).unwrap();
+        assert!(ChatRuntime::open_owned(&other).is_err());
+        assert!(!other.exists());
+    }
+}
+#[test]
+fn runtime_catches_provider_open_stream_and_drop_panics_without_false_terminal() {
+    struct Fault(u8);
+    struct FaultStream(u8, bool);
+    impl Provider for Fault {
+        fn open(&self, _: &Context, _: &Control) -> Result<Box<dyn TextStream>, Failure> {
+            assert_ne!(self.0, 0, "synthetic open fault");
+            Ok(Box::new(FaultStream(self.0, false)))
+        }
+    }
+    impl TextStream for FaultStream {
+        fn next(&mut self, _: &Control) -> Result<Chunk, Failure> {
+            if !self.1 {
+                self.1 = true;
+                return Ok(Chunk::Text("partial".into()));
+            }
+            assert_ne!(self.0, 1, "synthetic stream fault");
+            Ok(Chunk::Done)
+        }
+    }
+    impl Drop for Fault {
+        fn drop(&mut self) {
+            assert_ne!(self.0, 2, "synthetic provider drop fault");
+        }
+    }
+    for mode in [0, 1, 2] {
+        let (temp, mut db) = store();
+        let path = temp.path().join("chat.db");
+        let s = db
+            .create_session(None, "fault", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let runtime = ChatRuntime::open_owned(&path).unwrap();
+        let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let handle = runtime
+            .start(
+                &s.id,
+                "input",
+                Box::new(Fault(mode)),
+                wait_bound(),
+                move |e| sink.lock().unwrap().push(e),
+            )
+            .unwrap();
+        let id = handle.ticket.turn_id.clone();
+        assert_eq!(
+            handle.wait(wait_bound()).unwrap_err().code,
+            "backend_failed"
+        );
+        assert_eq!(runtime.active_count().unwrap(), 0);
+        let row = db.turn(&id).unwrap();
+        assert_eq!(
+            row.state,
+            if mode == 2 {
+                "completed"
+            } else {
+                "interrupted"
+            }
+        );
+        if mode == 1 {
+            assert_eq!(row.assistant_text, "partial");
+        }
+        assert!(!events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e.kind, EventKind::TurnCompleted)));
+        assert_eq!(
+            runtime
+                .start(&s.id, "retry", immediate(), wait_bound(), |_| {})
+                .unwrap()
+                .wait(wait_bound())
+                .unwrap()
+                .state,
+            "completed"
+        );
+    }
+}
+#[test]
+fn runtime_catches_sink_panics_and_acknowledges_released_reservation() {
+    for terminal in [false, true] {
+        let (temp, mut db) = store();
+        let s = db
+            .create_session(None, "sink", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let runtime = ChatRuntime::open_owned(&temp.path().join("chat.db")).unwrap();
+        let handle = runtime
+            .start(&s.id, "input", immediate(), wait_bound(), move |e| {
+                if terminal == matches!(e.kind, EventKind::TurnCompleted) {
+                    panic!("synthetic sink fault");
+                }
+            })
+            .unwrap();
+        let id = handle.ticket.turn_id.clone();
+        assert_eq!(
+            handle.wait(wait_bound()).unwrap_err().code,
+            "backend_failed"
+        );
+        assert_eq!(runtime.active_count().unwrap(), 0);
+        assert_eq!(
+            db.turn(&id).unwrap().state,
+            if terminal { "completed" } else { "interrupted" }
+        );
     }
 }

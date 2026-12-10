@@ -36,6 +36,7 @@ impl Failure {
 pub struct Control {
     cancelled: Arc<AtomicBool>,
     deadline: Instant,
+    revocations: Vec<Arc<AtomicBool>>,
 }
 impl Control {
     pub fn new(timeout: Duration) -> Option<Self> {
@@ -45,13 +46,21 @@ impl Control {
         Some(Self {
             cancelled: Arc::new(AtomicBool::new(false)),
             deadline: Instant::now().checked_add(timeout)?,
+            revocations: Vec::new(),
         })
+    }
+    pub(crate) fn guarded(&self, revoked: Arc<AtomicBool>) -> Self {
+        let mut guarded = self.clone();
+        guarded.revocations.push(revoked);
+        guarded
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
     pub fn check(&self) -> Result<(), Failure> {
-        if self.cancelled.load(Ordering::SeqCst) {
+        if self.cancelled.load(Ordering::SeqCst)
+            || self.revocations.iter().any(|r| r.load(Ordering::Acquire))
+        {
             Err(Failure::Cancelled)
         } else if Instant::now() >= self.deadline {
             Err(Failure::Timeout)

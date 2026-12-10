@@ -597,3 +597,43 @@ worker isolation plus tests. Caller no longer joins TLS/DNS/runtime destruction;
 immediate wire abort,global revocation or unrestricted async-safe UI invocation.
 App shutdown/native memory/owner-recovery/IPC gates remain;send disabled,PR2 draft.
 Evidence follow-up is existing docs/README only,not a new report/source change.
+
+## Backend2 large continuation — owned recovery / scoped revocation (CI pending)
+
+Implementing on same active branch after user “Lanjutkan dengan batch besar”.
+No frontend/send/IPC/startup activation,dependency/manifest/lock/workflow changes.
+
+- `ChatRuntime::open_owned` gets a std OS exclusive sidecar lock BEFORE DB creation,
+  migration or orphan recovery. Legacy `open` holds shared lock and never recovers;
+  both modes conflict with exclusive owner. Sidecar never truncated/unlinked and
+  contains no PID/secret. Canonical DB path handles normal/symlink aliases;trusted
+  protected local app-data directory required. This is cooperative ownership,not
+  protection against raw Storage/SQLite,hostile replacement,hardlink aliases or
+  network filesystem semantics. Desktop-wide startup ownership not yet wired.
+- Every worker keeps Arc ownership through actual exit,including after runtime
+  Drop/shutdown. Shutdown closes admission+cancels,never joins or reports that
+  native work died. Recovery is atomic,fails closed,only runs after exclusive lock;
+  low-level global recovery method is now crate-private. No PID/age-based stealing.
+- Turn-worker catch_unwind converts ordinary provider/stream/drop/sink panics to
+  backend_failed acknowledgment with ID-targeted interruption/release,no false
+  terminal success. Persisted terminal state is not undone by later Drop/sink
+  faults. Does NOT suppress/redact process panic hook,handle abort/double panic or
+  forcibly kill blocked providers. Panic diagnostics remain activation gate.
+- Vault serializes same-instance reads/mutations and invalidates origin generation
+  BEFORE replace/delete attempts,even failed/uncertain writes. Existing leases
+  reject revoked key access;already-built HTTP headers/worker+caller controls share
+  generation guard. revoke_all is explicit before future config mutations. Fresh
+  resolve still reads actual native state,no write retry/cached success. Not global
+  cross-vault/external revocation or erasure of in-flight OS/HTTP secret copies;
+  centralized config/lifecycle/IPC coordinator remains to wire before activation.
+
+Adds integration regressions for actual child-process exclusive/shared lock conflict,
+real process exit without destructors/recovery preserving partial+terminal history,
+lock before DB create,atomic recovery fault rollback,noncooperating worker ownership,
+shutdown admission,canonical aliases/unsafe sidecars,provider/sink panic acknowledgment,
+failed mutation/scope revocation. Unit tests cover real loopback header cancellation,
+buffered text/Done rejection and real vault→constructed HTTP header token propagation.
+Local SQL23/frontend13/lint/typecheck/format/diff PASS;WASM Rust syntax/format PASS.
+Rust compiler/tests/native packaging PENDING new-source CI,not claimed from prior runs.
+Backend2 incomplete;PR2 stays OPEN DRAFT,no merge/release/deploy. Installed-app smoke,
+full native notices/SBOM/compliance remain before release,not passed.

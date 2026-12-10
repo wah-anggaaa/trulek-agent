@@ -1,7 +1,13 @@
 //! Backend-only credential boundary. No OS adapter, IPC or plaintext fallback is
 //! registered here. Injected stores are trusted backend code, never user input.
 use super::provider::{ProviderConfig, ProviderPreset};
-use std::fmt;
+use std::{
+    fmt,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+};
 use zeroize::Zeroizing;
 
 pub const MAX_CREDENTIAL_BYTES: usize = 4096;
@@ -16,6 +22,7 @@ pub enum CredentialError {
     Storage,
     Corrupt,
     OriginMismatch,
+    Revoked,
 }
 impl CredentialError {
     pub fn code(self) -> &'static str {
@@ -27,6 +34,7 @@ impl CredentialError {
             Self::Storage => "credential_storage",
             Self::Corrupt => "credential_corrupt",
             Self::OriginMismatch => "credential_origin_mismatch",
+            Self::Revoked => "credential_revoked",
         }
     }
 }
@@ -138,29 +146,76 @@ impl CredentialStore for UnavailableCredentialStore {
 /// implied by this boundary;each future request must resolve a fresh lease.
 pub struct CredentialVault<S: CredentialStore> {
     store: S,
+    generations: Mutex<[Arc<AtomicBool>; 2]>,
 }
 impl<S: CredentialStore> CredentialVault<S> {
     pub fn new(store: S) -> Self {
-        Self { store }
+        Self {
+            store,
+            generations: Mutex::new(std::array::from_fn(|_| Arc::new(AtomicBool::new(false)))),
+        }
     }
     pub fn replace(&self, preset: ProviderPreset, secret: Secret) -> Result<()> {
+        let mut generations = self
+            .generations
+            .lock()
+            .map_err(|_| CredentialError::Storage)?;
+        Self::invalidate(&mut generations, preset);
         self.store
             .replace(CredentialTarget::for_preset(preset), &secret)
     }
     pub fn delete(&self, preset: ProviderPreset) -> Result<()> {
+        let mut generations = self
+            .generations
+            .lock()
+            .map_err(|_| CredentialError::Storage)?;
+        Self::invalidate(&mut generations, preset);
         self.store.delete(CredentialTarget::for_preset(preset))
+    }
+    fn index(preset: ProviderPreset) -> usize {
+        match preset {
+            ProviderPreset::OpenAi => 0,
+            ProviderPreset::DeepSeek => 1,
+        }
+    }
+    fn invalidate(generations: &mut [Arc<AtomicBool>; 2], preset: ProviderPreset) {
+        let slot = &mut generations[Self::index(preset)];
+        slot.store(true, Ordering::Release);
+        *slot = Arc::new(AtomicBool::new(false));
+    }
+    /// Call BEFORE a trusted config mutation/shutdown. Does not mutate native keys
+    /// or metadata. Applies to this vault's existing leases/transports only.
+    pub fn revoke_all(&self) -> Result<()> {
+        let mut generations = self
+            .generations
+            .lock()
+            .map_err(|_| CredentialError::Storage)?;
+        Self::invalidate(&mut generations, ProviderPreset::OpenAi);
+        Self::invalidate(&mut generations, ProviderPreset::DeepSeek);
+        Ok(())
     }
     /// None is genuine absence only. Reads are never cached,including failures.
     /// Own the validated config snapshot,so changing SQLite later cannot rebind
-    /// an in-flight key to a new origin. Existing leases are not revoked by edits
-    /// or deletion:future transport/lifecycle must cancel active work explicitly.
+    /// an in-flight key to a new origin. Mutations through THIS vault revoke old
+    /// generations before attempting I/O,including failed/uncertain writes. Fresh
+    /// resolve reads actual store state;no retry or cached success is implied.
+    /// Other vaults/external edits/low-level SQLite writes do not auto-notify us.
     pub fn resolve(&self, config: ProviderConfig) -> Result<Option<CredentialLease>> {
+        let generations = self
+            .generations
+            .lock()
+            .map_err(|_| CredentialError::Storage)?;
+        let revoked = generations[Self::index(config.preset())].clone();
         let target = CredentialTarget::for_preset(config.preset());
         match self.store.read(target)? {
             None => Ok(None),
             Some(bytes) => {
                 let secret = Secret::new(bytes).map_err(|_| CredentialError::Corrupt)?;
-                Ok(Some(CredentialLease { config, secret }))
+                Ok(Some(CredentialLease {
+                    config,
+                    secret,
+                    revoked,
+                }))
             }
         }
     }
@@ -190,8 +245,12 @@ impl<S: CredentialStore> fmt::Debug for CredentialVault<S> {
 pub struct CredentialLease {
     config: ProviderConfig,
     secret: Secret,
+    revoked: Arc<AtomicBool>,
 }
 impl CredentialLease {
+    pub(crate) fn revocation(&self) -> Arc<AtomicBool> {
+        self.revoked.clone()
+    }
     pub fn config(&self) -> &ProviderConfig {
         &self.config
     }
@@ -207,6 +266,9 @@ impl CredentialLease {
     pub fn api_key_for_origin(&self, actual_origin: &str) -> Result<&[u8]> {
         if actual_origin != self.config.preset().origin() {
             return Err(CredentialError::OriginMismatch);
+        }
+        if self.revoked.load(Ordering::Acquire) {
+            return Err(CredentialError::Revoked);
         }
         Ok(self.secret.expose_for_adapter())
     }

@@ -128,6 +128,7 @@ impl Sender {
 /// Owns only a bounded receiver and an abort flag,no runtime/thread JoinHandle.
 pub(super) struct Frames {
     receiver: Receiver<Frame>,
+    control: Control,
     abandoned: Arc<AtomicBool>,
     ready: bool,
     terminal: bool,
@@ -139,6 +140,7 @@ impl Frames {
         (
             Self {
                 receiver,
+                control: control.clone(),
                 abandoned: abandoned.clone(),
                 ready: false,
                 terminal: false,
@@ -154,9 +156,11 @@ impl Frames {
     }
     fn receive(&self, control: &Control) -> Result<Frame, Failure> {
         loop {
+            self.control.check()?;
             control.check()?;
             let result = self.receiver.recv_timeout(POLL.min(control.remaining()?));
             control.check()?;
+            self.control.check()?;
             match result {
                 Ok(Frame::Failed(failure)) => return Err(failure),
                 Ok(frame) => return Ok(frame),
@@ -464,6 +468,23 @@ mod tests {
         assert!(matches!(frames.next(&c).unwrap(), Chunk::Text(_)));
         assert_eq!(frames.next(&c).unwrap_err(), Failure::Protocol);
         assert_eq!(frames.next(&c).unwrap_err(), Failure::Protocol);
+        assert!(c.check().is_ok());
+    }
+    #[test]
+    fn pipe_retains_original_revocation_guard_even_with_unguarded_consumer_control() {
+        let c = control();
+        let token = Arc::new(AtomicBool::new(false));
+        let guarded = c.guarded(token.clone());
+        let (mut frames, sender) = Frames::pipe(guarded);
+        sender.send(Frame::Ready).unwrap();
+        frames.wait_ready(&c).unwrap();
+        sender.send(Frame::Chunk(Chunk::Done)).unwrap();
+        token.store(true, Ordering::Release);
+        assert_eq!(frames.next(&c).unwrap_err(), Failure::Cancelled);
+        assert_eq!(
+            sender.send(Frame::Chunk(Chunk::Done)).unwrap_err(),
+            Failure::Cancelled
+        );
         assert!(c.check().is_ok());
     }
     #[test]

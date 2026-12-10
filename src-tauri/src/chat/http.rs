@@ -23,6 +23,7 @@ pub struct HttpTextProvider {
     endpoint: Url,
     model: String,
     authorization: HeaderValue,
+    revoked: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     test_pool: Option<std::sync::Arc<Pool>>,
 }
@@ -54,6 +55,7 @@ impl HttpTextProvider {
             endpoint,
             model: lease.config().model().into(),
             authorization,
+            revoked: lease.revocation(),
             #[cfg(test)]
             test_pool: None,
         })
@@ -84,6 +86,7 @@ impl HttpTextProvider {
             endpoint: Url::parse(&format!("http://{address}/v1/chat/completions")).unwrap(),
             model: "test-model".into(),
             authorization,
+            revoked: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             test_pool: Some(Pool::isolated()),
         }
     }
@@ -122,6 +125,8 @@ where
 }
 impl Provider for HttpTextProvider {
     fn open(&self, context: &Context, control: &Control) -> Result<Box<dyn TextStream>, Failure> {
+        let guarded = control.guarded(self.revoked.clone());
+        let control = &guarded;
         control.check()?;
         if context.user_text.trim().is_empty()
             || context.user_text.len() > MAX_INPUT_BYTES
@@ -786,6 +791,39 @@ mod tests {
         assert!(std::panic::catch_unwind(|| HttpTextProvider::local_test(addr)).is_err());
     }
     #[test]
+    fn revocation_interrupts_real_header_wait_without_cancelling_unrelated_control() {
+        let (p, w) = serve_raw(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            Duration::from_secs(1),
+        );
+        let revoked = p.revoked.clone();
+        let revoker = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            revoked.store(true, std::sync::atomic::Ordering::Release);
+        });
+        let c = control();
+        let start = Instant::now();
+        assert_eq!(p.open(&context(), &c).err().unwrap(), Failure::Cancelled);
+        assert!(start.elapsed() < Duration::from_millis(900));
+        assert!(c.check().is_ok());
+        revoker.join().unwrap();
+        w.join().unwrap();
+    }
+    #[test]
+    fn revocation_preempts_even_already_buffered_real_http_text_and_done() {
+        let (p, w) = serve(
+            &format!("{}{}", text("must-not-deliver-after-revoke"), done()),
+            200,
+            "text/event-stream",
+        );
+        let c = control();
+        let mut stream = p.open(&context(), &c).unwrap();
+        w.join().unwrap();
+        p.revoked.store(true, std::sync::atomic::Ordering::Release);
+        assert_eq!(stream.next(&c).unwrap_err(), Failure::Cancelled);
+        assert!(c.check().is_ok());
+    }
+    #[test]
     fn caller_async_context_does_not_own_or_drop_transport_runtime() {
         let (provider, worker) = serve(
             &format!("{}{}", text("worker-owned"), done()),
@@ -826,8 +864,28 @@ mod additional_tests {
             unreachable!()
         }
         fn delete(&self, _: CredentialTarget) -> Result<(), CredentialError> {
-            unreachable!()
+            Ok(())
         }
+    }
+    #[test]
+    fn vault_revocation_reaches_existing_header_snapshot_and_rejects_old_lease() {
+        let vault = CredentialVault::new(SyntheticStore);
+        let config = ProviderConfig::new(ProviderPreset::OpenAi, "model").unwrap();
+        let lease = vault.resolve(config.clone()).unwrap().unwrap();
+        let provider = HttpTextProvider::new(vault.resolve(config).unwrap().unwrap()).unwrap();
+        vault.delete(ProviderPreset::OpenAi).unwrap();
+        assert_eq!(HttpTextProvider::new(lease).err().unwrap(), Failure::Auth);
+        let c = Control::new(Duration::from_secs(2)).unwrap();
+        let context = Context {
+            locale: "id".into(),
+            history: vec![],
+            user_text: "no request".into(),
+        };
+        assert_eq!(
+            provider.open(&context, &c).err().unwrap(),
+            Failure::Cancelled
+        );
+        assert!(c.check().is_ok());
     }
     #[test]
     fn production_constructor_uses_fixed_https_and_sensitive_header() {
