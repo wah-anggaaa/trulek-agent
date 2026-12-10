@@ -51,9 +51,13 @@ struct Entry {
     pty: Pty,
     writer: std::fs::File,
     output: Arc<Mutex<Output>>,
+    #[cfg(unix)]
+    stop: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Drop for Entry {
     fn drop(&mut self) {
+        #[cfg(unix)]
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
         let _ = self.pty.kill();
     }
 }
@@ -85,11 +89,21 @@ impl Terminals {
             done: false,
         }));
         let buffer = output.clone();
+        #[cfg(unix)]
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        let stopping = stop.clone();
         thread::Builder::new()
             .name("trulek-pty-output".into())
             .spawn(move || {
                 let mut bytes = [0u8; 8192];
                 loop {
+                    // Escaped Unix descendants may retain a slave fd; Close must
+                    // still release OUR nonblocking reader without leaking a worker.
+                    #[cfg(unix)]
+                    if stopping.load(std::sync::atomic::Ordering::Acquire) {
+                        break;
+                    }
                     match reader.read(&mut bytes) {
                         Ok(0) => break,
                         Ok(n) => {
@@ -133,6 +147,8 @@ impl Terminals {
                 pty,
                 writer,
                 output,
+                #[cfg(unix)]
+                stop,
             },
         );
         Ok(info)
@@ -266,7 +282,13 @@ mod tests {
         }
         assert!(String::from_utf8_lossy(&result).contains("proof-stateful"));
         t.resize(&info.id, 100, 30).unwrap();
+        let output = t.entries[&info.id].output.clone();
         t.close(&info.id).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !output.lock().unwrap().done && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(output.lock().unwrap().done);
         assert!(t.list().unwrap().is_empty());
     }
     #[cfg(windows)]
@@ -305,7 +327,13 @@ mod tests {
         }
         assert!(String::from_utf8_lossy(&result).contains("proof-stateful"));
         t.resize(&info.id, 100, 30).unwrap();
+        let output = t.entries[&info.id].output.clone();
         t.close(&info.id).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !output.lock().unwrap().done && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(output.lock().unwrap().done);
         assert!(t.list().unwrap().is_empty());
     }
 }
