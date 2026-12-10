@@ -4,19 +4,24 @@ Date: 2026-12-09. The user explicitly requested backend-first work with mocks.
 This advances a bounded part of stages 2–3 without claiming stage 1's native gate
 has passed in full. **Rust tests/fmt/Clippy now pass in Linux/Windows CI.** Cargo.lock is committed and CI is locked-only; current verification is tracked on PR1. Source audit is complete with the integrity defect fixed by f069fbc. Post-fix CI48397203925 passed all5 at11e5bca. User explicitly authorized foundation merge after final green checks and deferred unperformed manual native smoke to a mandatory pre-release gate. No UI changes.
 
-## Current next-stage checkpoint — Backend2 configuration, CI verification pending
+## Current next-stage checkpoint — Backend2 metadata, draft PR2
 
 Backend1 PR1 is MERGED as192ceb5; main push run48403561616 also SUCCESS.
-Backend2 has started on the same active branch without switching/creating branches.
-This first slice edits the existing provider/repository/tests modules only: bounded
-provider/model metadata and transactional persistence. Five new Rust tests are
-written (42 chat tests total), **not yet compiled/run for these local changes**.
-Prior Backend1 CI is not evidence that the new configuration code compiles.
-User explicitly approved commit/push,draftPR2 and main-into-current-branch
-synchronization to obtain fresh CI evidence. No branch switch/creation or force
-push is authorized; Backend2 PR merge/release is NOT authorized. This checkpoint
-precedes the publication result: the live draft PR is authoritative for current
-checks. Local Cargo is absent (actual attempted test command exit127).
+[Draft PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) now contains only the
+Backend2 delta (7existing source/test/doc files),on the same active branch. User
+approved commit/push and local main synchronization,NOT PR2 merge/release.
+Feature321adca + ancestry-only mergef8f73bb;both merge parents' content was verified:
+main matches the prior tested foundation exactly,and sync changes no feature tree.
+No branch switching/creation,force-push or Backend1 reimplementation.
+
+Fresh run48469939056 at f8f73bb **headless Linux+Windows jobs SUCCESS**,including all
+42 Rust chat tests (5 new metadata tests),canonical cargo fmt,strict all-target
+Clippy and unchanged-lock guards. Frontend job also SUCCESS (SQL23/unit13/browser5
+and full existing gates). This is actual new-source compiler evidence,not a
+substitute SQL/WASM-format or old Backend1 pass. At this documentation checkpoint
+native jobs are still running;latest PR2 checks are authoritative for final native
+results and newer docs-only HEAD. Local Cargo remains absent(exit127).
+No OS secret store,HTTP/SSE or new IPC/UI send is enabled. Backend2 NOT complete.
 
 ## Scope and current status
 
@@ -26,8 +31,8 @@ checks. Local Cargo is absent (actual attempted test command exit127).
 | `create_session`, `list_sessions`, `list_turns` native commands               | Source/ACL registered; native IPC unverified; not wired into React       |
 | Bounded text runner, provider trait, ordered events, cooperative cancellation | Implemented; Linux/Windows headless test command passed                  |
 | SQL migration/constraint/query tests                                          | **23/23 passed** using Python standard-library SQLite                    |
-| Rust mock-provider/repository tests                                           | **37 chat tests after audit fix; read current CI for post-fix results**  |
-| Provider HTTP/SSE transport, model config and OS credential store             | Metadata source started locally; HTTP/SSE + OS store absent; fail-closed |
+| Rust mock-provider/repository tests                                           | **42 chat tests; both headless jobs passed at f8f73bb**                  |
+| Provider HTTP/SSE transport, model config and OS credential store             | Metadata headless-tested in PR2; HTTP/SSE + OS store absent; fail-closed |
 | Headless supervisor / native send-stop and event delivery to UI               | Headless CI passed; native send/stop wiring absent; send disabled        |
 | Real tool loop/approval, external harnesses and full-host mode                | NOT IMPLEMENTED                                                          |
 
@@ -726,3 +731,18 @@ merged,so synchronizing ancestry is needed for a Backend2-only diff rather than
 re-publishing the entire foundation. No new branch,branch deletion,force-push,
 Backend2 PR merge or release. This doc checkpoint is before fresh CI results;
 never count the old Backend1 suite as this new code's verification.
+
+### Backend2 publication and first actual compiler evidence
+
+Draft PR2 opened on existing branch after explicit permission. Backend1 squash
+history caused expected add/add conflicts during main synchronization;resolved
+only after proving main tree exactly equals f15a3c3,and resulting merge tree
+exactly equals the already-committed321adca feature tree. Main is now an ancestor,
+so PR2 shows7changed files/Backend2 only,not the entire foundation. No force push,
+branch creation/switch or user work removal.
+
+Headless Linux148891322335 and Windows148891322464 in run48469939056 SUCCESS,
+including42chat/canonical fmt/strict Clippy/lock guard;frontend148891321953 SUCCESS.
+This supersedes the initial unrun/unpublished statements in the first-slice log
+above. Native jobs/latest docs HEAD remain tracked on live PR2 checks;do not
+convert those into manual native smoke. PR stays draft,Backend2 incomplete.

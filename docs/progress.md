@@ -2,7 +2,7 @@
 
 Updated: 2026-12-09. Active branch: `arena/a5926a40-trulek-agent`.
 
-**Current: BACKEND1 MERGED; BACKEND2 FIRST SLICE AWAITING FRESH CI.**
+**Current: BACKEND1 MERGED; BACKEND2 METADATA IN DRAFT PR2, HEADLESS VERIFIED.**
 PR1 squash192ceb5 verified on main; exact final PR CI48401213491 all5PASS and main
 pushCI48403561616 SUCCESS. Source audit fixed A1 SQLite NULL/CHECK via schema3 and
 A2 README privacy/CI contradictions. User explicitly deferred still-unperformed
@@ -11,11 +11,14 @@ notices/SBOM/compliance also pending. No release/deploy/live provider/send enabl
 
 Backend2 now adds bounded preset/model metadata and atomic/revalidated persistence
 in existing provider.rs/repository.rs,plus5 Rust tests in existing chat.rs (42total).
-These changes are NOT compiled/tested by Rust at this checkpoint;
-Cargo attempted exit127. Existing SQL23/frontend13/lint/typecheck/format/diff and
-literal production configuration-SQL smoke pass. Earlier37-test Backend1 CI is
-not proof for these new5. No keyring/credential storage/HTTP-SSE/send-stop IPC yet.
-User has now approved commit/push,main-into-current-branch sync and draftPR2;no new branch/force-push/PR2 merge/release.
+Fresh CI48469939056 at f8f73bb headless Windows+Linux both SUCCESS (42chat,
+canonical fmt,strict Clippy,lock guard);frontend SUCCESS including SQL23/unit13/
+browser5/full gates. Native jobs at this checkpoint still running;latest PR2
+checks authoritative. Local Cargo remains absent(exit127),but new Rust now really
+compiled/ran in CI. No OS credential store/HTTP-SSE/send-stop IPC yet.
+[PR2](https://github.com/wah-anggaaa/trulek-agent/pull/2) OPEN DRAFT,7changed existing
+files. Feature321adca + ancestry-only main syncf8f73bb verified no content changes;
+main ancestor of feature after sync. No new branch/force-push/PR2 merge/release.
 Details/limits/next slice in existing backend.md. Backend2 is NOT complete.
 
 Everything in the original status/checkpoint log below is historical, superseded
@@ -404,3 +407,11 @@ User selected “Ya,buka draft PR#2”:commit/push and local main sync on the sa
 branch approved to obtain actual Rust CI. No PR2 merge/release or force-push.
 This checkpoint precedes publication/check results; live draft PR checks are
 current evidence,not the earlier Backend1 run.
+
+### Backend2 actual headless verification
+
+User-approved publication completed:321adca feature,f8f73bb ancestry sync,PR2 open
+draft with7file Backend2-only diff. Run48469939056 new-source headless Windows/Linux
+both PASS (42chat/fmt/strict Clippy/lock guard) and frontend PASS(SQL23/unit13/browser5).
+This supersedes unrun/unpublished source checkpoints above. Native/final docs HEAD
+results follow live PR2 checks;Backend2 still incomplete,not authorized for merge.

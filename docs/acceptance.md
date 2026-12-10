@@ -2,7 +2,7 @@
 
 Date: 2026-12-09. See [progress](progress.md) for actual results. A checked frontend item does not certify the native backend.
 
-## Current Backend2 source checkpoint — fresh CI pending
+## Current Backend2 checkpoint — draft PR2, headless verified
 
 Backend1 PR1 merged192ceb5;final PR CI48401213491 and main pushCI48403561616 passed.
 The historical audit checklists below remain evidence,not a statement that PR1 is
@@ -12,7 +12,9 @@ still open. User decision keeps manual native smoke mandatory before release.
 - [x] Add atomic SQLite metadata write,one-statement revalidated read,scoped clear.
 - [x] Add5 real-type/store regression tests in existing Rust chat.rs (42total).
 - [x] Existing SQL23/frontend13/lint/typecheck/format/diff plus actual embedded config SQL smoke pass locally.
-- [ ] Compile/run new Rust tests and canonical fmt/Clippy;local Cargo exit127.
+- [x] New-source CI48469939056 at f8f73bb headless Linux+Windows:42chat,canonical fmt,strict Clippy and lock guard PASS (local Cargo still absent).
+- [x] Draft PR2 published after ancestry-only main synchronization;7existing-file delta.
+- [ ] Read final native/packaging results at latest PR2 HEAD;live checks authoritative.
 - [x] User approval for Backend2 commit/push/draftPR2 and main synchronization on same branch (not PR2 merge).
 - [ ] Implement/test actual Windows/Linux OS credential store,no plaintext fallback.
 - [ ] Bounded HTTP/SSE + real local mock HTTP server,faults/deadline/cancel tests.
@@ -22,7 +24,7 @@ still open. User decision keeps manual native smoke mandatory before release.
 This metadata slice does not accept/store a credential or grant network I/O.
 Fixed presets only;custom-origin support not yet implemented. Model metadata is
 plaintext local data,not an encrypted vault. No new IPC/dependency/schema/lock/UI.
-Publication is authorized;this documentation checkpoint precedes its result. Live draft PR checks are authoritative. Backend2 remains INCOMPLETE;no PR2 merge/release permission.
+Draft PR2 is OPEN after authorized publication. Its headless new-code tests and frontend passed in CI48469939056;native/latest docs HEAD follow live checks. Backend2 remains INCOMPLETE;no PR2 merge/release permission.
 
 ## Current publication / audit gate
 
