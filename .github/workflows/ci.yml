@@ -328,6 +328,33 @@ jobs:
           raw = pathlib.Path(sys.argv[1]).read_bytes()
           data = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
           print(f"::notice title=Candidate lock sha256::{hashlib.sha256(raw).hexdigest()}")
-          for offset in range(0, len(data), 12000):
-              print(f"::notice title=Candidate lock part {offset // 12000:03d}::{data[offset:offset+12000]}")
+          assert len(data) <= 72000
+          pathlib.Path(sys.argv[1] + '.encoded').write_text(data)
+          PYCODE
+      - name: Report candidate dependency data 0
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
+          import sys, pathlib
+          data = pathlib.Path(sys.argv[1]).read_text()
+          for offset in range(0, min(len(data), 24000), 3000):
+              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
+          PYCODE
+      - name: Report candidate dependency data 24000
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
+          import sys, pathlib
+          data = pathlib.Path(sys.argv[1]).read_text()
+          for offset in range(24000, min(len(data), 48000), 3000):
+              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
+          PYCODE
+      - name: Report candidate dependency data 48000
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/trulek-lock-candidate/Cargo.lock.encoded" <<'PYCODE'
+          import sys, pathlib
+          data = pathlib.Path(sys.argv[1]).read_text()
+          for offset in range(48000, min(len(data), 72000), 3000):
+              print(f"::notice title=Candidate lock part {offset // 3000:03d}::{data[offset:offset+3000]}")
           PYCODE
