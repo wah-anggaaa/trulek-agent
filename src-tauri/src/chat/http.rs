@@ -58,6 +58,11 @@ impl HttpTextProvider {
         Client::builder()
             .https_only(https)
             .no_proxy()
+            // Defense against feature unification enabling auto-decompression.
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .referer(false)
@@ -79,13 +84,19 @@ impl HttpTextProvider {
         }
     }
 }
-fn wait<T>(
+fn wait<T, F, Fut>(
     rt: &tokio::runtime::Runtime,
     control: &Control,
-    future: impl Future<Output = Result<T, reqwest::Error>>,
-) -> Result<T, Failure> {
-    let mut future = Box::pin(future);
+    operation: F,
+) -> Result<T, Failure>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T, reqwest::Error>>,
+{
     rt.block_on(async {
+        // Reqwest can initialize timers/reactor handles when send() is called,
+        // not only when polled. Construct AND poll under this owned runtime.
+        let mut future = Box::pin(operation());
         loop {
             control.check()?;
             let interval = POLL.min(control.remaining()?);
@@ -148,7 +159,7 @@ impl Provider for HttpTextProvider {
             .header("accept", "text/event-stream")
             .timeout(control.remaining()?)
             .body(body);
-        let response = wait(&rt, control, request.send())?;
+        let response = wait(&rt, control, || request.send())?;
         match response.status().as_u16() {
             200 => {}
             401 | 403 => return Err(Failure::Auth),
@@ -201,7 +212,8 @@ impl TextStream for HttpStream {
             if let Some(chunk) = self.parser.next()? {
                 return Ok(chunk);
             }
-            let bytes = wait(&self.rt, control, self.response.chunk())?.ok_or(Failure::Protocol)?;
+            let bytes =
+                wait(&self.rt, control, || self.response.chunk())?.ok_or(Failure::Protocol)?;
             self.parser.feed(&bytes)?;
         })();
         if result.is_err() || matches!(result, Ok(Chunk::Done)) {
