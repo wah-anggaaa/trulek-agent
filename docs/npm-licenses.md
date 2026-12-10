@@ -111,6 +111,8 @@ Generated from package-lock.json by `npm run licenses -- --write`. Includes plat
 | @vitejs/plugin-react | 6.3.1 | MIT | development |
 | @vitest/mocker | 5.1.2 | MIT | development |
 | @vitest/spy | 5.1.2 | MIT | development |
+| @xterm/addon-fit | 0.11.0 | MIT | runtime |
+| @xterm/xterm | 6.0.0 | MIT | runtime |
 | acorn | 8.19.0 | MIT | development |
 | acorn-jsx | 5.3.2 | MIT | development |
 | ajv | 6.15.0 | MIT | development |

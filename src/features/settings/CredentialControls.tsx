@@ -49,7 +49,7 @@ export function CredentialControls({
   const supported = (p: CredentialPolicy | null) =>
     bridge.environment === 'native' &&
     p?.enabled === true &&
-    p.backend === 'windows_credential_manager' &&
+    (p.backend === 'windows_credential_manager' || p.backend === 'linux_secret_service') &&
     Number.isInteger(p.maxBytes) &&
     p.maxBytes > 0 &&
     p.maxBytes <= 2560

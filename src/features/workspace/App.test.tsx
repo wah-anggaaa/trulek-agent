@@ -8,6 +8,17 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    terminalStart: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    terminalList: vi.fn().mockResolvedValue([]),
+    terminalPoll: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    terminalInput: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    terminalResize: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    terminalClose: vi.fn().mockResolvedValue(undefined),
+    projectChanges: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    openProjectPreview: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    shellSettings: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    setShellPreferences: vi.fn().mockRejectedValue({ code: 'unavailable' }),
+    pickShellExecutable: vi.fn().mockResolvedValue(null),
     fetchModels: vi.fn().mockRejectedValue({ code: 'provider_unavailable' }),
     credentialPolicy: vi
       .fn()
@@ -198,9 +209,9 @@ describe('workspace flow', () => {
     expect(left).toHaveAttribute('aria-expanded', 'false')
     expect(right).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Draf tetap ada')
-    expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
-    expect(screen.getByRole('tab', { name: /Preview/ })).toBeDisabled()
-    expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
+    expect(screen.getByRole('tab', { name: /Preview/ })).toBeEnabled()
+    expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeEnabled()
   })
   it('opens settings and saves locale only after success, with safe in-dialog failure feedback', async () => {
     const api = bridge()
@@ -303,7 +314,7 @@ describe('workspace flow', () => {
     await user.click(within(modal).getByRole('button', { name: 'Provider & Model' }))
     await user.click(within(modal).getByRole('button', { name: 'Simpan konfigurasi' }))
     expect(await within(modal).findByRole('status')).toHaveTextContent(
-      'Konfigurasi tersimpan. Koneksi belum diaktifkan.',
+      'Konfigurasi tersimpan. Koneksi belum diuji.',
     )
     expect(api.setProviderConfig).toHaveBeenCalledWith({ preset: 'open_ai', model: 'next-model' })
     expect(api.setProviderConfig).toHaveBeenCalledTimes(1)

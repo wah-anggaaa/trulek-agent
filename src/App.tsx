@@ -38,6 +38,21 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
+import {
+  ChangesPanel,
+  PreviewPanel,
+  ActivityPanel,
+  type ActivityEntry,
+} from './features/workspace/ProjectPanels'
+import {
+  readAttachments,
+  attachmentPrompt,
+  type TextAttachment,
+} from './features/workspace/attachments'
+import { lazy, Suspense, useMemo } from 'react'
+const TerminalWorkspace = lazy(() =>
+  import('./features/workspace/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace })),
+)
 import { useChatTurn } from './features/workspace/useChatTurn'
 import { useSessions } from './features/workspace/useSessions'
 import { SessionHistory, SessionList, TurnActivity } from './features/workspace/SessionViews'
@@ -55,7 +70,78 @@ import {
   type WorkspaceBridge,
 } from './lib/contracts'
 
-export function App({ bridge }: { bridge: WorkspaceBridge }) {
+export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
+  const [activity, setActivity] = useState<ActivityEntry[]>([])
+  const activityId = useRef(0)
+  // Only operation identifiers/outcomes, never arguments, returned data, paths or secrets.
+  const bridge = useMemo(
+    () =>
+      new Proxy(sourceBridge, {
+        get(target, key) {
+          const value = Reflect.get(target, key)
+          if (typeof value !== 'function') return value
+          return async (...args: unknown[]) => {
+            try {
+              const result = await value.apply(target, args)
+              if (
+                ![
+                  'terminalPoll',
+                  'terminalInput',
+                  'terminalResize',
+                  'pollTurn',
+                  'providerStatus',
+                  'bootstrap',
+                  'listSessions',
+                  'sessionHistory',
+                ].includes(String(key))
+              )
+                setActivity((old) =>
+                  [
+                    {
+                      id: ++activityId.current,
+                      time: new Date().toLocaleTimeString(),
+                      operation: String(key),
+                      ok: true,
+                    },
+                    ...old,
+                  ].slice(0, 100),
+                )
+              return result
+            } catch (e) {
+              if (
+                !['terminalPoll', 'terminalInput', 'terminalResize', 'pollTurn'].includes(
+                  String(key),
+                )
+              )
+                setActivity((old) =>
+                  [
+                    {
+                      id: ++activityId.current,
+                      time: new Date().toLocaleTimeString(),
+                      operation: String(key),
+                      ok: false,
+                    },
+                    ...old,
+                  ].slice(0, 100),
+                )
+              throw e
+            }
+          }
+        },
+      }),
+    [sourceBridge],
+  )
+  const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
+  const [terminalVisited, setTerminalVisited] = useState(false)
+  const [contextTab, setContextTab] = useState<'files' | 'changes' | 'preview' | 'activity'>(
+    'files',
+  )
+  const [attachments, setAttachments] = useState<TextAttachment[]>([])
+  const [attachmentError, setAttachmentError] = useState(false)
+  const [attachmentBusy, setAttachmentBusy] = useState(false)
+  const attachmentInput = useRef<HTMLInputElement>(null)
+  const attachmentLock = useRef(false)
+
   const [locale, setLocale] = useState<Locale>('id')
   const [projects, setProjects] = useState<Project[]>([])
   const [project, setProject] = useState<Project | null>(null)
@@ -85,14 +171,19 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
     bridge.environment === 'native' &&
     allowsAttempt(providerStatus) &&
     !!sessions.selected &&
-    validInput(draft) &&
+    validInput(attachmentPrompt(draft, attachments)) &&
+    workspaceTab === 'chat' &&
+    !attachmentBusy &&
     !chat.locked &&
     !file
   async function sendDraft() {
-    if (!canSend || !sessions.selected) return
-    const text = draft
-    if (await chat.start(sessions.selected.id, text))
+    if (!canSend || !sessions.selected || attachmentLock.current) return
+    const text = draft,
+      files = attachments
+    if (await chat.start(sessions.selected.id, attachmentPrompt(text, files))) {
       setDraft((current) => (current === text ? '' : current))
+      setAttachments((current) => current.filter((f) => !files.some((sent) => sent.id === f.id)))
+    }
   }
   const [sampleDialog, setSampleDialog] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -304,7 +395,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         // Never leave the previous file visible underneath a new-file error.
         setFile(null)
         const next = await bridge.readText(project.id, entry.path)
-        if (token === request.current) setFile(next)
+        if (token === request.current) {
+          setFile(next)
+          setWorkspaceTab('chat')
+        }
       }
     })
   }
@@ -412,7 +506,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             projectless={projectlessSessions}
             onScopeChange={setProjectlessSessions}
             unavailable={unavailable}
-            onSelect={() => setFile(null)}
+            onSelect={() => {
+              setFile(null)
+              setWorkspaceTab('chat')
+            }}
           />
           <div className="sidebar-bottom panel-footer navigation-footer" />
         </aside>
@@ -420,13 +517,23 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
       <main id="main" className="main" tabIndex={-1}>
         <nav className="main-navigation" aria-label={t.mainNavigation}>
           <button
-            className="navigation-tab selected"
-            aria-current="page"
-            onClick={() => setFile(null)}
+            className={`navigation-tab ${workspaceTab === 'chat' ? 'selected' : ''}`}
+            aria-current={workspaceTab === 'chat' ? 'page' : undefined}
+            onClick={() => {
+              setFile(null)
+              setWorkspaceTab('chat')
+            }}
           >
             {t.chat}
           </button>
-          <button className="navigation-tab" disabled title={t.notAvailable}>
+          <button
+            className={`navigation-tab ${workspaceTab === 'terminal' ? 'selected' : ''}`}
+            aria-current={workspaceTab === 'terminal' ? 'page' : undefined}
+            onClick={() => {
+              setTerminalVisited(true)
+              setWorkspaceTab('terminal')
+            }}
+          >
             {t.terminal}
           </button>
           <button
@@ -448,7 +555,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <span className="context-eyebrow">{project.name}</span>
             <span className="read-only">
               <LockKeyhole size={11} />
-              {t.readOnly}
+              {workspaceTab === 'terminal' ? t.nativeShell : t.readOnly}
             </span>
           </div>
         )}
@@ -467,7 +574,21 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             </button>
           </div>
         )}
-        <div className="main-scroll" aria-busy={busy}>
+        {terminalVisited && (
+          <Suspense fallback={<p role="status">{t.loading}</p>}>
+            <TerminalWorkspace
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={workspaceTab === 'terminal'}
+              onSettings={() => {
+                setSettingsSection('shell')
+                setSettingsOpen(true)
+              }}
+            />
+          </Suspense>
+        )}
+        <div className="main-scroll" aria-busy={busy} hidden={workspaceTab !== 'chat'}>
           {!file && (
             <>
               <SessionHistory
@@ -535,8 +656,8 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             </section>
           )}
         </div>
-        <section className="composer-dock" aria-label={t.composer}>
-          <div className="composer-box">
+        <section className="composer-dock" aria-label={t.composer} hidden={workspaceTab !== 'chat'}>
+          <div className="composer-box" aria-busy={attachmentBusy}>
             <div className="composer-context">
               <span className="device-context">
                 <Monitor size={13} />
@@ -580,6 +701,55 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 </button>
               </div>
             )}
+            <input
+              ref={attachmentInput}
+              type="file"
+              multiple
+              hidden
+              aria-label={t.attachedFiles}
+              accept="text/*,.md,.json,.ts,.tsx,.js,.jsx,.rs,.toml,.yaml,.yml,.html,.css,.csv,.log,.py,.sh"
+              onChange={async (event) => {
+                const files = Array.from(event.target.files ?? [])
+                event.target.value = ''
+                if (attachmentLock.current) return
+                attachmentLock.current = true
+                setAttachmentBusy(true)
+                setAttachmentError(false)
+                try {
+                  setAttachments(await readAttachments(files, attachments))
+                } catch {
+                  setAttachmentError(true)
+                } finally {
+                  attachmentLock.current = false
+                  setAttachmentBusy(false)
+                }
+              }}
+            />
+            {attachments.length > 0 && (
+              <ul className="attachment-list" aria-label={t.attachedFiles}>
+                {attachments.map((f) => (
+                  <li key={f.id}>
+                    <span title={f.name}>
+                      {f.name} · {f.bytes} B
+                    </span>
+                    <button
+                      className="icon-button"
+                      disabled={chat.locked || attachmentBusy}
+                      aria-label={`${t.removeAttachment} ${f.name}`}
+                      onClick={() => setAttachments((old) => old.filter((a) => a.id !== f.id))}
+                    >
+                      <X size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {attachmentError && (
+              <p className="composer-error" role="alert">
+                {t.attachmentError}
+              </p>
+            )}
+            {attachments.length > 0 && <p className="composer-privacy">{t.sendPrivacy}</p>}
             <div className="composer-input-surface">
               <textarea
                 aria-label={t.messageDraft}
@@ -594,9 +764,10 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 <div className="composer-options">
                   <button
                     className="icon-button"
-                    disabled
+                    disabled={chat.locked || attachmentBusy || attachments.length >= 4}
                     aria-label={t.attach}
-                    title={t.notAvailable}
+                    title={t.attachmentHint}
+                    onClick={() => attachmentInput.current?.click()}
                   >
                     <Plus size={16} />
                   </button>
@@ -697,52 +868,34 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             onDoubleClick={() => resizePanel('right', 300)}
           />
           <div className="context-tabs" role="tablist" aria-label={t.contextPanel}>
-            <button
-              id="files-tab"
-              role="tab"
-              aria-selected="true"
-              aria-controls="files-content"
-              title={t.files}
-            >
-              <FileText size={14} />
-              <span>{t.files}</span>
-            </button>
-            <button
-              role="tab"
-              aria-selected="false"
-              disabled
-              title={t.notAvailable}
-              aria-label={`${t.changes}: ${t.notAvailable}`}
-            >
-              <GitCompareArrows size={14} />
-              <span>{t.changes}</span>
-            </button>
-            <button
-              role="tab"
-              aria-selected="false"
-              disabled
-              title={t.notAvailable}
-              aria-label={`${t.projectPreview}: ${t.notAvailable}`}
-            >
-              <AppWindow size={14} />
-              <span>{t.projectPreview}</span>
-            </button>
-            <button
-              role="tab"
-              aria-selected="false"
-              disabled
-              title={t.notAvailable}
-              aria-label={`${t.activity}: ${t.notAvailable}`}
-            >
-              <Activity size={14} />
-              <span>{t.activity}</span>
-            </button>
+            {(
+              [
+                { id: 'files', label: t.files, icon: FileText },
+                { id: 'changes', label: t.changes, icon: GitCompareArrows },
+                { id: 'preview', label: t.projectPreview, icon: AppWindow },
+                { id: 'activity', label: t.activity, icon: Activity },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                id={`${tab.id}-tab`}
+                role="tab"
+                aria-selected={contextTab === tab.id}
+                aria-controls={`${tab.id}-content`}
+                title={tab.label}
+                onClick={() => setContextTab(tab.id)}
+              >
+                <tab.icon size={14} />
+                <span>{tab.label}</span>
+              </button>
+            ))}
           </div>
           <div
             id="files-content"
             role="tabpanel"
             aria-labelledby="files-tab"
             className="files-content"
+            hidden={contextTab !== 'files'}
           >
             <div className="files-header">
               <div>
@@ -842,6 +995,46 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
               <Circle size={7} fill="currentColor" />
               <span className="mono">{t.readOnly}</span>
             </div>
+          </div>
+          <div
+            id="changes-content"
+            role="tabpanel"
+            aria-labelledby="changes-tab"
+            hidden={contextTab !== 'changes'}
+          >
+            <ChangesPanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'changes'}
+            />
+          </div>
+          <div
+            id="preview-content"
+            role="tabpanel"
+            aria-labelledby="preview-tab"
+            hidden={contextTab !== 'preview'}
+          >
+            <PreviewPanel
+              bridge={bridge}
+              project={project}
+              file={file}
+              locale={locale}
+              active={filesPanel && contextTab === 'preview'}
+            />
+          </div>
+          <div
+            id="activity-content"
+            role="tabpanel"
+            aria-labelledby="activity-tab"
+            hidden={contextTab !== 'activity'}
+          >
+            <ActivityPanel
+              entries={activity}
+              locale={locale}
+              active={filesPanel && contextTab === 'activity'}
+              onClear={() => setActivity([])}
+            />
           </div>
         </aside>
       </div>

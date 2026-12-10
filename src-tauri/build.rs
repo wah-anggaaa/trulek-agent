@@ -3,6 +3,17 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "snapshot",
+            "shell_settings",
+            "terminal_start",
+            "terminal_list",
+            "terminal_poll",
+            "terminal_input",
+            "terminal_resize",
+            "terminal_close",
+            "project_changes",
+            "open_project_preview",
+            "set_shell_preferences",
+            "pick_shell_executable",
             "pick_workspace",
             "activate_recent",
             "list_directory",

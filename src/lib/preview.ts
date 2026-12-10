@@ -30,6 +30,40 @@ export function createPreviewBridge(): WorkspaceBridge {
   const sessions: Session[] = []
   return {
     environment: 'fixture',
+    terminalStart: async () => {
+      throw { code: 'unavailable' }
+    },
+    terminalList: async () => [],
+    terminalPoll: async () => {
+      throw { code: 'unavailable' }
+    },
+    terminalInput: async () => {
+      throw { code: 'unavailable' }
+    },
+    terminalResize: async () => {
+      throw { code: 'unavailable' }
+    },
+    terminalClose: async () => {
+      throw { code: 'unavailable' }
+    },
+    projectChanges: async () => {
+      throw { code: 'unavailable' }
+    },
+    openProjectPreview: async () => {
+      throw { code: 'unavailable' }
+    },
+    shellSettings: async () => ({
+      preferences: { terminal: { shell: 'auto' }, agent: { shell: 'auto' } },
+      options: [],
+      terminal: { path: null, dialect: null },
+      agent: { path: null, dialect: null },
+    }),
+    setShellPreferences: async () => {
+      throw { code: 'unavailable' }
+    },
+    pickShellExecutable: async () => {
+      throw { code: 'unavailable' }
+    },
     fetchModels: async () => {
       throw { code: 'provider_unavailable' }
     },

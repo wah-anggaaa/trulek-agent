@@ -558,13 +558,26 @@ pub mod service {
     const MAX_TICKETS: usize = 4;
     const POLL_EVENTS: usize = 32;
     /// build must be local/bounded;network belongs in Provider::open on a worker.
-    /// Native production deliberately installs DisabledTransport,not HTTP yet.
+    /// Factories separate text transport selection from coordinator ownership.
     pub trait TransportFactory: Send + Sync {
         fn enabled(&self) -> bool;
         fn build(
             &self,
             lease: CredentialLease,
         ) -> std::result::Result<Box<dyn Provider + Send>, Failure>;
+    }
+    /// Text inference only. No tools or process/file access is granted to model output.
+    pub struct LiveTextTransport;
+    impl TransportFactory for LiveTextTransport {
+        fn enabled(&self) -> bool {
+            cfg!(any(target_os = "windows", target_os = "linux"))
+        }
+        fn build(
+            &self,
+            lease: CredentialLease,
+        ) -> std::result::Result<Box<dyn Provider + Send>, Failure> {
+            Ok(Box::new(crate::chat::http::HttpTextProvider::new(lease)?))
+        }
     }
     pub struct DisabledTransport;
     impl TransportFactory for DisabledTransport {

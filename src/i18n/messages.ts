@@ -1,11 +1,76 @@
 const id = {
+  newTerminal: 'Terminal baru',
+  closeTerminal: 'Tutup terminal dan hentikan prosesnya',
+  terminalShell: 'Shell sesi baru',
+  savedDefault: 'Default tersimpan',
+  terminalEmpty: 'Buka proyek lalu mulai terminal. Tidak ada perintah yang dijalankan otomatis.',
+  terminalWarning:
+    'Mulai shell native pada proyek ini? Shell memakai hak akun pengguna dan dapat mengubah file di luar proyek. Ini bukan sandbox dan bukan mode baca-saja. Jangan jalankan perintah dari sumber yang tidak dipercaya.',
+  nativeShell: 'Shell native · akses host',
+  terminalOutput: 'Output terminal interaktif',
+  terminalBufferLost: 'Output lama terpotong karena batas buffer.',
+  terminalSession: 'Sesi terminal',
+  terminalExit: 'Proses berakhir',
+  changeRefresh: 'Muat ulang perubahan Git',
+  changeEmpty: 'Tidak ada perubahan Git pada proyek.',
+  changeHint:
+    'Status Git dan diff tracked terhadap HEAD. File untracked hanya tampil di status; kontennya dapat dibuka lewat Berkas. Tidak ada staging, commit, atau pengubahan file.',
+  changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
+  previewPort: 'Port dev server lokal',
+  previewOpen: 'Buka preview aplikasi',
+  previewHint:
+    'Jalankan dev server melalui terminal terlebih dahulu. Preview dibuka di jendela terpisah tanpa izin IPC TRULEK. Memasukkan port tidak menjalankan proyek.',
+  previewStatic: 'Preview HTML terpilih',
+  previewStaticHint:
+    'Buka file HTML dari Berkas untuk preview statis. Skrip, formulir, dan akses aplikasi dinonaktifkan. Aset relatif belum dimuat; gunakan dev server untuk aplikasi lengkap.',
+  previewOpened: 'Jendela preview dibuka.',
+  activityEmpty: 'Belum ada aktivitas pada jendela ini.',
+  activityHint:
+    'Aktivitas tindakan pengguna pada jendela ini, bukan log shell/transkrip. Isi perintah, pesan, API key, dan output file tidak dicatat di sini.',
+  clearActivity: 'Bersihkan aktivitas',
+  attachmentHint:
+    'Lampiran teks UTF-8 saja; maksimal 4 file dan total 48 KiB. Isi dikirim bersama pesan setelah Anda menekan Kirim. Jangan lampirkan rahasia.',
+  removeAttachment: 'Hapus lampiran',
+  attachmentError:
+    'Lampiran ditolak: hanya teks UTF-8 tanpa rahasia, maksimal 4 file/48 KiB total.',
+  attachedFiles: 'Lampiran teks',
+  sendPrivacy:
+    'Pesan dan lampiran dikirim ke provider yang dipilih. Tidak ada akses shell atau tool AI otomatis.',
+  windowOnly: 'Jendela ini saja',
+
+  shellSettings: 'Terminal & Shell',
+  shellIntro: 'Atur default terpisah untuk terminal interaktif dan perintah AI.',
+  shellTerminal: 'Terminal pengguna',
+  shellAgent: 'Eksekusi perintah AI',
+  shellAuto: 'Otomatis (deteksi perangkat)',
+  shellCustom: 'Custom — path manual',
+  shellUnavailable: 'Tidak ditemukan',
+  shellPath: 'Path executable absolut',
+  shellDialect: 'Sintaks shell custom',
+  shellBrowse: 'Pilih executable…',
+  shellRefresh: 'Deteksi ulang',
+  shellSave: 'Simpan pengaturan shell',
+  shellReset: 'Batalkan perubahan',
+  shellSaved: 'Default shell tersimpan. Tidak ada proses yang dijalankan atau dihentikan.',
+  shellUnsaved: 'Ada perubahan yang belum disimpan.',
+  shellResolved: 'Executable tersimpan yang tersedia',
+  shellMissing: 'Shell tersimpan tidak tersedia. Pilih shell lain; tidak ada fallback diam-diam.',
+  shellManualHint:
+    'Masukkan path executable saja, tanpa argumen atau perintah. Pilih sintaks untuk shell custom. Penyimpanan memeriksa file, bukan menjalankannya.',
+  shellScopeHint:
+    'Default hanya berlaku untuk sesi baru. Sesi dan dev server yang berjalan tidak diubah. Shell berjalan native dengan hak akun pengguna, bukan sandbox.',
+  shellStage:
+    'Pengaturan ini dipakai terminal interaktif. Default jalur AI disimpan terpisah; eksekusi tool AI otomatis belum diaktifkan.',
+  shellPreview: 'Preview web tidak mendeteksi atau menjalankan shell perangkat.',
+  shellLoad: 'Muat pengaturan shell',
+
   modelCatalog: 'Daftar model provider',
   fetchModels: 'Ambil daftar model',
   fetchingModels: 'Mengambil model…',
   fetchModelsHint:
     'Memakai API key yang sudah disimpan, bukan isian yang belum disimpan. Tidak mengirim percakapan atau mengaktifkan chat.',
   fetchModelsUnavailable:
-    'Pengambilan model tersedia pada desktop Windows. Preview dan Linux belum didukung.',
+    'Pengambilan model memerlukan aplikasi desktop dan penyimpanan kredensial OS yang tersedia.',
   availableModels: 'Model tersedia',
   chooseModel: 'Pilih model…',
   modelsFetched:
@@ -24,10 +89,10 @@ const id = {
   credentialLinux:
     'Penyimpanan API key di Linux belum tersedia. Dukungan penyimpanan aman perangkat masih ditinjau.',
   credentialUnsupported:
-    'Penyimpanan API key tersedia di aplikasi desktop Windows, bukan preview web.',
+    'Penyimpanan API key memerlukan desktop Windows/Linux dan layanan penyimpanan aman perangkat.',
   credentialHint:
     'Masukkan API key tanpa spasi. Isian dibersihkan setelah dikirim, saat ditutup, atau saat berganti provider.',
-  credentialWritten: 'API key tersimpan. Koneksi belum diuji; chat live tetap nonaktif.',
+  credentialWritten: 'API key tersimpan. Koneksi belum diuji; kirim pesan untuk mencoba provider.',
   credentialDeleted: 'Penghapusan API key selesai. Konfigurasi model dan riwayat tidak diubah.',
   credentialUncertain:
     'Jika respons operasi hilang atau gagal, hasil penyimpanan bisa belum pasti. Tidak ada percobaan ulang otomatis.',
@@ -77,7 +142,7 @@ const id = {
   saveConfig: 'Simpan konfigurasi',
   clearConfig: 'Hapus konfigurasi',
   resetEdits: 'Batalkan perubahan',
-  configSaved: 'Konfigurasi tersimpan. Koneksi belum diaktifkan.',
+  configSaved: 'Konfigurasi tersimpan. Koneksi belum diuji.',
   configCleared: 'Konfigurasi dihapus. API key tersimpan tidak dihapus.',
   unsavedConfig: 'Perubahan belum disimpan',
   savedConfig: 'Konfigurasi tersimpan',
@@ -87,10 +152,10 @@ const id = {
   metadataOnly: 'Chat live belum aktif',
   fixedOrigin: 'Alamat provider tetap',
   fixedOriginNote:
-    'Alamat berasal dari preset backend. URL kustom, proxy, dan header tidak dapat dimasukkan di sini.',
-  credentialGate: 'Koneksi provider belum diaktifkan',
+    'Preset memakai alamat backend tetap. Provider custom hanya menerima HTTPS publik tervalidasi; header dan proxy tidak dapat ditambahkan.',
+  credentialGate: 'Konfigurasi koneksi provider',
   credentialGateNote:
-    'Kelola kunci di Provider & Model pada desktop Windows. Jangan tempelkan kunci ke kolom model atau chat. Key tersimpan hanya dipakai untuk mengambil daftar model. Chat live tetap nonaktif.',
+    'Kelola kunci di Provider & Model pada desktop. Jangan tempelkan kunci ke kolom model atau chat. Pesan hanya dikirim ketika Anda menekan Kirim.',
   backendStatus: 'Status backend',
   backendDisabled: 'Transport produksi nonaktif',
   backendPolicyEnabled: 'Kebijakan transport aktif; kesiapan koneksi belum diverifikasi',
@@ -103,7 +168,7 @@ const id = {
     'Desktop menyimpan preferensi dan sesi di SQLite aplikasi. Draf belum dikirim tetap di memori. Preview contoh hanya memakai memori dan hilang saat dimuat ulang.',
   readOnlyPolicy: 'Akses hanya baca',
   readOnlyPolicyNote:
-    'Tidak ada eksekusi terminal, penyuntingan, atau izin agent untuk mengubah proyek.',
+    'Berkas dan chat teks tidak mengubah proyek. Terminal yang Anda mulai terpisah memakai hak akun pengguna, bukan sandbox. AI belum diberi tool eksekusi.',
   aboutStack: 'Tauri 2 · Rust · React · SQLite',
   aboutPrivacy:
     'Tanpa telemetri, tanpa akun cloud wajib. Tidak ada permintaan provider dari halaman pengaturan ini.',
@@ -253,13 +318,78 @@ const id = {
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
+  newTerminal: 'New terminal',
+  closeTerminal: 'Close terminal and stop its processes',
+  terminalShell: 'New session shell',
+  savedDefault: 'Saved default',
+  terminalEmpty: 'Open a project, then start a terminal. No command runs automatically.',
+  terminalWarning:
+    'Start a native shell in this project? It runs with your account permissions and can change files outside the project. This is not a sandbox or read-only mode. Do not run commands from untrusted sources.',
+  nativeShell: 'Native shell · host access',
+  terminalOutput: 'Interactive terminal output',
+  terminalBufferLost: 'Older output was dropped by the buffer limit.',
+  terminalSession: 'Terminal session',
+  terminalExit: 'Process exited',
+  changeRefresh: 'Refresh Git changes',
+  changeEmpty: 'No Git changes in this project.',
+  changeHint:
+    'Git status and tracked diff against HEAD. Untracked files appear in status only; open their content through Files. No staging, commits, or file changes.',
+  changeNoHead: 'No HEAD yet; showing the available staged diff.',
+  previewPort: 'Local dev server port',
+  previewOpen: 'Open app preview',
+  previewHint:
+    'Start the dev server through a terminal first. Preview opens in a separate window without TRULEK IPC permissions. Entering a port does not run the project.',
+  previewStatic: 'Preview selected HTML',
+  previewStaticHint:
+    'Open an HTML file from Files for static preview. Scripts, forms, and app access are disabled. Relative assets are not loaded; use a dev server for full apps.',
+  previewOpened: 'Preview window opened.',
+  activityEmpty: 'No activity in this window yet.',
+  activityHint:
+    'User actions in this window, not a shell log or transcript. Commands, messages, API keys, and file output are not recorded here.',
+  clearActivity: 'Clear activity',
+  attachmentHint:
+    'UTF-8 text attachments only; up to 4 files and 48 KiB total. Contents are sent with the message only after you press Send. Do not attach secrets.',
+  removeAttachment: 'Remove attachment',
+  attachmentError:
+    'Attachment refused: UTF-8 text without secrets only, up to 4 files/48 KiB total.',
+  attachedFiles: 'Text attachments',
+  sendPrivacy:
+    'Messages and attachments are sent to the selected provider. No automatic AI shell or tool access.',
+  windowOnly: 'This window only',
+
+  shellSettings: 'Terminal & Shell',
+  shellIntro: 'Choose separate defaults for interactive terminals and AI commands.',
+  shellTerminal: 'User terminal',
+  shellAgent: 'AI command execution',
+  shellAuto: 'Automatic (detect on device)',
+  shellCustom: 'Custom — manual path',
+  shellUnavailable: 'Not found',
+  shellPath: 'Absolute executable path',
+  shellDialect: 'Custom shell syntax',
+  shellBrowse: 'Choose executable…',
+  shellRefresh: 'Rescan shells',
+  shellSave: 'Save shell settings',
+  shellReset: 'Discard changes',
+  shellSaved: 'Shell defaults saved. No process was started or stopped.',
+  shellUnsaved: 'You have unsaved changes.',
+  shellResolved: 'Available saved executable',
+  shellMissing: 'The saved shell is unavailable. Choose another; no silent fallback.',
+  shellManualHint:
+    'Enter only an executable path, without arguments or commands. Choose a syntax for custom shells. Saving checks the file; it does not execute it.',
+  shellScopeHint:
+    'Defaults apply only to new sessions. Existing sessions and dev servers are unchanged. Shells run natively with your account permissions, not in a sandbox.',
+  shellStage:
+    'These settings are used by interactive terminals. AI defaults are stored separately; automatic AI tool execution is not enabled.',
+  shellPreview: 'The web preview does not detect or execute device shells.',
+  shellLoad: 'Load shell settings',
+
   modelCatalog: 'Provider model list',
   fetchModels: 'Fetch models',
   fetchingModels: 'Fetching models…',
   fetchModelsHint:
     'Uses the saved API key, not unsaved input. Does not send conversation content or activate chat.',
   fetchModelsUnavailable:
-    'Model fetching is available on Windows desktop. Preview and Linux are not yet supported.',
+    'Model fetching requires the desktop app and an available OS credential store.',
   availableModels: 'Available models',
   chooseModel: 'Choose a model…',
   modelsFetched:
@@ -278,10 +408,10 @@ const en: Record<MessageKey, string> = {
   credentialLinux:
     'API key storage on Linux is not yet available. Secure device storage support is under review.',
   credentialUnsupported:
-    'API key storage is available in the Windows desktop app, not web preview.',
+    'API key storage requires Windows/Linux desktop and an available secure device store.',
   credentialHint:
     'Enter an API key without spaces. The field clears on submit, close or provider change.',
-  credentialWritten: 'API key saved. Connection is untested; live chat remains disabled.',
+  credentialWritten: 'API key saved. Connection is untested; send a message to try the provider.',
   credentialDeleted: 'API key deletion completed. Model configuration and history are unchanged.',
   credentialUncertain:
     'If the operation reply is lost or fails, the stored result may be uncertain. No automatic retry.',
@@ -330,7 +460,7 @@ const en: Record<MessageKey, string> = {
   saveConfig: 'Save configuration',
   clearConfig: 'Clear configuration',
   resetEdits: 'Discard changes',
-  configSaved: 'Configuration saved. The connection is not activated.',
+  configSaved: 'Configuration saved. The connection is untested.',
   configCleared: 'Configuration cleared. Saved API keys are not deleted.',
   unsavedConfig: 'Unsaved changes',
   savedConfig: 'Saved configuration',
@@ -340,10 +470,10 @@ const en: Record<MessageKey, string> = {
   metadataOnly: 'Live chat is not active',
   fixedOrigin: 'Fixed provider address',
   fixedOriginNote:
-    'Addresses are defined by backend presets. Custom URLs, proxies and headers cannot be entered here.',
-  credentialGate: 'Provider connection is not activated',
+    'Presets use fixed backend addresses. Custom providers accept validated public HTTPS only; arbitrary headers and proxies cannot be added.',
+  credentialGate: 'Provider connection setup',
   credentialGateNote:
-    'Manage keys in Provider & Model on Windows desktop. Do not paste keys into model or chat fields. Saved keys are used only to fetch model lists. Live chat remains disabled.',
+    'Manage keys in Provider & Model on desktop. Do not paste keys into model or chat fields. Messages are sent only when you press Send.',
   backendStatus: 'Backend status',
   backendDisabled: 'Production transport disabled',
   backendPolicyEnabled: 'Transport policy enabled; connection readiness is unverified',
@@ -355,7 +485,8 @@ const en: Record<MessageKey, string> = {
   storageNote:
     'Desktop preferences and sessions use app-local SQLite. Unsent drafts stay in memory. Sample preview data is in-memory only and disappears on reload.',
   readOnlyPolicy: 'Read-only access',
-  readOnlyPolicyNote: 'No terminal execution, editing, or agent permission to change the project.',
+  readOnlyPolicyNote:
+    'The reader and text chat do not modify projects. Separately started user terminals run with host account permissions, not in a sandbox. AI execution tools are not enabled.',
   aboutStack: 'Tauri 2 · Rust · React · SQLite',
   aboutPrivacy:
     'No telemetry or mandatory cloud account. This settings page sends no provider requests.',

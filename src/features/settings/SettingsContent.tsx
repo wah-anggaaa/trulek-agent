@@ -1,3 +1,4 @@
+import { ShellSettingsPanel } from './ShellSettings'
 import { ModelCatalog } from './ModelCatalog'
 import { CredentialControls } from './CredentialControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -17,7 +18,7 @@ import {
   type WorkspaceBridge,
 } from '../../lib/contracts'
 
-export type SettingsSection = 'general' | 'provider' | 'connection' | 'about'
+export type SettingsSection = 'general' | 'provider' | 'shell' | 'connection' | 'about'
 type Props = {
   bridge: WorkspaceBridge
   open: boolean
@@ -137,6 +138,7 @@ export function SettingsContent({
     }
   }
   const sections = [
+    { id: 'shell' as const, title: t.shellSettings, intro: t.shellIntro, Icon: SlidersHorizontal },
     { id: 'general' as const, title: t.generalSettings, intro: t.generalIntro, Icon: Settings2 },
     {
       id: 'provider' as const,
@@ -187,11 +189,12 @@ export function SettingsContent({
           {t.local}
         </span>
       </aside>
-      <div key={section} className="settings-detail" aria-busy={pending}>
+      <div className="settings-detail" aria-busy={pending}>
         <div className="settings-detail-heading">
           <h3>{current.title}</h3>
           <p>{current.intro}</p>
         </div>
+        <ShellSettingsPanel bridge={bridge} locale={locale} active={open && section === 'shell'} />
         {section === 'general' && (
           <>
             <section className="settings-section" aria-labelledby="appearance-title">
@@ -401,11 +404,7 @@ export function SettingsContent({
             </form>
             <section className="settings-section">
               <h4>{t.fixedOrigin}</h4>
-              <code>
-                {editor.preset === 'open_ai'
-                  ? 'https://api.openai.com/v1'
-                  : 'https://api.deepseek.com/v1'}
-              </code>
+              <code>{providerBase(editor.preset, editor.custom)}</code>
               <p>{t.fixedOriginNote}</p>
             </section>
           </>

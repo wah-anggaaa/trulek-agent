@@ -1,11 +1,11 @@
 use crate::{
     chat::{
         native_credentials::{
-            management_policy, management_secret, ManagementCredentialStore, ManagementPolicy,
+            desktop_policy, management_secret, DesktopCredentialStore, ManagementPolicy,
         },
         provider::{CustomInput, ProviderConfig, ProviderPreset},
         runner::{
-            service::{Coordinator, DisabledTransport, Poll, Status},
+            service::{Coordinator, LiveTextTransport, Poll, Status},
             TurnTicket,
         },
         AccessMode, Session, Turn,
@@ -28,12 +28,14 @@ struct Service {
     storage: Storage,
     roots: HashMap<String, Workspace>,
 }
-type NativeChat = Coordinator<ManagementCredentialStore, DisabledTransport>;
+type NativeChat = Coordinator<DesktopCredentialStore, LiveTextTransport>;
 struct AppState {
     service: Mutex<Option<Service>>,
     chat: Option<Arc<NativeChat>>,
     initial_error: Option<&'static str>,
     picking: AtomicBool,
+    previewing: AtomicBool,
+    terminals: Mutex<crate::terminal::Terminals>,
 }
 struct PickerGuard<'a>(&'a AtomicBool);
 impl Drop for PickerGuard<'_> {
@@ -78,6 +80,170 @@ fn activate(service: &mut Service, path: &Path) -> Result<Project> {
 #[tauri::command]
 async fn snapshot(app: tauri::AppHandle) -> Result<Snapshot> {
     task(app, |s| s.storage.snapshot()).await
+}
+#[tauri::command]
+async fn terminal_start(
+    app: tauri::AppHandle,
+    project_id: String,
+    selection: Option<crate::shell::ShellSelection>,
+    cols: u16,
+    rows: u16,
+    confirmed: bool,
+) -> Result<crate::terminal::TerminalInfo> {
+    if !confirmed {
+        return Err(AppError::new("permission_denied"));
+    }
+    let handle = app.clone();
+    task(app, move |s| {
+        if !s.roots.contains_key(&project_id) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        let project = s.storage.project(&project_id)?;
+        let state = handle.state::<AppState>();
+        let result = state
+            .terminals
+            .lock()
+            .map_err(|_| AppError::new("busy"))?
+            .start(
+                &s.storage,
+                &project_id,
+                Path::new(&project.path),
+                selection,
+                cols,
+                rows,
+            );
+        result
+    })
+    .await
+}
+async fn terminal_task<T: Send + 'static>(
+    app: tauri::AppHandle,
+    f: impl FnOnce(&mut crate::terminal::Terminals) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut terminals = state.terminals.lock().map_err(|_| AppError::new("busy"))?;
+        f(&mut terminals)
+    })
+    .await
+    .map_err(|_| AppError::new("io"))?
+}
+#[tauri::command]
+async fn terminal_list(app: tauri::AppHandle) -> Result<Vec<crate::terminal::TerminalInfo>> {
+    terminal_task(app, |t| t.list()).await
+}
+#[tauri::command]
+async fn terminal_poll(
+    app: tauri::AppHandle,
+    id: String,
+    cursor: u64,
+) -> Result<crate::terminal::TerminalPoll> {
+    terminal_task(app, move |t| t.poll(&id, cursor)).await
+}
+#[tauri::command]
+async fn terminal_input(app: tauri::AppHandle, id: String, data: String) -> Result<()> {
+    terminal_task(app, move |t| t.input(&id, &data)).await
+}
+#[tauri::command]
+async fn terminal_resize(app: tauri::AppHandle, id: String, cols: u16, rows: u16) -> Result<()> {
+    terminal_task(app, move |t| t.resize(&id, cols, rows)).await
+}
+#[tauri::command]
+async fn terminal_close(app: tauri::AppHandle, id: String) -> Result<()> {
+    terminal_task(app, move |t| t.close(&id)).await
+}
+#[tauri::command]
+async fn project_changes(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<crate::changes::Changes> {
+    let root = task(app, move |s| {
+        if !s.roots.contains_key(&project_id) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        Ok(s.storage.project(&project_id)?.path)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || crate::changes::inspect(Path::new(&root)))
+        .await
+        .map_err(|_| AppError::new("io"))?
+}
+#[tauri::command]
+async fn open_project_preview(app: tauri::AppHandle, project_id: String, port: u16) -> Result<()> {
+    if port < 1024 {
+        return Err(AppError::new("invalid_request"));
+    }
+    task(app.clone(), move |s| {
+        if !s.roots.contains_key(&project_id) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        s.storage.project(&project_id).map(|_| ())
+    })
+    .await?;
+    let state = app.state::<AppState>();
+    if state.previewing.swap(true, Ordering::SeqCst) {
+        return Err(AppError::new("busy"));
+    }
+    let _guard = PickerGuard(&state.previewing);
+    if app
+        .webview_windows()
+        .keys()
+        .filter(|k| k.starts_with("project-preview-"))
+        .count()
+        >= 4
+    {
+        return Err(AppError::new("busy"));
+    }
+    let url = reqwest::Url::parse(&format!("http://127.0.0.1:{port}"))
+        .map_err(|_| AppError::new("invalid_request"))?;
+    // Remote preview label has NO main-window capabilities. Never render a project app in the privileged main origin.
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        format!("project-preview-{}", uuid::Uuid::new_v4()),
+        tauri::WebviewUrl::External(url),
+    )
+    .title("TRULEK · Project preview (untrusted)")
+    .build()
+    .map_err(|_| AppError::new("io"))?;
+    Ok(())
+}
+#[tauri::command]
+async fn shell_settings(app: tauri::AppHandle) -> Result<crate::shell::ShellSettings> {
+    task(app, |s| {
+        Ok(crate::shell::ShellSettings::from_preferences(
+            s.storage.shell_preferences()?,
+        ))
+    })
+    .await
+}
+#[tauri::command]
+async fn set_shell_preferences(
+    app: tauri::AppHandle,
+    preferences: crate::shell::ShellPreferences,
+) -> Result<crate::shell::ShellSettings> {
+    task(app, move |s| {
+        s.storage.set_shell_preferences(&preferences)?;
+        Ok(crate::shell::ShellSettings::from_preferences(
+            s.storage.shell_preferences()?,
+        ))
+    })
+    .await
+}
+#[tauri::command]
+async fn pick_shell_executable(app: tauri::AppHandle) -> Result<Option<String>> {
+    let state = app.state::<AppState>();
+    if state.picking.swap(true, Ordering::SeqCst) {
+        return Err(AppError::new("busy"));
+    }
+    let _guard = PickerGuard(&state.picking);
+    let file = rfd::AsyncFileDialog::new().pick_file().await;
+    file.map(|file| {
+        file.path()
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::new("unsupported_name"))
+    })
+    .transpose()
 }
 #[tauri::command]
 async fn pick_workspace(app: tauri::AppHandle) -> Result<Option<Project>> {
@@ -175,7 +341,7 @@ async fn list_turns(
 
 // Separate ownership/state from the workspace-wide SQLite mutex. Native vault
 // work must never hold that mutex or run on the UI thread. Production factory
-// stays disabled;no secret IPC argument or activation switch exists.
+// is text-only; no model tool execution or generic shell IPC exists.
 async fn chat_task<T, F>(app: tauri::AppHandle, f: F) -> Result<T>
 where
     T: Send + 'static,
@@ -215,7 +381,7 @@ async fn clear_provider_config(app: tauri::AppHandle) -> Result<()> {
 }
 #[tauri::command]
 fn credential_policy() -> ManagementPolicy {
-    management_policy()
+    desktop_policy()
 }
 #[tauri::command]
 async fn replace_provider_key(
@@ -330,8 +496,8 @@ pub fn run() {
                 // Windows key management + catalog-only reads; inference remains disabled.
                 let chat = Arc::new(Coordinator::open(
                     &path,
-                    ManagementCredentialStore,
-                    DisabledTransport,
+                    DesktopCredentialStore,
+                    LiveTextTransport,
                 )?);
                 let storage = Storage::open(&path)?;
                 Ok((
@@ -351,11 +517,24 @@ pub fn run() {
                 chat,
                 initial_error,
                 picking: AtomicBool::new(false),
+                previewing: AtomicBool::new(false),
+                terminals: Mutex::new(crate::terminal::Terminals::default()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            shell_settings,
+            terminal_start,
+            terminal_list,
+            terminal_poll,
+            terminal_input,
+            terminal_resize,
+            terminal_close,
+            project_changes,
+            open_project_preview,
+            set_shell_preferences,
+            pick_shell_executable,
             pick_workspace,
             activate_recent,
             list_directory,
@@ -385,6 +564,9 @@ pub fn run() {
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
                 if let Some(state) = app.try_state::<AppState>() {
+                    if let Ok(mut terminals) = state.terminals.lock() {
+                        terminals.shutdown();
+                    }
                     if let Some(chat) = &state.chat {
                         let _ = chat.shutdown();
                     }

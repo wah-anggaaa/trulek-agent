@@ -124,7 +124,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   const draft = page.getByRole('textbox', { name: 'Draf pesan' })
   await expect(page.locator('.main-scroll')).toBeEmpty()
   await expect(page.getByRole('button', { name: 'Kirim pesan' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeEnabled()
   await expect(page.locator('.files-panel')).not.toBeVisible()
   await evidence(page, 'chat-shell_web-preview_id_reference-size')
   await draft.fill('Tinjau struktur proyek ini.')
@@ -215,7 +215,7 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
     expect(c.y + c.height).toBeLessThan(640)
     expect(c.width).toBeLessThan(initial.width)
   }).toPass()
-  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeDisabled()
+  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
       .violations,
@@ -640,7 +640,7 @@ for (const width of [900, 1568]) {
       await model.fill('deepseek-chat')
       await save.click()
       await expect(modal.getByRole('status')).toContainText(
-        en ? 'The connection is not activated.' : 'Koneksi belum diaktifkan.',
+        en ? 'The connection is untested.' : 'Koneksi belum diuji.',
       )
       await expect(model).toHaveValue('deepseek-chat')
       if (width === 1568 && en) await evidence(page, 'Provider Model Tersimpan EN')
@@ -998,7 +998,9 @@ for (const width of [900, 1568]) {
         .click()
       await expect(input).toHaveValue('')
       await expect(page.locator('.credential-controls [role="status"]')).toContainText(
-        locale === 'id' ? 'chat live tetap nonaktif' : 'live chat remains disabled',
+        locale === 'id'
+          ? 'kirim pesan untuk mencoba provider'
+          : 'send a message to try the provider',
       )
       const fetchModels = page.getByRole('button', {
         name: locale === 'id' ? 'Ambil daftar model' : 'Fetch models',
@@ -1237,6 +1239,413 @@ for (const width of [900, 1568]) {
       await expect(
         page.getByRole('button', { name: locale === 'id' ? 'Kirim pesan' : 'Send message' }),
       ).toBeDisabled()
+    })
+  }
+}
+
+for (const locale of ['id', 'en'] as const)
+  for (const width of [900, 1568]) {
+    test(`manual shell defaults stay separate and do not execute at ${width}px in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1100 })
+      await page.addInitScript(
+        ({ locale }) => {
+          let preferences: unknown = { terminal: { shell: 'auto' }, agent: { shell: 'auto' } }
+          Reflect.set(window, 'shellSaveCalls', [])
+          const settings = () => ({
+            preferences,
+            options: [
+              {
+                shell: 'pwsh',
+                label: 'PowerShell 7',
+                path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+              },
+              { shell: 'cmd', label: 'CMD', path: 'C:\\Windows\\System32\\cmd.exe' },
+              { shell: 'git_bash', label: 'Git Bash', path: null },
+            ],
+            terminal: { path: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', dialect: 'powershell' },
+            agent: { path: 'C:\\Windows\\System32\\cmd.exe', dialect: 'cmd' },
+          })
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [], lastProjectId: null }
+                case 'pending_turns':
+                case 'list_sessions':
+                  return []
+                case 'provider_status':
+                  return {
+                    config: null,
+                    liveEnabled: false,
+                    blocked: false,
+                    closed: false,
+                    recoveredTurns: 0,
+                    pendingTickets: 0,
+                  }
+                case 'shell_settings':
+                  return settings()
+                case 'pick_shell_executable':
+                  return 'C:\\Tools\\bash.exe'
+                case 'set_shell_preferences':
+                  preferences = args.preferences
+                  Reflect.get(window, 'shellSaveCalls').push(preferences)
+                  return settings()
+                default:
+                  throw { code: 'unavailable' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      await page.goto('/')
+      await page.locator('[aria-controls="settings-dialog"]').click()
+      const modal = page.getByRole('dialog')
+      await modal.getByRole('button', { name: 'Terminal & Shell', exact: true }).click()
+      const terminal = modal.getByRole('group', {
+        name: locale === 'id' ? 'Terminal pengguna' : 'User terminal',
+      })
+      await terminal.getByRole('combobox').selectOption('custom')
+      await expect(
+        modal.getByRole('button', {
+          name: locale === 'id' ? 'Simpan pengaturan shell' : 'Save shell settings',
+        }),
+      ).toBeDisabled()
+      await terminal
+        .getByRole('button', { name: locale === 'id' ? 'Pilih executable…' : 'Choose executable…' })
+        .click()
+      await terminal
+        .getByRole('combobox', {
+          name: locale === 'id' ? 'Sintaks shell custom' : 'Custom shell syntax',
+        })
+        .selectOption('posix')
+      const agent = modal.getByRole('group', {
+        name: locale === 'id' ? 'Eksekusi perintah AI' : 'AI command execution',
+      })
+      await agent.getByRole('combobox').selectOption('cmd')
+      if (process.env.R21_EVIDENCE_DIR && width === 1568) {
+        await mkdir(process.env.R21_EVIDENCE_DIR, { recursive: true })
+        await modal.evaluate((el) => {
+          const p = document.createElement('div')
+          p.textContent = 'IPC SINTETIS · PENGATURAN SAJA · BUKAN EKSEKUSI SHELL'
+          Object.assign(p.style, {
+            position: 'fixed',
+            top: '12px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: '99999',
+            background: '#26231f',
+            color: '#e4b683',
+            padding: '9px 16px',
+            borderRadius: '8px',
+            font: '12px monospace',
+          })
+          el.append(p)
+        })
+        await page.locator('.settings-detail').evaluate((el) => {
+          el.scrollTop = 0
+        })
+        await page.screenshot({
+          path: path.join(
+            process.env.R21_EVIDENCE_DIR,
+            `TRULEK - R21 - Shell Manual ${locale.toUpperCase()} - IPC Sintetis.png`,
+          ),
+        })
+      }
+      await modal
+        .getByRole('button', {
+          name: locale === 'id' ? 'Simpan pengaturan shell' : 'Save shell settings',
+        })
+        .click()
+      await expect
+        .poll(() => page.evaluate(() => Reflect.get(window, 'shellSaveCalls')))
+        .toEqual([
+          {
+            terminal: { shell: 'custom', path: 'C:\\Tools\\bash.exe', dialect: 'posix' },
+            agent: { shell: 'cmd' },
+          },
+        ])
+      await expect(modal.getByRole('status')).toContainText(
+        locale === 'id' ? 'Tidak ada proses' : 'No process',
+      )
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    })
+  }
+
+// Renderer integration only: these fixtures NEVER create an OS terminal or provider request.
+for (const width of [900, 1568]) {
+  for (const locale of ['id', 'en'] as const) {
+    test(`combined homepage tools use explicit bounded IPC and isolated static preview in ${locale} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 900 ? 640 : 940 })
+      await page.addInitScript(
+        ({ locale }) => {
+          const project = {
+            id: 'homepage-project',
+            name: 'Homepage fixture',
+            path: '/synthetic/homepage-fixture',
+          }
+          const session = {
+            id: 'homepage-session',
+            title: 'Homepage session',
+            projectId: project.id,
+            locale,
+            backend: 'text',
+            accessMode: 'read_only',
+          }
+          const state = {
+            starts: [] as unknown[],
+            inputs: [] as string[],
+            resizes: [] as unknown[],
+            closes: 0,
+            previews: [] as unknown[],
+            turns: [] as string[],
+            terminals: [] as unknown[],
+            acked: false,
+          }
+          Reflect.set(window, 'homepageContract', state)
+          Reflect.set(window, 'isTauri', true)
+          Reflect.set(window, '__TAURI_INTERNALS__', {
+            invoke: async (command: string, args: Record<string, unknown> = {}) => {
+              switch (command) {
+                case 'snapshot':
+                  return { locale, projects: [project], lastProjectId: project.id }
+                case 'activate_recent':
+                  return project
+                case 'list_directory':
+                  return [{ name: 'index.html', path: 'index.html', kind: 'file' }]
+                case 'read_text':
+                  return {
+                    path: 'index.html',
+                    bytes: 100,
+                    content:
+                      '<h1>Static fixture</h1><script>parent.STATIC_ESCAPE=true</script><form action="https://example.invalid"><button>blocked submit</button></form>',
+                  }
+                case 'list_sessions':
+                  return args.projectId === project.id ? [session] : []
+                case 'list_turns':
+                  return []
+                case 'pending_turns':
+                  return []
+                case 'provider_status':
+                  return {
+                    config: { preset: 'open_ai', model: 'synthetic-text-only' },
+                    liveEnabled: true,
+                    blocked: false,
+                    closed: false,
+                    pendingTickets: 0,
+                    recoveredTurns: 0,
+                  }
+                case 'start_turn':
+                  state.turns.push(String(args.text))
+                  return { sessionId: session.id, turnId: 'homepage-turn' }
+                case 'poll_turn':
+                  return {
+                    events: [],
+                    outcome: {
+                      status: 'finished',
+                      turn: {
+                        id: 'homepage-turn',
+                        sessionId: session.id,
+                        ordinal: 1,
+                        state: 'completed',
+                        userText: state.turns[0],
+                        assistantText: 'Synthetic text response — no real provider',
+                        errorCode: null,
+                      },
+                    },
+                  }
+                case 'acknowledge_turn':
+                  state.acked = true
+                  return
+                case 'shell_settings':
+                  return {
+                    platform: 'linux',
+                    preferences: { terminal: { shell: 'auto' }, agent: { shell: 'auto' } },
+                    detectedTerminal: '/bin/sh',
+                    detectedAgent: '/bin/sh',
+                    options: [{ shell: 'sh', label: 'sh', path: '/bin/sh', dialect: 'posix' }],
+                  }
+                case 'terminal_list':
+                  return state.terminals
+                case 'terminal_start': {
+                  state.starts.push(args)
+                  const terminal = {
+                    id: 'terminal-fixture',
+                    projectId: project.id,
+                    cwd: project.path,
+                    shell: 'sh',
+                    exitCode: null,
+                  }
+                  state.terminals = [terminal]
+                  return terminal
+                }
+                case 'terminal_poll': {
+                  const bytes = Array.from(
+                    new TextEncoder().encode(
+                      'Synthetic PTY output (IPC fixture, not native execution)\r\n$ ',
+                    ),
+                  )
+                  return {
+                    bytes: args.cursor ? [] : bytes,
+                    cursor: bytes.length,
+                    truncated: false,
+                    exitCode: null,
+                    done: false,
+                  }
+                }
+                case 'terminal_input':
+                  state.inputs.push(String(args.data))
+                  return
+                case 'terminal_resize':
+                  state.resizes.push(args)
+                  return
+                case 'terminal_close':
+                  state.closes++
+                  state.terminals = []
+                  return
+                case 'project_changes':
+                  return {
+                    status: ' M index.html\n?? notes.txt',
+                    diff: 'diff --git a/index.html b/index.html\n-previous\n+homepage fixture',
+                    diffUnavailable: false,
+                  }
+                case 'open_project_preview':
+                  state.previews.push(args)
+                  return
+                default:
+                  throw { code: 'unavailable', message: 'RAW_FIXTURE_ERROR_MUST_NOT_RENDER' }
+              }
+            },
+          })
+        },
+        { locale },
+      )
+      const en = locale === 'en'
+      await page.goto('/')
+      await page.locator('.left-toggle').click()
+      await page.getByRole('button', { name: 'Homepage session', exact: true }).click()
+      const draft = page.getByRole('textbox', { name: en ? 'Message draft' : 'Draf pesan' })
+      await draft.fill('Review this attachment')
+      await page.locator('input[type="file"]').setInputFiles({
+        name: 'notes.md',
+        mimeType: 'text/markdown',
+        buffer: Buffer.from('Synthetic text attachment\nNo secrets.'),
+      })
+      await expect(page.locator('.attachment-list')).toContainText('notes.md')
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').turns)).toEqual([])
+      await page.locator('.right-toggle').click()
+      await page.getByRole('tab', { name: en ? 'Changes' : 'Perubahan', exact: true }).click()
+      await expect(page.locator('.project-diff')).toContainText('+homepage fixture')
+      if (process.env.R22_EVIDENCE_DIR && width === 1568) {
+        await mkdir(process.env.R22_EVIDENCE_DIR, { recursive: true })
+        await page.evaluate(() => {
+          const p = document.createElement('div')
+          p.id = 'r22-watermark'
+          p.textContent = 'R22 · IPC SINTETIS · BUKAN NATIVE / PROVIDER SMOKE'
+          Object.assign(p.style, {
+            position: 'fixed',
+            top: '12px',
+            right: '18px',
+            zIndex: '99999',
+            background: '#26231f',
+            color: '#e4b683',
+            padding: '9px 14px',
+            borderRadius: '8px',
+            font: '11px monospace',
+          })
+          document.body.append(p)
+        })
+        await page.screenshot({
+          path: path.join(
+            process.env.R22_EVIDENCE_DIR,
+            `TRULEK - R22 - Lampiran dan Changes ${locale.toUpperCase()} - IPC Sintetis.png`,
+          ),
+        })
+      }
+      await page
+        .getByRole('button', { name: en ? 'Send message' : 'Kirim pesan', exact: true })
+        .click()
+      await expect(
+        page.getByText('Synthetic text response — no real provider', { exact: true }),
+      ).toBeVisible()
+      const turns = await page.evaluate(() => Reflect.get(window, 'homepageContract').turns)
+      expect(turns).toHaveLength(1)
+      expect(turns[0]).toContain('Synthetic text attachment')
+      expect(turns[0]).toContain('untrusted user data')
+      await expect(page.locator('.attachment-list')).toHaveCount(0)
+      await page.getByRole('tab', { name: en ? 'Files' : 'Berkas', exact: true }).click()
+      await page.getByRole('button', { name: 'index.html', exact: true }).click()
+      await page.getByRole('tab', { name: 'Preview', exact: true }).click()
+      const iframe = page.locator('.static-project-preview')
+      await expect(iframe).toHaveAttribute('sandbox', '')
+      await expect(
+        page
+          .frameLocator('.static-project-preview')
+          .getByRole('heading', { name: 'Static fixture' }),
+      ).toBeVisible()
+      expect(await page.evaluate(() => Reflect.get(window, 'STATIC_ESCAPE'))).toBeUndefined()
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').previews)).toEqual(
+        [],
+      )
+      await page
+        .getByRole('button', { name: en ? 'Open app preview' : 'Buka preview aplikasi' })
+        .click()
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').previews)).toEqual([
+        { projectId: 'homepage-project', port: 5173 },
+      ])
+      await page.getByRole('tab', { name: en ? 'Activity' : 'Aktivitas', exact: true }).click()
+      await expect(page.locator('.activity-list')).toContainText('openProjectPreview')
+      await expect(page.locator('.activity-list')).not.toContainText('Synthetic text attachment')
+      await page
+        .getByRole('button', { name: en ? 'Clear activity' : 'Bersihkan aktivitas' })
+        .click()
+      await expect(page.locator('.activity-list li')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+      const start = page.getByRole('button', {
+        name: en ? 'New terminal' : 'Terminal baru',
+        exact: true,
+      })
+      page.once('dialog', (dialog) => dialog.dismiss())
+      await start.click()
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').starts)).toEqual([])
+      page.once('dialog', (dialog) => dialog.accept())
+      await start.click()
+      await expect(page.locator('.xterm')).toBeVisible()
+      await expect
+        .poll(() => page.evaluate(() => Reflect.get(window, 'homepageContract').resizes.length))
+        .toBeGreaterThan(0)
+      await page.locator('.xterm-helper-textarea').fill('')
+      await page.locator('.xterm-helper-textarea').pressSequentially('echo fixture')
+      await expect
+        .poll(() => page.evaluate(() => Reflect.get(window, 'homepageContract').inputs.join('')))
+        .toContain('echo fixture')
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').starts)).toEqual([
+        { projectId: 'homepage-project', selection: null, cols: 80, rows: 24, confirmed: true },
+      ])
+      if (process.env.R22_EVIDENCE_DIR && width === 1568)
+        await page.screenshot({
+          path: path.join(
+            process.env.R22_EVIDENCE_DIR,
+            `TRULEK - R22 - Terminal ${locale.toUpperCase()} - IPC Sintetis.png`,
+          ),
+        })
+      page.once('dialog', (dialog) => dialog.accept())
+      await page
+        .getByRole('button', {
+          name: new RegExp(en ? 'Close terminal and stop' : 'Tutup terminal dan hentikan'),
+        })
+        .click()
+      expect(await page.evaluate(() => Reflect.get(window, 'homepageContract').closes)).toBe(1)
+      expect(
+        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+          .violations,
+      ).toEqual([])
+      await expect(page.locator('body')).not.toContainText('RAW_FIXTURE_ERROR_MUST_NOT_RENDER')
     })
   }
 }
