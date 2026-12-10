@@ -256,31 +256,11 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         {
           '--left-width': `${leftWidth}px`,
           '--right-width': `${rightWidth}px`,
-          '--left-space': sidebar ? `${leftWidth + 28}px` : '0px',
-          '--right-space': filesPanel ? `${rightWidth + 28}px` : '0px',
+          '--left-space': sidebar ? `${leftWidth + 28}px` : '52px',
+          '--right-space': filesPanel ? `${rightWidth + 28}px` : '52px',
         } as CSSProperties
       }
     >
-      <svg className="paper-filters" aria-hidden="true" width="0" height="0">
-        <defs>
-          <filter id="paper-warp" x="-10%" y="-10%" width="120%" height="120%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.025 0.045"
-              numOctaves="2"
-              seed="8"
-              result="wrinkles"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="wrinkles"
-              scale="22"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
       <div className="panel-slot left-panel-slot">
         <aside
           id="project-panel"

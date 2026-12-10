@@ -13,7 +13,7 @@ const screenshotTitles: Record<string, string> = {
   'chat-shell_web-preview_id_reference-size': 'Tampilan Awal',
   'chat-shell_web-preview_en_draft-compact': 'Draf Compact EN',
   'floating-panels_both-open_compact': 'Panel Terbuka Compact',
-  'paper-crumple_mid-close': 'Proses Remas',
+  'panel_mid-close': 'Panel Mengecil',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
@@ -21,7 +21,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R07 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R08 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -144,7 +144,7 @@ test('reference shell keeps an editable local draft and disabled send at desktop
   await evidence(page, 'chat-shell_web-preview_en_draft-compact')
 })
 
-test('floating panels reserve space, resize by pointer and keyboard, crumple independently and preserve the draft', async ({
+test('floating panels reserve space, resize by pointer and keyboard, expand independently and preserve the draft', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -213,7 +213,7 @@ test('floating panels reserve space, resize by pointer and keyboard, crumple ind
   await evidence(page, 'floating-panels_both-open_compact')
 })
 
-test('reduced motion disables crumpling; closing panels removes hidden controls from keyboard navigation', async ({
+test('reduced motion disables expansion; closing panels removes hidden controls from keyboard navigation', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -232,7 +232,7 @@ test('reduced motion disables crumpling; closing panels removes hidden controls 
   await expect(page.locator('.files-panel')).not.toBeVisible()
 })
 
-test('headerless navigation, sidebar branding/language and jagged paper crumple animation', async ({
+test('headerless navigation, sidebar branding/language and smooth icon-anchored expansion', async ({
   page,
 }) => {
   await page.goto('/')
@@ -248,27 +248,33 @@ test('headerless navigation, sidebar branding/language and jagged paper crumple 
   })
   await expect(page.locator('.sidebar')).toHaveAttribute('inert', '')
   const pose = await page.locator('.sidebar').evaluate((el) => {
-    const animation = el
-      .getAnimations()
-      .find((a) => (a as CSSAnimation).animationName === 'paper-crumple')!
-    animation.pause()
-    animation.currentTime = 420
+    document.getAnimations().forEach((animation) => {
+      animation.pause()
+      animation.currentTime = 180
+    })
     const style = getComputedStyle(el)
+    const matrix = new DOMMatrix(style.transform)
     return {
       clip: style.clipPath,
-      transform: style.transform,
       filter: style.filter,
-      creases: getComputedStyle(el, '::after').animationName,
+      x: matrix.a,
+      y: matrix.d,
+      skewX: matrix.b,
+      skewY: matrix.c,
     }
   })
-  expect(pose.clip).toContain('polygon')
-  expect(pose.transform).not.toBe('none')
-  expect(pose.filter).toContain('paper-warp')
-  expect(pose.creases).toBe('paper-creases-close')
-  await evidence(page, 'paper-crumple_mid-close')
-  await page.locator('.sidebar').evaluate((el) => el.getAnimations().forEach((a) => a.finish()))
+  expect(pose.clip).toBe('none')
+  expect(pose.filter).toBe('none')
+  expect(pose.x).toBeGreaterThan(0.025)
+  expect(pose.x).toBeLessThan(1)
+  expect(pose.y).toBeGreaterThan(0.025)
+  expect(pose.y).toBeLessThan(1)
+  expect(pose.skewX).toBe(0)
+  expect(pose.skewY).toBe(0)
+  await evidence(page, 'panel_mid-close')
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
   await expect(page.locator('.sidebar')).not.toBeVisible()
-  // Rapid reversal must settle open with crisp text and an unclipped resize handle.
+  // Reversing a transition must continue from its current pose, not snap to an endpoint.
   await page.locator('.left-toggle').click()
   await page.locator('.left-toggle').click()
   await page.locator('.left-toggle').click()
@@ -312,7 +318,7 @@ for (const width of [900, 1100]) {
           a.currentTime = 0
         })
       }, selector)
-      for (const ms of [80, 240, 400, 600, 759]) {
+      for (const ms of [40, 120, 220, 340, 439]) {
         await page.evaluate(
           (ms) =>
             document.getAnimations().forEach((a) => {
@@ -341,3 +347,54 @@ for (const width of [900, 1100]) {
     }
   })
 }
+
+test('each expansion is anchored to its icon and reverses without a pose jump', async ({
+  page,
+}) => {
+  await page.goto('/')
+  for (const [toggle, panel] of [
+    ['.left-toggle', '.sidebar'],
+    ['.right-toggle', '.files-panel'],
+  ]) {
+    await page.locator(toggle).click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const anchor = await page.locator(panel).evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const [x, y] = getComputedStyle(el).transformOrigin.split(' ').map(Number.parseFloat)
+      return { x: rect.x + x, y: rect.y + y }
+    })
+    const icon = (await page.locator(`${toggle} svg`).boundingBox())!
+    expect(anchor.x).toBeCloseTo(icon.x + icon.width / 2, 0)
+    expect(anchor.y).toBeCloseTo(icon.y + icon.height / 2, 0)
+    await page.locator(toggle).click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const scales = await page.evaluate(
+      async ({ toggle, panel }) => {
+        const button = document.querySelector(toggle) as HTMLButtonElement
+        const card = document.querySelector(panel)!
+        button.click()
+        await new Promise(requestAnimationFrame)
+        document.getAnimations().forEach((a) => {
+          a.pause()
+          a.currentTime = 100
+        })
+        const before = new DOMMatrix(getComputedStyle(card).transform)
+        button.click()
+        const after = new DOMMatrix(getComputedStyle(card).transform)
+        return { before: [before.a, before.d], after: [after.a, after.d] }
+      },
+      { toggle, panel },
+    )
+    expect(scales.before[0]).toBeGreaterThan(0.025)
+    expect(scales.before[0]).toBeLessThan(1)
+    expect(scales.after[0]).toBeCloseTo(scales.before[0], 4)
+    expect(scales.after[1]).toBeCloseTo(scales.before[1], 4)
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+  }
+})

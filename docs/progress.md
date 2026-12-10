@@ -806,3 +806,23 @@ and the R06 GIF were renamed in place without deletion or content replacement.
 A fresh R07 UI GIF (121 frames, 1100×720) and representative screenshots were
 captured for the same trulek-ss folder; these are synthetic web-preview evidence,
 not native desktop proof. No backend/IPC/dependency/lock changes or merge/release.
+
+## UI revision 08 — smooth expansion from corner icons (2026-12-09)
+
+Replaced paper crumpling with the approved icon-anchored expand/collapse. Both
+cards grow upward/inward from their own SVG icon center and shrink back there.
+Removed SVG turbulence/displacement, crease overlays, rotation/skew and crumple
+keyframes. Continuous 440ms ease-out CSS transitions share the grid's timing;
+retargeting during motion preserves the current pose rather than restarting.
+A quiet 52px closed icon rail keeps the final small pose visible inside its slot
+without reintroducing composer overlap. Pointer/keyboard resize, inert/focus,
+Escape, reduced motion, TRULEK palette and headerless navigation remain intact.
+
+Build/typecheck/lint, unit14 and browser11 pass. New tests verify both transform
+origins against actual SVG icon centers, no pose jump on reversal, and distortion-
+free intermediate scaling. Existing pixel overlap regression at 900/1100px,
+resize/draft/focus and ID/EN Axe checks still pass. Actual Chromium recording:
+`TRULEK - R08 - Animasi Expand dari Ikon.gif` (1100×720, 139 frames with 20ms motion
+sampling and reading pauses). R08 screenshots use the same readable names. These
+are web-preview evidence, not native performance/installed-app/live-provider proof.
+No backend/IPC/dependency changes or merge/release/deploy.

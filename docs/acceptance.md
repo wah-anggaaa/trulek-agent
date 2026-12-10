@@ -317,3 +317,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Preserve resizing/focus/inert/reduced motion; unit14/browser10 and build/lint pass.
 - [x] Readable revision/view capture names; older Drive captures renamed without deletion.
 - [ ] Native desktop/manual performance and live-provider integration checks remain outstanding.
+
+## Smooth icon expansion — revision 08
+
+- [x] Replace crumple with upward/inward expansion from each actual corner icon.
+- [x] Matching 440ms ease-out layout/panel motion; reverse from current pose on repeated clicks.
+- [x] Remove noise/displacement, crease layers, rotation/skew and crumple keyframes.
+- [x] Keep composer unobstructed, buttons stable, resize/focus/inert/reduced motion intact.
+- [x] Build/lint, unit14/browser11; anchor/reversal and 900/1100px pixel regressions pass.
+- [x] Capture current UI GIF and screenshots with readable R08 names.
+- [ ] Native desktop/manual performance and live-provider checks remain outstanding.
