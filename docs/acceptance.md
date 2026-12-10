@@ -7,7 +7,7 @@ Date: 2026-12-09. See [progress](progress.md) for actual results. A checked fron
 - [x] User selects option1:continue using actual CI while official local downloads are blocked.
 - [x] Add bounded OS/image/compiler/lock/lane caches and exact-version isolated audit-tool cache;keep all mandatory checks.
 - [x] Locally parse YAML/check all Bash syntax,compare mandatory gates and test version/failure guards with synthetic executables (NOT Rust execution).
-- [ ] Observe cold cache population plus same-commit warm cache hits and full required CI;report measured results without speed guarantee.
+- [x] Observe cold population and same-commit warm rerun:48475073112 attempts1+2 ALL5 SUCCESS. Native/Linux-headless exact build hits,both native tool hits;Windows-headless miss passed normally. Measured times/limits recorded,not a universal speed guarantee.
 
 - [ ] Install pinned Rust/Cargo locally and run local core/fmt/Clippy: official download hosts currently fail curl35 SSL_ERROR_SYSCALL;no offline apt package available. This does not invalidate passed remote CI or certify local execution. See backend.md setup evidence.
 

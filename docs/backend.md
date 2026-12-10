@@ -847,3 +847,38 @@ only under ignored .cache/ci-yaml for validation,no app dependency/lock changes.
 Cold population and same-commit warm rerun still require actual CI observation;
 latest PR2 checks/notes are authoritative. Do not claim speedup or cache hits
 from YAML alone. This slice changes CI/docs only,not credential/network/runtime.
+
+### Observed cache validation — commit3e99c1c,run48475073112
+
+Both attempt1(cold) and same-commit attempt2(warm) finished ALL5 SUCCESS,verified
+through GitHub Actions jobs/check annotations and bounded watcher exit0. This is
+remote CI evidence,not sandbox Rust execution. Same required native/headless
+Rust tests/fmt/strict Clippy/locked cargo-deny check,frontend checks and newly
+built deb/AppImage/NSIS bundles/artifact uploads/lock guards all successful.
+
+| Job              | Cold attempt1 | Warm attempt2 | Observed warm cache             |
+| ---------------- | ------------- | ------------- | ------------------------------- |
+| Linux headless   | 52s           | 35s           | Build exact hit                 |
+| Windows headless | 2m05s         | 2m19s         | Miss;normal build/tests passed  |
+| Linux native     | 9m17s         | 3m45s         | Build and audit-tool exact hits |
+| Windows native   | 9m20s         | 4m15s         | Build and audit-tool exact hits |
+| Frontend         | 53s           | 1m04s         | Existing npm cache unchanged    |
+
+Job elapsed times exclude queue;one pair is an observation,not a benchmark or
+future guarantee. Linux native decreased332s(~60%);Windows305s(~54%). Cache restore
+itself cost39s Linux/65s Windows. Tool compilation(92s/118s cold) was skipped on
+exact hits,but tool version checks AND online locked audits still passed
+independently. Bundles rebuilt successfully in both attempts;no audit/test skip.
+Windows headless did NOT speed up. Cache API lists distinct compiler/runner
+fingerprints for its two attempts(3fd9a32f… versus bbda9940…),same graph/source
+hashes,so no unsafe fallback occurred. Exact cause within image/compiler inputs
+is not proven:job-log redirected blob downloads fail from sandbox egress;do not
+invent a runner version or claim a universal warm hit. API shows successful
+archive creation for the new key. This miss validates normal uncached operation.
+
+Cache API shows native archives about1.43GB Linux/1.28GB Windows;registry/headless
+about239MB/228MB and audit tools about4.9MB each. Cache quota/transfer overhead
+and image churn remain tradeoffs;no promise to retain archives forever. No
+application source,manifest or lock changes in this optimization. Cargo.lock
+SHA256 remains4d783660b926f1a81a10dff897bea7c64a76711e7c40910ce21d3438fcc39779.
+PR2 remains OPEN DRAFT,no merge/release/deploy/manual native smoke passed.

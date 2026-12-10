@@ -455,3 +455,18 @@ tests PASS,format/diff PASS;no local Rust pass. Next observe cold run then same
 commit successful warm rerun/cache notices and timings;no unmeasured speed claim.
 PR2 remains draft,Backend2 incomplete. Next functional work is OS secret store,
 origin binding/no plaintext fallback,then HTTP-SSE/recovery/native event wiring.
+
+### Option1 cache verification result
+
+Commit3e99c1c,Actions48475073112 attempts1 and2 both ALL5 SUCCESS. Confirmed
+same-commit warm exact build hits Linux headless plus Linux/Windows native;
+both native cargo-deny0.22.3 binary caches exact-hit,version checks and actual
+locked audits successful,packages rebuilt/uploaded. Native elapsed cold→warm:
+Linux9m17→3m45,Windows9m20→4m15. One observed pair,not guaranteed future speed.
+Windows headless missed under a different runner/compiler fingerprint and
+passed normal build/tests(2m05→2m19);cause within fingerprint not proven because
+job-log blob egress fails. No cache-scope weakening to manufacture a hit.
+Linux headless52→35s;frontend53→64s. Cache tradeoffs/size documented in backend.md.
+All mandatory gates remain. Local Cargo absent;Backend2 still incomplete;
+PR2 draft/no merge/release/manual smoke claim. Docs follow-up does not modify
+the workflow/application inputs tested at3e99c1c;latest-head CI tracked on PR2.
