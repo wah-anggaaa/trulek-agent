@@ -371,7 +371,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             key={sessionProjectId ?? 'projectless'}
             state={sessions}
             locale={locale}
-            scopeLabel={sessionProjectId ? (project?.name ?? t.noProject) : t.noProject}
             project={project}
             projectless={projectlessSessions}
             onScopeChange={setProjectlessSessions}
@@ -519,6 +518,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 aria-describedby="chat-availability"
+                title={t.localDraft}
                 spellCheck={false}
               />
               <div className="composer-controls">
@@ -567,8 +567,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           <div className="composer-footnote" id="chat-availability">
             <span className="status-dot" />
             {t.chatUnavailable}
-            <span className="footnote-dot">·</span>
-            <span>{t.localDraft}</span>
           </div>
         </section>
       </main>
@@ -792,7 +790,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         id="settings-dialog"
         className="settings-dialog"
         aria-labelledby="settings-title"
-        aria-describedby="settings-description"
         onKeyDown={(event) => {
           if (event.key !== 'Tab') return
           const controls = Array.from(
@@ -841,7 +838,6 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
             <X size={18} />
           </button>
         </div>
-        <p id="settings-description">{t.settingsIntro}</p>
         <SettingsContent
           bridge={bridge}
           open={settingsOpen}

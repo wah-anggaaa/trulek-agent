@@ -7,7 +7,6 @@ import type { SessionsState } from './useSessions'
 export function SessionList({
   state,
   locale,
-  scopeLabel,
   project,
   projectless,
   onScopeChange,
@@ -16,7 +15,6 @@ export function SessionList({
 }: {
   state: SessionsState
   locale: Locale
-  scopeLabel: string
   project: Project | null
   projectless: boolean
   onScopeChange: (value: boolean) => void
@@ -50,9 +48,8 @@ export function SessionList({
           </button>
         </div>
       </div>
-      {project ? (
-        <label className="session-scope">
-          {t.sessionScope}
+      {project && (
+        <div className="session-scope">
           <select
             aria-label={t.sessionScope}
             value={projectless ? 'none' : 'project'}
@@ -61,11 +58,7 @@ export function SessionList({
             <option value="project">{project.name}</option>
             <option value="none">{t.noProject}</option>
           </select>
-        </label>
-      ) : (
-        <p className="session-scope">
-          {t.sessionScope} {scopeLabel}
-        </p>
+        </div>
       )}
       {creating && (
         <form
@@ -126,9 +119,6 @@ export function SessionList({
           </button>
         ))}
         {state.listBusy && <p>{t.loading}</p>}
-        {!state.listBusy && !state.rows.length && !state.error && (
-          <p>{unavailable ? t.error_unavailable : t.noSessions}</p>
-        )}
         {state.error && (
           <p role="alert" className="settings-error">
             {t[`error_${state.error}`]}
@@ -150,7 +140,8 @@ export function SessionList({
 }
 export function SessionHistory({ state, locale }: { state: SessionsState; locale: Locale }) {
   const t = messages[locale]
-  if (!state.selected) return null
+  if (!state.selected || (!state.turns.length && !state.historyBusy && !state.historyError))
+    return null
   return (
     <section className="session-history" aria-label={t.history} aria-busy={state.historyBusy}>
       <div className="history-heading">
@@ -172,13 +163,6 @@ export function SessionHistory({ state, locale }: { state: SessionsState; locale
           </button>
         </div>
       </div>
-      {!state.historyBusy && !state.historyError && !state.turns.length && (
-        <div className="empty-session">
-          <MessageSquare size={28} strokeWidth={1.2} />
-          <h2>{t.emptySession}</h2>
-          <p>{t.emptySessionNote}</p>
-        </div>
-      )}
       {state.turns.map((turn) => {
         const label =
           turn.state === 'completed'

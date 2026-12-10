@@ -25,7 +25,7 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R13 - ${screenshotTitles[name] ?? name}.png`,
+      `TRULEK - R14 - ${screenshotTitles[name] ?? name}.png`,
     ),
     fullPage: true,
   })
@@ -697,16 +697,19 @@ for (const width of [900, 1568]) {
     await title.fill('Tanpa proyek pertama')
     await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
     await expect(
-      page.getByRole('heading', { name: 'Tanpa proyek pertama', exact: true }),
-    ).toBeVisible()
-    await expect(page.getByText('Sesi lokal siap', { exact: true })).toBeVisible()
+      page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }),
+    ).toHaveAttribute('aria-current', 'true')
+    await expect(page.locator('.main-scroll')).toBeEmpty()
     await expect(page.locator('.history-turn')).toHaveCount(0)
     await openSample(page)
     await expect(page.locator('.session-row')).toHaveCount(0)
     await page.getByRole('button', { name: 'Sesi baru', exact: true }).click()
     await page.getByRole('textbox', { name: 'Judul sesi' }).fill('Tinjau struktur loka-site')
     await page.getByRole('button', { name: 'Buat sesi', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Tinjau struktur loka-site' })).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Tinjau struktur loka-site', exact: true }),
+    ).toHaveAttribute('aria-current', 'true')
+    await expect(page.locator('.main-scroll')).toBeEmpty()
     await expect(page.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue(
       'Unsent session draft',
     )
@@ -719,8 +722,8 @@ for (const width of [900, 1568]) {
     await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('none')
     await expect(page.locator('.session-row')).toHaveText('Tanpa proyek pertama')
     await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Tanpa proyek pertama' })).toBeVisible()
-    await page.getByRole('button', { name: 'Tutup riwayat' }).click()
+    await expect(page.locator('.main-scroll')).toBeEmpty()
+    await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
     await expect(page.locator('.main-scroll')).toBeEmpty()
     await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('project')
     await expect(page.locator('.session-row')).toHaveText('Tinjau struktur loka-site')

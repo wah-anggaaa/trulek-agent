@@ -595,9 +595,6 @@ select {
   background: #b39770;
   border-radius: 50%;
 }
-.footnote-dot {
-  color: #766d5e;
-}
 .context-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -929,10 +926,6 @@ select {
   .composer-dock {
     width: calc(100% - 28px);
   }
-  .composer-footnote > .footnote-dot,
-  .composer-footnote > span:last-child {
-    display: none;
-  }
   .composer-readonly {
     font-size: 9px;
   }
@@ -1002,7 +995,7 @@ select {
 }
 .settings-heading {
   flex-shrink: 0;
-  padding: 20px 24px 0;
+  padding: 20px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1059,10 +1052,6 @@ select {
   }
 }
 
-.settings-dialog > #settings-description {
-  margin: 8px 24px 18px;
-  flex-shrink: 0;
-}
 .settings-layout {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
@@ -1363,16 +1352,6 @@ select {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.empty-session {
-  margin: 50px 0;
-  color: var(--muted);
-}
-.empty-session h2 {
-  font-size: 18px;
-  font-weight: 500;
-  color: #e7e1d8;
-}
-.empty-session p,
 .session-history > p {
   font-size: 12px;
   line-height: 1.8;

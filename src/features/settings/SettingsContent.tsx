@@ -353,7 +353,6 @@ export function SettingsContent({
             <section className="settings-section">
               <h4>{t.local}</h4>
               <p>{t.aboutPrivacy}</p>
-              <p>{t.storageNote}</p>
             </section>
           </>
         )}

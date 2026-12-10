@@ -950,3 +950,27 @@ and release-compliance gates are not bypassed. Local Cargo remains unavailable;
 this batch changes no Rust, native policy, permissions, migrations or dependencies.
 No merge/release/deploy. This closes the Settings-metadata/session UI slice, NOT the
 full live-connection/chat plan.
+
+## R14 — blank sessions and quieter copy
+
+Completed the requested empty-session correction: a selected zero-message session
+renders no timeline markup after loading, not even a history title, icon or note.
+Real stored messages, loading/errors, refresh/retry and nonempty-history controls
+remain. Creating and switching sessions preserves the unsent draft and disabled Send.
+Removed repetitive session-scope/empty-list prose, the generic Settings introduction,
+a duplicate About storage note and the repeated composer draft footnote (draft
+lifetime remains available as a field tooltip). Kept preview, connection, security
+and error disclosures. Removed unused locale keys/styles; no native/backend changes.
+
+Local validation: build/typecheck/lint/format/diff, **29 unit / 23 Chromium E2E**,
+SQL23 and runtime-license inventory pass. Regression tests cover new and existing
+empty sessions, switching from real history, safe errors and 900/1568px scopes;
+Settings accessibility checks still pass in both locales. R14 web-preview captures
+are local ignored evidence, not native screenshots.
+
+Previous R13 CI48546438641 is **not all green**: frontend, both native packaging
+jobs and Windows headless pass; Linux headless fails at chat.rs:2088 in
+`owned_runtime_excludes_shared_and_exclusive_instances_before_recovery` with
+unexpected `busy` (86 pass, 1 fail). Annotation inspected; cause not established.
+Do not mark native/backend CI complete or weaken its assertions. Follow-up diagnosis
+and current-head CI remain outstanding. No merge/release/deploy or live activation.

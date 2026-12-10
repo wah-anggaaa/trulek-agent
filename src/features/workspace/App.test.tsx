@@ -360,7 +360,7 @@ describe('workspace flow', () => {
       backend: 'text',
     }))
     const user = userEvent.setup()
-    render(<App bridge={api} />)
+    const { container } = render(<App bridge={api} />)
     await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Tetap lokal')
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     const newButton = await screen.findByRole('button', { name: 'Sesi baru' })
@@ -374,8 +374,49 @@ describe('workspace flow', () => {
       locale: 'id',
       accessMode: 'read_only',
     })
-    expect(await screen.findByText('Sesi lokal siap')).toBeVisible()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Sesi uji' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      ),
+    )
+    expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement()
     expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Tetap lokal')
     expect(api.listTurns).not.toHaveBeenCalled()
+  })
+  it('keeps existing empty sessions blank but still shows real history failures and stored messages', async () => {
+    const api = bridge()
+    const base = { projectId: null, locale: 'id', backend: 'text', accessMode: 'read_only' }
+    vi.mocked(api.listSessions).mockResolvedValue([
+      { ...base, id: 'full', title: 'Ada pesan' },
+      { ...base, id: 'empty', title: 'Kosong' },
+      { ...base, id: 'error', title: 'Bermasalah' },
+    ])
+    vi.mocked(api.listTurns).mockImplementation(async (id) => {
+      if (id === 'error') throw { code: 'storage' }
+      if (id === 'empty') return []
+      return [
+        {
+          id: 't1',
+          sessionId: 'full',
+          ordinal: 1,
+          state: 'completed',
+          userText: 'Pesan tersimpan',
+          assistantText: '',
+          errorCode: null,
+        },
+      ]
+    })
+    const { container } = render(<App bridge={api} />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Ada pesan' }))
+    expect(await screen.findByText('Pesan tersimpan')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Kosong' }))
+    await waitFor(() => expect(container.querySelector('.main-scroll')).toBeEmptyDOMElement())
+    expect(screen.queryByRole('heading', { name: 'Kosong' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Bermasalah' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Preferensi lokal')
+    expect(screen.getByRole('button', { name: 'Muat ulang riwayat' })).toBeEnabled()
   })
 })

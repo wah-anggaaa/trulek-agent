@@ -383,3 +383,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [ ] Secure native credential entry and outstanding OS-store/transport activation gates.
 - [ ] Live connection/model verification, message streaming and Stop UI are not implemented.
 - [ ] Release compliance/artwork/manual-platform gates unchanged; no release authorized.
+
+## Blank sessions / quieter copy — R14
+
+- [x] New and existing zero-message sessions have a completely blank timeline after loading.
+- [x] No empty-session history heading, icon, placeholder or explanatory note.
+- [x] Real stored history, loading, safe errors and useful history controls remain.
+- [x] Remove repeated scope/Settings/storage/draft prose; retain important safety disclosures.
+- [x] Draft/disabled Send preserved; unit29/browser23/build/lint/format/SQL23/licenses pass locally.
+- [ ] Previous R13 Linux headless CI has an unexpected busy failure (chat.rs:2088); unresolved, not a pass.
+- [ ] Current-head CI and previously outstanding installed-native/live/release gates remain required.
