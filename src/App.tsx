@@ -138,6 +138,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   )
   const [attachments, setAttachments] = useState<TextAttachment[]>([])
   const [attachmentError, setAttachmentError] = useState(false)
+  const [attachmentBusy, setAttachmentBusy] = useState(false)
   const attachmentInput = useRef<HTMLInputElement>(null)
   const attachmentLock = useRef(false)
 
@@ -172,10 +173,11 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     !!sessions.selected &&
     validInput(attachmentPrompt(draft, attachments)) &&
     workspaceTab === 'chat' &&
+    !attachmentBusy &&
     !chat.locked &&
     !file
   async function sendDraft() {
-    if (!canSend || !sessions.selected) return
+    if (!canSend || !sessions.selected || attachmentLock.current) return
     const text = draft,
       files = attachments
     if (await chat.start(sessions.selected.id, attachmentPrompt(text, files))) {
@@ -655,7 +657,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           )}
         </div>
         <section className="composer-dock" aria-label={t.composer} hidden={workspaceTab !== 'chat'}>
-          <div className="composer-box">
+          <div className="composer-box" aria-busy={attachmentBusy}>
             <div className="composer-context">
               <span className="device-context">
                 <Monitor size={13} />
@@ -711,6 +713,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 event.target.value = ''
                 if (attachmentLock.current) return
                 attachmentLock.current = true
+                setAttachmentBusy(true)
                 setAttachmentError(false)
                 try {
                   setAttachments(await readAttachments(files, attachments))
@@ -718,6 +721,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                   setAttachmentError(true)
                 } finally {
                   attachmentLock.current = false
+                  setAttachmentBusy(false)
                 }
               }}
             />
@@ -730,7 +734,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     </span>
                     <button
                       className="icon-button"
-                      disabled={chat.locked}
+                      disabled={chat.locked || attachmentBusy}
                       aria-label={`${t.removeAttachment} ${f.name}`}
                       onClick={() => setAttachments((old) => old.filter((a) => a.id !== f.id))}
                     >
@@ -760,7 +764,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 <div className="composer-options">
                   <button
                     className="icon-button"
-                    disabled={chat.locked || attachments.length >= 4}
+                    disabled={chat.locked || attachmentBusy || attachments.length >= 4}
                     aria-label={t.attach}
                     title={t.attachmentHint}
                     onClick={() => attachmentInput.current?.click()}
