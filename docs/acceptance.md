@@ -307,3 +307,13 @@ bundle storage. No backend2 provider/secrets/HTTP/SSE/IPC feature was activated.
 - [x] Record a looping GIF from the running UI (not an illustrative mockup).
 - [x] Unit14/browser8, ID/EN Axe, rapid reversal and mid-animation regression pass.
 - [ ] Native desktop/manual animation-performance and screen-reader checks remain outstanding.
+
+## Panel overlap correction — revision 07
+
+- [x] Reproduce sidebar-toggle overlap with context panel already open.
+- [x] Confine animated paper to its reserved slot, leaving composer unobstructed.
+- [x] Keep corner buttons clear of composer/footnote even with only one panel open.
+- [x] Pixel regression through open/close frames at 900px and 1100px; fixed toggle geometry.
+- [x] Preserve resizing/focus/inert/reduced motion; unit14/browser10 and build/lint pass.
+- [x] Readable revision/view capture names; older Drive captures renamed without deletion.
+- [ ] Native desktop/manual performance and live-provider integration checks remain outstanding.

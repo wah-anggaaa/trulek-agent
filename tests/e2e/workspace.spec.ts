@@ -3,11 +3,26 @@ import AxeBuilder from '@axe-core/playwright'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
+const screenshotTitles: Record<string, string> = {
+  'workspace_web-preview_id_empty': 'Awal ID',
+  'workspace_web-preview_id_reader': 'Pembaca Berkas ID',
+  'workspace_web-preview_id_error': 'Pesan Kesalahan ID',
+  'workspace_web-preview_id_collapsed': 'Pembaca Berkas Compact',
+  'workspace_web-preview_en_empty': 'Awal EN',
+  'workspace_web-preview_en_reader': 'Pembaca Berkas EN',
+  'chat-shell_web-preview_id_reference-size': 'Tampilan Awal',
+  'chat-shell_web-preview_en_draft-compact': 'Draf Compact EN',
+  'floating-panels_both-open_compact': 'Panel Terbuka Compact',
+  'paper-crumple_mid-close': 'Proses Remas',
+}
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
   await mkdir(process.env.EVIDENCE_DIR, { recursive: true })
   await page.screenshot({
-    path: path.join(process.env.EVIDENCE_DIR, `2026-12-09_tahap-01_${name}_rev-06.png`),
+    path: path.join(
+      process.env.EVIDENCE_DIR,
+      `TRULEK - R07 - ${screenshotTitles[name] ?? name}.png`,
+    ),
     fullPage: true,
   })
 }
@@ -263,3 +278,66 @@ test('headerless navigation, sidebar branding/language and jagged paper crumple 
   )
   await expect(page.locator('.sidebar .brand')).toBeVisible()
 })
+
+for (const width of [900, 1100]) {
+  test(`corner toggles and animated panels never paint over the composer at ${width}px`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width, height: width === 900 ? 640 : 720 })
+    await page.goto('/')
+    const composer = page.locator('.composer-box')
+    await page.locator('.right-toggle').click()
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== 'running'),
+    )
+    const toggles = await page.locator('.corner-toggle').evaluateAll((elements) =>
+      elements.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }),
+    )
+    for (const selector of [
+      '.left-toggle',
+      '.left-toggle',
+      '.left-toggle',
+      '.right-toggle',
+      '.right-toggle',
+    ]) {
+      await page.evaluate(async (selector) => {
+        ;(document.querySelector(selector) as HTMLButtonElement).click()
+        await new Promise(requestAnimationFrame)
+        document.getAnimations().forEach((a) => {
+          a.pause()
+          a.currentTime = 0
+        })
+      }, selector)
+      for (const ms of [80, 240, 400, 600, 759]) {
+        await page.evaluate(
+          (ms) =>
+            document.getAnimations().forEach((a) => {
+              a.currentTime = ms
+            }),
+          ms,
+        )
+        const actual = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+        const hidePanels = await page.addStyleTag({
+          content: '.floating-panel, .corner-toggle { opacity: 0 !important; }',
+        })
+        const unobstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+        await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
+        expect(actual.equals(unobstructed), `${selector} at ${ms}ms paints over the composer`).toBe(
+          true,
+        )
+        const current = await page.locator('.corner-toggle').evaluateAll((elements) =>
+          elements.map((el) => {
+            const r = el.getBoundingClientRect()
+            return { x: r.x, y: r.y, width: r.width, height: r.height }
+          }),
+        )
+        expect(current).toEqual(toggles)
+      }
+      await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()))
+    }
+  })
+}

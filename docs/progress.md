@@ -782,3 +782,27 @@ branding and header removal. An actual Chromium UI recording was exported as
 `artifacts/trulek-paper-crumple.gif` (1100×720, 81 frames, 25fps motion segments,
 looping with reading pauses); generated frames/GIF stay outside Git. This is web
 preview evidence, not native desktop/live-agent validation. No merge/release.
+
+## UI revision 07 — panel/toggle overlap fix and readable captures (2026-12-09)
+
+Reproduced the reported sidebar-icon interaction with the right context panel
+already open. Two distinct visual failures were confirmed by failing browser
+regressions: animated material could paint beyond its shrinking grid track, and
+fixed corner buttons could overlap the composer after a single panel shifted it
+sideways. Each card now has an overflow-clipped reserved slot with inner/outer
+14px gutters; resize handles/focus stay reachable. The composer and footnote stay
+above the fixed corner-button row at all desktop widths. The minimum-width budget
+matches the 560px horizontally scrollable canvas. Paper crumple is retained.
+
+Added pixel comparisons of the composer with/without panels AND toggles at five
+points in five open/close actions, at 900px and 1100px. Also assert both corner
+buttons keep their exact geometry throughout. These checks failed before the
+corresponding fixes and now pass. Build/typecheck/lint, unit14 and browser10
+(including existing resize/focus/inert/reduced-motion and ID/EN Axe) pass. Native
+installed-app/performance/live-provider validation is still outstanding.
+
+Capture names now use `TRULEK - R07 - <Tampilan>.png`; older Drive R04/R06 images
+and the R06 GIF were renamed in place without deletion or content replacement.
+A fresh R07 UI GIF (121 frames, 1100×720) and representative screenshots were
+captured for the same trulek-ss folder; these are synthetic web-preview evidence,
+not native desktop proof. No backend/IPC/dependency/lock changes or merge/release.

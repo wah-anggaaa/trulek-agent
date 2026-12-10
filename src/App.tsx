@@ -74,7 +74,7 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
   )
   const leftToggle = useRef<HTMLButtonElement>(null)
   const rightToggle = useRef<HTMLButtonElement>(null)
-  const room = Math.max(0, windowWidth - 352)
+  const room = Math.max(0, Math.max(560, windowWidth) - 380)
   const leftWidth = Math.min(panelWidths.left, Math.max(180, room - (filesPanel ? 180 : 0)))
   const rightWidth = Math.min(panelWidths.right, Math.max(180, room - (sidebar ? leftWidth : 0)))
   const maxLeft = Math.max(180, Math.min(440, room - (filesPanel ? rightWidth : 0)))
@@ -256,8 +256,8 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
         {
           '--left-width': `${leftWidth}px`,
           '--right-width': `${rightWidth}px`,
-          '--left-space': sidebar ? `${leftWidth + 14}px` : '0px',
-          '--right-space': filesPanel ? `${rightWidth + 14}px` : '0px',
+          '--left-space': sidebar ? `${leftWidth + 28}px` : '0px',
+          '--right-space': filesPanel ? `${rightWidth + 28}px` : '0px',
         } as CSSProperties
       }
     >
@@ -281,117 +281,119 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </filter>
         </defs>
       </svg>
-      <aside
-        id="project-panel"
-        className="sidebar floating-panel"
-        data-open={sidebar}
-        data-animated={panelAnimated.left}
-        inert={!sidebar}
-        aria-hidden={!sidebar}
-        aria-label={t.recent}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation()
-            closePanel('left')
-          }
-        }}
-      >
-        <div
-          role="separator"
-          aria-label={t.resizeNavigation}
-          aria-orientation="vertical"
-          aria-controls="project-panel"
-          aria-valuemin={180}
-          aria-valuemax={maxLeft}
-          aria-valuenow={Math.round(leftWidth)}
-          tabIndex={sidebar ? 0 : -1}
-          className="panel-resizer left-resizer"
-          onPointerDown={(event) => resizeStart(event, 'left')}
-          onPointerMove={resizeMove}
-          onPointerUp={resizeEnd}
-          onPointerCancel={resizeEnd}
-          onLostPointerCapture={resizeEnd}
-          onKeyDown={(event) => resizeKey(event, 'left')}
-          onDoubleClick={() => resizePanel('left', 272)}
-        />
-        <div className="sidebar-brand">
-          <a className="brand" href="#main" aria-label="TRULEK">
-            <BirdMark />
-            <span>TRULEK</span>
-          </a>
-        </div>
-        <div className="sidebar-section-heading">
-          <span>{t.recent}</span>
-          <button
-            className="icon-button"
-            aria-label={t.openAnother}
-            title={t.openAnother}
-            onClick={openFolder}
-            disabled={busy || unavailable}
-          >
-            <Plus size={16} />
-          </button>
-        </div>
-        {projects.length ? (
-          <div className="projects">
-            {projects.map((recent) => (
-              <button
-                key={recent.id}
-                className={`project-row ${project?.id === recent.id ? 'selected' : ''}`}
-                disabled={busy}
-                title={recent.path}
-                onClick={() =>
-                  void operate(async () => activate(await bridge.activateRecent(recent.id)))
-                }
-              >
-                <FolderClosed size={17} />
-                <span>
-                  <strong>{recent.name}</strong>
-                  <small title={recent.path}>{recent.path}</small>
-                </span>
-                {project?.id === recent.id && <span className="project-dot" />}
-              </button>
-            ))}
+      <div className="panel-slot left-panel-slot">
+        <aside
+          id="project-panel"
+          className="sidebar floating-panel"
+          data-open={sidebar}
+          data-animated={panelAnimated.left}
+          inert={!sidebar}
+          aria-hidden={!sidebar}
+          aria-label={t.recent}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation()
+              closePanel('left')
+            }
+          }}
+        >
+          <div
+            role="separator"
+            aria-label={t.resizeNavigation}
+            aria-orientation="vertical"
+            aria-controls="project-panel"
+            aria-valuemin={180}
+            aria-valuemax={maxLeft}
+            aria-valuenow={Math.round(leftWidth)}
+            tabIndex={sidebar ? 0 : -1}
+            className="panel-resizer left-resizer"
+            onPointerDown={(event) => resizeStart(event, 'left')}
+            onPointerMove={resizeMove}
+            onPointerUp={resizeEnd}
+            onPointerCancel={resizeEnd}
+            onLostPointerCapture={resizeEnd}
+            onKeyDown={(event) => resizeKey(event, 'left')}
+            onDoubleClick={() => resizePanel('left', 272)}
+          />
+          <div className="sidebar-brand">
+            <a className="brand" href="#main" aria-label="TRULEK">
+              <BirdMark />
+              <span>TRULEK</span>
+            </a>
           </div>
-        ) : (
-          <div className="no-projects">
-            <strong>{t.noRecent}</strong>
-          </div>
-        )}
-        <div className="session-placeholder">
-          <span>{t.sessions}</span>
-          <p>{t.sessionsUnavailable}</p>
-        </div>
-        <div className="sidebar-bottom">
-          <label className="language-picker">
-            <Globe2 size={14} />
-            <select
-              aria-label={t.language}
-              value={locale}
-              disabled={busy}
-              onChange={(event) => {
-                const value = event.target.value as Locale
-                void operate(async () => {
-                  await bridge.setLocale(value)
-                  setLocale(value)
-                })
-              }}
+          <div className="sidebar-section-heading">
+            <span>{t.recent}</span>
+            <button
+              className="icon-button"
+              aria-label={t.openAnother}
+              title={t.openAnother}
+              onClick={openFolder}
+              disabled={busy || unavailable}
             >
-              <option value="id">ID</option>
-              <option value="en">EN</option>
-            </select>
-          </label>
+              <Plus size={16} />
+            </button>
+          </div>
+          {projects.length ? (
+            <div className="projects">
+              {projects.map((recent) => (
+                <button
+                  key={recent.id}
+                  className={`project-row ${project?.id === recent.id ? 'selected' : ''}`}
+                  disabled={busy}
+                  title={recent.path}
+                  onClick={() =>
+                    void operate(async () => activate(await bridge.activateRecent(recent.id)))
+                  }
+                >
+                  <FolderClosed size={17} />
+                  <span>
+                    <strong>{recent.name}</strong>
+                    <small title={recent.path}>{recent.path}</small>
+                  </span>
+                  {project?.id === recent.id && <span className="project-dot" />}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="no-projects">
+              <strong>{t.noRecent}</strong>
+            </div>
+          )}
+          <div className="session-placeholder">
+            <span>{t.sessions}</span>
+            <p>{t.sessionsUnavailable}</p>
+          </div>
+          <div className="sidebar-bottom">
+            <label className="language-picker">
+              <Globe2 size={14} />
+              <select
+                aria-label={t.language}
+                value={locale}
+                disabled={busy}
+                onChange={(event) => {
+                  const value = event.target.value as Locale
+                  void operate(async () => {
+                    await bridge.setLocale(value)
+                    setLocale(value)
+                  })
+                }}
+              >
+                <option value="id">ID</option>
+                <option value="en">EN</option>
+              </select>
+            </label>
 
-          <button
-            className="sidebar-folder-action"
-            onClick={openFolder}
-            disabled={busy || unavailable}
-          >
-            <FolderPlus size={14} />
-            {t.openShort}
-          </button>
-        </div>
-      </aside>
+            <button
+              className="sidebar-folder-action"
+              onClick={openFolder}
+              disabled={busy || unavailable}
+            >
+              <FolderPlus size={14} />
+              {t.openShort}
+            </button>
+          </div>
+        </aside>
+      </div>
       <main id="main" className="main" tabIndex={-1}>
         <nav className="main-navigation" aria-label={t.mainNavigation}>
           <button className="navigation-tab selected" aria-current="page">
@@ -559,194 +561,196 @@ export function App({ bridge }: { bridge: WorkspaceBridge }) {
           </div>
         </section>
       </main>
-      <aside
-        id="context-panel"
-        className="files-panel floating-panel"
-        data-open={filesPanel}
-        data-animated={panelAnimated.right}
-        inert={!filesPanel}
-        aria-hidden={!filesPanel}
-        aria-label={t.contextPanel}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation()
-            closePanel('right')
-          }
-        }}
-      >
-        <div
-          role="separator"
-          aria-label={t.resizeContext}
-          aria-orientation="vertical"
-          aria-controls="context-panel"
-          aria-valuemin={180}
-          aria-valuemax={maxRight}
-          aria-valuenow={Math.round(rightWidth)}
-          tabIndex={filesPanel ? 0 : -1}
-          className="panel-resizer right-resizer"
-          onPointerDown={(event) => resizeStart(event, 'right')}
-          onPointerMove={resizeMove}
-          onPointerUp={resizeEnd}
-          onPointerCancel={resizeEnd}
-          onLostPointerCapture={resizeEnd}
-          onKeyDown={(event) => resizeKey(event, 'right')}
-          onDoubleClick={() => resizePanel('right', 300)}
-        />
-        <div className="context-tabs" role="tablist" aria-label={t.contextPanel}>
-          <button
-            id="files-tab"
-            role="tab"
-            aria-selected="true"
-            aria-controls="files-content"
-            title={t.files}
-          >
-            <FileText size={14} />
-            <span>{t.files}</span>
-          </button>
-          <button
-            role="tab"
-            aria-selected="false"
-            disabled
-            title={t.notAvailable}
-            aria-label={`${t.changes}: ${t.notAvailable}`}
-          >
-            <GitCompareArrows size={14} />
-            <span>{t.changes}</span>
-          </button>
-          <button
-            role="tab"
-            aria-selected="false"
-            disabled
-            title={t.notAvailable}
-            aria-label={`${t.projectPreview}: ${t.notAvailable}`}
-          >
-            <AppWindow size={14} />
-            <span>{t.projectPreview}</span>
-          </button>
-          <button
-            role="tab"
-            aria-selected="false"
-            disabled
-            title={t.notAvailable}
-            aria-label={`${t.activity}: ${t.notAvailable}`}
-          >
-            <Activity size={14} />
-            <span>{t.activity}</span>
-          </button>
-        </div>
-        <div
-          id="files-content"
-          role="tabpanel"
-          aria-labelledby="files-tab"
-          className="files-content"
+      <div className="panel-slot right-panel-slot">
+        <aside
+          id="context-panel"
+          className="files-panel floating-panel"
+          data-open={filesPanel}
+          data-animated={panelAnimated.right}
+          inert={!filesPanel}
+          aria-hidden={!filesPanel}
+          aria-label={t.contextPanel}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation()
+              closePanel('right')
+            }
+          }}
         >
-          <div className="files-header">
-            <div>
-              <FileText size={15} />
-              <span>{t.files}</span>
-              {project && <small>{entries.length}</small>}
-            </div>
+          <div
+            role="separator"
+            aria-label={t.resizeContext}
+            aria-orientation="vertical"
+            aria-controls="context-panel"
+            aria-valuemin={180}
+            aria-valuemax={maxRight}
+            aria-valuenow={Math.round(rightWidth)}
+            tabIndex={filesPanel ? 0 : -1}
+            className="panel-resizer right-resizer"
+            onPointerDown={(event) => resizeStart(event, 'right')}
+            onPointerMove={resizeMove}
+            onPointerUp={resizeEnd}
+            onPointerCancel={resizeEnd}
+            onLostPointerCapture={resizeEnd}
+            onKeyDown={(event) => resizeKey(event, 'right')}
+            onDoubleClick={() => resizePanel('right', 300)}
+          />
+          <div className="context-tabs" role="tablist" aria-label={t.contextPanel}>
             <button
-              className="icon-button"
-              aria-label={t.closeContext}
-              onClick={() => closePanel('right')}
+              id="files-tab"
+              role="tab"
+              aria-selected="true"
+              aria-controls="files-content"
+              title={t.files}
             >
-              <PanelRightClose size={17} />
+              <FileText size={14} />
+              <span>{t.files}</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected="false"
+              disabled
+              title={t.notAvailable}
+              aria-label={`${t.changes}: ${t.notAvailable}`}
+            >
+              <GitCompareArrows size={14} />
+              <span>{t.changes}</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected="false"
+              disabled
+              title={t.notAvailable}
+              aria-label={`${t.projectPreview}: ${t.notAvailable}`}
+            >
+              <AppWindow size={14} />
+              <span>{t.projectPreview}</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected="false"
+              disabled
+              title={t.notAvailable}
+              aria-label={`${t.activity}: ${t.notAvailable}`}
+            >
+              <Activity size={14} />
+              <span>{t.activity}</span>
             </button>
           </div>
-          {project ? (
-            <>
-              <div className="directory-controls">
-                <button
-                  className="icon-button"
-                  aria-label={t.up}
-                  disabled={busy || !directory}
-                  onClick={() =>
-                    void operate(async () => {
-                      const parent = directory.split('/').slice(0, -1).join('/')
-                      setEntries(await bridge.listDirectory(project.id, parent))
-                      setDirectory(parent)
-                      setFilter('')
-                    })
-                  }
-                >
-                  <ArrowUp size={14} />
-                </button>
-                <span className="mono" title={directory || t.root}>
-                  {directory || project.name}
-                </span>
-                <button
-                  className="icon-button"
-                  aria-label={t.refresh}
-                  disabled={busy}
-                  onClick={() =>
-                    void operate(async () =>
-                      setEntries(await bridge.listDirectory(project.id, directory)),
-                    )
-                  }
-                >
-                  <RefreshCw size={13} />
-                </button>
+          <div
+            id="files-content"
+            role="tabpanel"
+            aria-labelledby="files-tab"
+            className="files-content"
+          >
+            <div className="files-header">
+              <div>
+                <FileText size={15} />
+                <span>{t.files}</span>
+                {project && <small>{entries.length}</small>}
               </div>
-              <label className="search-field">
-                <Search size={14} />
-                <input
-                  aria-label={t.search}
-                  placeholder={t.searchPlaceholder}
-                  value={filter}
-                  onChange={(event) => setFilter(event.target.value)}
-                />
-              </label>
-              <div className="file-list">
-                {visible.map((entry) => (
-                  <button
-                    key={entry.path}
-                    title={entry.kind === 'blocked' ? t.blocked : entry.name}
-                    className={`file-row ${entry.path === file?.path ? 'active' : ''}`}
-                    aria-label={entry.name}
-                    disabled={busy || entry.kind === 'blocked'}
-                    onClick={() => void chooseEntry(entry)}
-                  >
-                    {entry.kind === 'directory' ? (
-                      <Folder size={16} />
-                    ) : entry.kind === 'blocked' ? (
-                      <LockKeyhole size={14} />
-                    ) : (
-                      <FileCode2 size={15} />
-                    )}
-                    <span>{entry.name}</span>
-                    {entry.kind === 'directory' && <ChevronRight size={12} />}
-                  </button>
-                ))}
-                {!visible.length && (
-                  <p className="list-empty">{filter ? t.noMatches : t.emptyDir}</p>
-                )}
-              </div>
-              <div className="explorer-bottom">
-                <LockKeyhole size={13} />
-                <span>{t.limit}</span>
-              </div>
-            </>
-          ) : (
-            <div className="files-empty">
-              <div className="folder-illustration">
-                <FolderOpen size={35} strokeWidth={1.1} />
-                <span />
-                <span />
-                <span />
-              </div>
-              <span className="eyebrow">{t.explorer}</span>
-              <h2>{t.nothingOpen}</h2>
-              <p>{t.explorerHint}</p>
-              <span className="empty-line" />
+              <button
+                className="icon-button"
+                aria-label={t.closeContext}
+                onClick={() => closePanel('right')}
+              >
+                <PanelRightClose size={17} />
+              </button>
             </div>
-          )}
-          <div className="panel-footer">
-            <Circle size={7} fill="currentColor" />
-            <span className="mono">{t.readOnly}</span>
+            {project ? (
+              <>
+                <div className="directory-controls">
+                  <button
+                    className="icon-button"
+                    aria-label={t.up}
+                    disabled={busy || !directory}
+                    onClick={() =>
+                      void operate(async () => {
+                        const parent = directory.split('/').slice(0, -1).join('/')
+                        setEntries(await bridge.listDirectory(project.id, parent))
+                        setDirectory(parent)
+                        setFilter('')
+                      })
+                    }
+                  >
+                    <ArrowUp size={14} />
+                  </button>
+                  <span className="mono" title={directory || t.root}>
+                    {directory || project.name}
+                  </span>
+                  <button
+                    className="icon-button"
+                    aria-label={t.refresh}
+                    disabled={busy}
+                    onClick={() =>
+                      void operate(async () =>
+                        setEntries(await bridge.listDirectory(project.id, directory)),
+                      )
+                    }
+                  >
+                    <RefreshCw size={13} />
+                  </button>
+                </div>
+                <label className="search-field">
+                  <Search size={14} />
+                  <input
+                    aria-label={t.search}
+                    placeholder={t.searchPlaceholder}
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                  />
+                </label>
+                <div className="file-list">
+                  {visible.map((entry) => (
+                    <button
+                      key={entry.path}
+                      title={entry.kind === 'blocked' ? t.blocked : entry.name}
+                      className={`file-row ${entry.path === file?.path ? 'active' : ''}`}
+                      aria-label={entry.name}
+                      disabled={busy || entry.kind === 'blocked'}
+                      onClick={() => void chooseEntry(entry)}
+                    >
+                      {entry.kind === 'directory' ? (
+                        <Folder size={16} />
+                      ) : entry.kind === 'blocked' ? (
+                        <LockKeyhole size={14} />
+                      ) : (
+                        <FileCode2 size={15} />
+                      )}
+                      <span>{entry.name}</span>
+                      {entry.kind === 'directory' && <ChevronRight size={12} />}
+                    </button>
+                  ))}
+                  {!visible.length && (
+                    <p className="list-empty">{filter ? t.noMatches : t.emptyDir}</p>
+                  )}
+                </div>
+                <div className="explorer-bottom">
+                  <LockKeyhole size={13} />
+                  <span>{t.limit}</span>
+                </div>
+              </>
+            ) : (
+              <div className="files-empty">
+                <div className="folder-illustration">
+                  <FolderOpen size={35} strokeWidth={1.1} />
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="eyebrow">{t.explorer}</span>
+                <h2>{t.nothingOpen}</h2>
+                <p>{t.explorerHint}</p>
+                <span className="empty-line" />
+              </div>
+            )}
+            <div className="panel-footer">
+              <Circle size={7} fill="currentColor" />
+              <span className="mono">{t.readOnly}</span>
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      </div>
       <button
         ref={leftToggle}
         className={`corner-toggle left-toggle ${sidebar ? 'active' : ''}`}
