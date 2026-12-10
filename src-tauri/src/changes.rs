@@ -64,6 +64,10 @@ fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String])
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // Partial clones must not fetch missing objects, invoke remote/credential
+        // helpers or contact a network merely by opening the Changes tab.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_ALLOW_PROTOCOL", "")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -261,6 +265,22 @@ mod tests {
         assert!(value.status.contains("tracked.txt"));
         assert!(value.diff.contains("+after"));
         assert!(!root.join("filter-must-not-run").exists());
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let executable = locate_git(root, std::env::split_paths(&path)).unwrap();
+        // Even explicit repository protocol permissions cannot bypass the
+        // environment whitelist: this would otherwise read HEAD successfully.
+        assert!(git_with(
+            &executable,
+            root,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "ls-remote",
+                root.to_str().unwrap()
+            ],
+            &[]
+        )
+        .is_err());
     }
     #[test]
     fn git_lookup_rejects_relative_path_and_project_owned_executables() {
