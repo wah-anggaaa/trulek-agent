@@ -23,9 +23,12 @@ const nativeBridge: WorkspaceBridge = {
   readText: (projectId, path) => invoke<TextFile>('read_text', { projectId, path }),
   setLocale: (locale: Locale) => invoke<void>('set_locale', { locale }),
   credentialPolicy: () => invoke<CredentialPolicy>('credential_policy'),
-  replaceProviderKey: (preset, key) => invoke<void>('replace_provider_key', { preset, key }),
-  deleteProviderKey: (preset) => invoke<void>('delete_provider_key', { preset }),
-  fetchModels: (preset) => invoke<string[]>('fetch_provider_models', { preset }),
+  replaceProviderKey: (preset, key, custom) =>
+    invoke<void>('replace_provider_key', { preset, key, ...(custom ? { custom } : {}) }),
+  deleteProviderKey: (preset, custom) =>
+    invoke<void>('delete_provider_key', { preset, ...(custom ? { custom } : {}) }),
+  fetchModels: (preset, custom) =>
+    invoke<string[]>('fetch_provider_models', { preset, ...(custom ? { custom } : {}) }),
   providerStatus: () => invoke<ProviderStatus>('provider_status'),
   setProviderConfig: (config) => invoke<void>('set_provider_config', config),
   clearProviderConfig: () => invoke<void>('clear_provider_config'),

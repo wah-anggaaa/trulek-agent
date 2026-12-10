@@ -34,7 +34,13 @@ impl std::fmt::Debug for HttpTextProvider {
 }
 impl HttpTextProvider {
     pub fn new(lease: CredentialLease) -> Result<Self, Failure> {
-        let endpoint = Url::parse(lease.endpoint()).map_err(|_| Failure::Unavailable)?;
+        if !matches!(
+            lease.config().preset(),
+            super::provider::ProviderPreset::OpenAi | super::provider::ProviderPreset::DeepSeek
+        ) {
+            return Err(Failure::Unavailable);
+        }
+        let endpoint = Url::parse(&lease.endpoint()).map_err(|_| Failure::Unavailable)?;
         if endpoint.scheme() != "https"
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
@@ -61,7 +67,13 @@ impl HttpTextProvider {
         })
     }
     fn client(https: bool) -> Result<Client, Failure> {
-        Client::builder()
+        Self::client_with_pin(https, None)
+    }
+    fn client_with_pin(
+        https: bool,
+        pin: Option<(String, Vec<std::net::SocketAddr>)>,
+    ) -> Result<Client, Failure> {
+        let builder = Client::builder()
             .https_only(https)
             .no_proxy()
             // Defense against feature unification enabling auto-decompression.
@@ -73,9 +85,13 @@ impl HttpTextProvider {
             .retry(reqwest::retry::never())
             .referer(false)
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(600))
-            .build()
-            .map_err(|_| Failure::Unavailable)
+            .timeout(Duration::from_secs(600));
+        let builder = if let Some((host, addresses)) = pin {
+            builder.resolve_to_addrs(&host, &addresses)
+        } else {
+            builder
+        };
+        builder.build().map_err(|_| Failure::Unavailable)
     }
     #[cfg(test)]
     fn local_test(address: std::net::SocketAddr) -> Self {
@@ -429,19 +445,79 @@ pub(crate) fn fetch_models(
         }
     }
 }
+const MAX_CATALOG_WIRE: usize = 8 * 1_048_576;
+const MAX_CATALOG_ROWS: usize = 4096;
 fn produce_models(lease: CredentialLease, control: &JobControl) -> Result<Vec<String>, Failure> {
+    use super::provider::ProviderPreset;
     let preset = lease.config().preset();
-    let endpoint =
-        Url::parse(&format!("{}/v1/models", preset.origin())).map_err(|_| Failure::Unavailable)?;
-    let origin = endpoint.origin().ascii_serialization();
+    let mut endpoint = Url::parse(&format!("{}/models", lease.config().base_url()))
+        .map_err(|_| Failure::Unavailable)?;
+    match preset {
+        ProviderPreset::Gemini => {
+            endpoint.query_pairs_mut().append_pair("pageSize", "1000");
+        }
+        ProviderPreset::Anthropic => {
+            endpoint.query_pairs_mut().append_pair("limit", "1000");
+        }
+        _ => (),
+    }
     let key = lease
-        .api_key_for_origin(&origin)
+        .api_key_for_origin(&endpoint.origin().ascii_serialization())
         .map_err(|_| Failure::Auth)?;
-    let mut bytes = Zeroizing::new(b"Bearer ".to_vec());
+    let mut bytes = Zeroizing::new(Vec::new());
+    if !matches!(preset, ProviderPreset::Gemini | ProviderPreset::Anthropic) {
+        bytes.extend_from_slice(b"Bearer ");
+    }
     bytes.extend_from_slice(key);
-    let mut authorization = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
-    authorization.set_sensitive(true);
-    read_models(endpoint, authorization, control, preset)
+    let mut auth = HeaderValue::from_bytes(&bytes).map_err(|_| Failure::Auth)?;
+    auth.set_sensitive(true);
+    read_models(endpoint, auth, control, preset)
+}
+/// Validate resolved addresses, then PIN the entire allowed answer set into reqwest.
+/// No second DNS lookup/redirect/proxy can rebind the key to loopback/private hosts.
+fn public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(a == 0
+                || a == 10
+                || a == 127
+                || a >= 224
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..=31).contains(&b))
+                || (a == 192
+                    && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
+                || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
+                || (a == 203 && b == 0 && c == 113))
+        }
+        IpAddr::V6(ip) => {
+            let s = ip.segments();
+            // Conservative global-unicast only; exclude IETF special-purpose and documentation.
+            (s[0] & 0xe000) == 0x2000
+                && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
+                && s[0] != 0x2002
+                && !(s[0] == 0x3fff && s[1] < 0x1000)
+        }
+    }
+}
+fn resolve_public(endpoint: &Url) -> Result<(String, Vec<std::net::SocketAddr>), Failure> {
+    use std::net::ToSocketAddrs;
+    let host = endpoint.host_str().ok_or(Failure::Protocol)?;
+    let addresses: Vec<_> = (
+        host,
+        endpoint.port_or_known_default().ok_or(Failure::Protocol)?,
+    )
+        .to_socket_addrs()
+        .map_err(|_| Failure::Io)?
+        .take(17)
+        .collect();
+    if addresses.is_empty() || addresses.len() > 16 || addresses.iter().any(|a| !public_ip(a.ip()))
+    {
+        return Err(Failure::Protocol);
+    }
+    Ok((host.into(), addresses))
 }
 fn read_models(
     endpoint: Url,
@@ -449,84 +525,199 @@ fn read_models(
     control: &JobControl,
     preset: super::provider::ProviderPreset,
 ) -> Result<Vec<String>, Failure> {
+    use super::provider::ProviderPreset;
     control.check()?;
-    let client = HttpTextProvider::client(endpoint.scheme() == "https")?;
+    let pin = if preset == ProviderPreset::Custom {
+        Some(resolve_public(&endpoint)?)
+    } else {
+        None
+    };
+    control.check()?;
+    let client = HttpTextProvider::client_with_pin(endpoint.scheme() == "https", pin)?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(2)
         .build()
         .map_err(|_| Failure::Unavailable)?;
-    let request = client
-        .get(endpoint)
-        .header(AUTHORIZATION, authorization)
-        .header("accept", "application/json")
-        .timeout(control.remaining()?);
-    let mut response = wait(&rt, control, || request.send())?;
-    match response.status().as_u16() {
-        200 => (),
-        401 | 403 => return Err(Failure::Auth),
-        429 => return Err(Failure::RateLimit),
-        300..=399 => return Err(Failure::Protocol),
-        _ => return Err(Failure::Io),
+    let mut headers = reqwest::header::HeaderMap::new();
+    match preset {
+        ProviderPreset::Anthropic => {
+            headers.insert("x-api-key", authorization);
+            headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
+        }
+        ProviderPreset::Gemini => {
+            headers.insert("x-goog-api-key", authorization);
+        }
+        _ => {
+            headers.insert(AUTHORIZATION, authorization);
+        }
     }
-    let mime = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if !mime
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .eq_ignore_ascii_case("application/json")
-    {
-        return Err(Failure::Protocol);
-    }
-    if response.headers().contains_key("content-encoding")
-        || response
-            .content_length()
-            .is_some_and(|n| n > MAX_WIRE as u64)
-    {
-        return Err(Failure::OutputLimit);
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = wait(&rt, control, || response.chunk())? {
-        if chunk.len() > MAX_WIRE.saturating_sub(body.len()) {
+    headers.insert("accept", HeaderValue::from_static("application/json"));
+    let mut endpoint = endpoint;
+    let mut bytes_seen = 0usize;
+    let mut rows_seen = 0usize;
+    let mut ids = std::collections::BTreeSet::new();
+    let mut cursors = std::collections::BTreeSet::new();
+    for _ in 0..8 {
+        let request = client
+            .get(endpoint.clone())
+            .headers(headers.clone())
+            .timeout(control.remaining()?);
+        let mut response = wait(&rt, control, || request.send())?;
+        match response.status().as_u16() {
+            200 => (),
+            401 | 403 => return Err(Failure::Auth),
+            429 => return Err(Failure::RateLimit),
+            300..=399 => return Err(Failure::Protocol),
+            _ => return Err(Failure::Io),
+        }
+        let mime = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !mime
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .eq_ignore_ascii_case("application/json")
+        {
+            return Err(Failure::Protocol);
+        }
+        if response.headers().contains_key("content-encoding")
+            || response
+                .content_length()
+                .is_some_and(|n| n > MAX_CATALOG_WIRE.saturating_sub(bytes_seen) as u64)
+        {
             return Err(Failure::OutputLimit);
         }
-        body.extend_from_slice(&chunk);
+        let mut body = Vec::new();
+        while let Some(chunk) = wait(&rt, control, || response.chunk())? {
+            if chunk.len() > MAX_CATALOG_WIRE.saturating_sub(bytes_seen) {
+                return Err(Failure::OutputLimit);
+            }
+            bytes_seen += chunk.len();
+            body.extend_from_slice(&chunk);
+        }
+        control.check()?;
+        let page = parse_model_page(&body, preset)?;
+        rows_seen += page.rows;
+        if rows_seen > MAX_CATALOG_ROWS {
+            return Err(Failure::OutputLimit);
+        }
+        ids.extend(page.ids);
+        let Some(cursor) = page.next else {
+            return Ok(ids.into_iter().collect());
+        };
+        if !cursors.insert(cursor.clone()) {
+            return Err(Failure::Protocol);
+        }
+        // Only an opaque cursor is accepted. Keep the original host/path and auth.
+        let parameter = if preset == ProviderPreset::Gemini {
+            "pageToken"
+        } else {
+            "after_id"
+        };
+        let pairs: Vec<(String, String)> = endpoint
+            .query_pairs()
+            .filter(|(k, _)| k != parameter)
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        endpoint.set_query(None);
+        endpoint
+            .query_pairs_mut()
+            .extend_pairs(pairs)
+            .append_pair(parameter, &cursor);
     }
-    control.check()?;
-    parse_models(&body, preset)
+    Err(Failure::OutputLimit)
 }
-fn parse_models(
+struct CatalogPage {
+    ids: Vec<String>,
+    rows: usize,
+    next: Option<String>,
+}
+fn parse_model_page(
     bytes: &[u8],
     preset: super::provider::ProviderPreset,
-) -> Result<Vec<String>, Failure> {
-    if bytes.len() > MAX_WIRE {
+) -> Result<CatalogPage, Failure> {
+    use super::provider::{ProviderConfig, ProviderPreset};
+    if bytes.len() > MAX_CATALOG_WIRE {
         return Err(Failure::OutputLimit);
     }
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| Failure::Protocol)?;
+    let gemini = preset == ProviderPreset::Gemini;
     let rows = value
-        .get("data")
+        .get(if gemini { "models" } else { "data" })
         .and_then(|v| v.as_array())
         .ok_or(Failure::Protocol)?;
-    if rows.len() > 1024 {
+    if rows.len() > MAX_CATALOG_ROWS {
         return Err(Failure::OutputLimit);
     }
     let mut ids = std::collections::BTreeSet::new();
     for row in rows {
         let id = row
-            .get("id")
+            .get(if gemini { "name" } else { "id" })
             .and_then(|v| v.as_str())
             .ok_or(Failure::Protocol)?;
-        // Unsupported IDs cannot be saved under the app's model-ID contract.
-        if super::provider::ProviderConfig::new(preset, id).is_ok() {
+        let id = if gemini {
+            id.strip_prefix("models/").ok_or(Failure::Protocol)?
+        } else {
+            id
+        };
+        if ProviderConfig::new(ProviderPreset::OpenAi, id).is_ok() {
             ids.insert(id.to_owned());
         }
     }
-    Ok(ids.into_iter().collect())
+    let next = if gemini {
+        match value.get("nextPageToken") {
+            None => None,
+            Some(v) => {
+                let t = v.as_str().ok_or(Failure::Protocol)?;
+                if t.is_empty() {
+                    None
+                } else {
+                    Some(t.to_owned())
+                }
+            }
+        }
+    } else if preset == ProviderPreset::Anthropic {
+        match value.get("has_more") {
+            None | Some(serde_json::Value::Bool(false)) => None,
+            Some(serde_json::Value::Bool(true)) => Some(
+                value
+                    .get("last_id")
+                    .and_then(|v| v.as_str())
+                    .filter(|v| ProviderConfig::new(ProviderPreset::OpenAi, v).is_ok())
+                    .ok_or(Failure::Protocol)?
+                    .into(),
+            ),
+            _ => return Err(Failure::Protocol),
+        }
+    } else {
+        if value.get("has_more").and_then(|v| v.as_bool()) == Some(true) {
+            return Err(Failure::Protocol);
+        }
+        None
+    };
+    if next
+        .as_ref()
+        .is_some_and(|v| v.len() > 2048 || v.chars().any(char::is_control))
+    {
+        return Err(Failure::Protocol);
+    }
+    Ok(CatalogPage {
+        ids: ids.into_iter().collect(),
+        rows: rows.len(),
+        next,
+    })
+}
+#[cfg(test)]
+fn parse_models(
+    bytes: &[u8],
+    preset: super::provider::ProviderPreset,
+) -> Result<Vec<String>, Failure> {
+    Ok(parse_model_page(bytes, preset)?.ids)
 }
 
 #[cfg(test)]
@@ -538,6 +729,161 @@ mod tests {
         thread,
         time::Instant,
     };
+    #[test]
+    fn native_catalog_schemas_and_cursor_validation() {
+        use crate::chat::provider::ProviderPreset::*;
+        let g = parse_model_page(
+            br#"{"models":[{"name":"models/gemini-test"}],"nextPageToken":"opaque/token+="}"#,
+            Gemini,
+        )
+        .unwrap();
+        assert_eq!(g.ids, vec!["gemini-test"]);
+        assert_eq!(g.next.as_deref(), Some("opaque/token+="));
+        let a = parse_model_page(
+            br#"{"data":[{"id":"claude-test"}],"has_more":true,"last_id":"claude-test"}"#,
+            Anthropic,
+        )
+        .unwrap();
+        assert_eq!(a.ids, vec!["claude-test"]);
+        assert_eq!(a.next.as_deref(), Some("claude-test"));
+        assert!(parse_model_page(br#"{"models":[{"name":"wrong-prefix"}]}"#, Gemini).is_err());
+        assert!(parse_model_page(br#"{"data":[],"has_more":true}"#, Anthropic).is_err());
+        assert!(parse_model_page(br#"{"models":[],"nextPageToken":42}"#, Gemini).is_err());
+    }
+    #[test]
+    fn native_catalogs_send_provider_specific_headers_not_bearer() {
+        use crate::chat::provider::ProviderPreset::*;
+        for (preset, body, header) in [
+            (
+                Anthropic,
+                r#"{"data":[{"id":"claude-test"}],"has_more":false}"#,
+                "x-api-key: synthetic-native",
+            ),
+            (
+                Gemini,
+                r#"{"models":[{"name":"models/gemini-test"}]}"#,
+                "x-goog-api-key: synthetic-native",
+            ),
+        ] {
+            let (p, w) = serve(body, 200, "application/json");
+            let (_frames, sender) = Frames::pipe(control());
+            read_models(
+                p.endpoint,
+                HeaderValue::from_static("synthetic-native"),
+                &sender.control,
+                preset,
+            )
+            .unwrap();
+            let request = String::from_utf8(w.join().unwrap())
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(request.contains(header));
+            assert!(!request.contains("authorization:"));
+            assert_eq!(
+                request.contains("anthropic-version: 2023-06-01"),
+                preset == Anthropic
+            );
+        }
+    }
+    #[test]
+    fn catalog_pagination_keeps_host_path_headers_and_encodes_opaque_cursor() {
+        use crate::chat::provider::ProviderPreset::{Anthropic, Gemini};
+        for preset in [Anthropic, Gemini] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = Url::parse(&format!(
+                "http://{}/original/models?limit=1000",
+                listener.local_addr().unwrap()
+            ))
+            .unwrap();
+            let server = thread::spawn(move || {
+                listener.set_nonblocking(true).unwrap();
+                let mut requests = Vec::new();
+                for page in 0..2 {
+                    let started = Instant::now();
+                    let mut socket = loop {
+                        match listener.accept() {
+                            Ok((socket, _)) => break socket,
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::WouldBlock
+                                    && started.elapsed() < Duration::from_secs(5) =>
+                            {
+                                thread::sleep(Duration::from_millis(5))
+                            }
+                            Err(_) => panic!("missing paginated request"),
+                        }
+                    };
+                    socket.set_nonblocking(false).unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut request = Vec::new();
+                    let mut buf = [0; 4096];
+                    while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                        let n = socket.read(&mut buf).unwrap();
+                        assert!(n > 0);
+                        request.extend_from_slice(&buf[..n]);
+                        assert!(request.len() < 8192);
+                    }
+                    requests.push(String::from_utf8(request).unwrap());
+                    let body = match (preset, page) {
+                        (Gemini, 0) => {
+                            r#"{"models":[{"name":"models/z"}],"nextPageToken":"opaque/+="}"#
+                        }
+                        (Gemini, _) => r#"{"models":[{"name":"models/a"}]}"#,
+                        (_, 0) => r#"{"data":[{"id":"z"}],"has_more":true,"last_id":"z"}"#,
+                        _ => r#"{"data":[{"id":"a"}],"has_more":false}"#,
+                    };
+                    write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+                }
+                requests
+            });
+            let (_frames, sender) = Frames::pipe(control());
+            assert_eq!(
+                read_models(
+                    endpoint,
+                    HeaderValue::from_static("synthetic-pagination"),
+                    &sender.control,
+                    preset
+                )
+                .unwrap(),
+                vec!["a", "z"]
+            );
+            let requests = server.join().unwrap();
+            assert!(requests[0].starts_with("GET /original/models?limit=1000 HTTP/1.1"));
+            let query = if preset == Gemini {
+                "pageToken=opaque%2F%2B%3D"
+            } else {
+                "after_id=z"
+            };
+            assert!(requests[1]
+                .starts_with(&format!("GET /original/models?limit=1000&{query} HTTP/1.1")));
+            assert!(!requests[1].to_ascii_lowercase().contains("authorization:"));
+        }
+    }
+    #[test]
+    fn custom_dns_filter_rejects_private_mapped_reserved_addresses() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "169.254.169.254",
+            "100.64.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "198.18.0.1",
+            "224.1.1.1",
+            "0.0.0.0",
+            "::1",
+            "::ffff:8.8.8.8",
+            "fc00::1",
+            "fe80::1",
+            "2001:db8::1",
+            "2002::1",
+        ] {
+            assert!(!public_ip(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(public_ip("8.8.8.8".parse().unwrap()));
+        assert!(public_ip("2606:4700:4700::1111".parse().unwrap()));
+    }
     #[test]
     fn catalog_ids_are_bounded_validated_sorted_and_deduplicated() {
         use crate::chat::provider::ProviderPreset::OpenAi;
@@ -555,11 +901,11 @@ mod tests {
             );
         }
         assert_eq!(
-            parse_models(&vec![b' '; MAX_WIRE + 1], OpenAi).unwrap_err(),
+            parse_models(&vec![b' '; MAX_CATALOG_WIRE + 1], OpenAi).unwrap_err(),
             Failure::OutputLimit
         );
         let many = serde_json::to_vec(
-            &serde_json::json!({"data": vec![serde_json::json!({"id":"a"});1025]}),
+            &serde_json::json!({"data": vec![serde_json::json!({"id":"a"});4097]}),
         )
         .unwrap();
         assert_eq!(
@@ -635,7 +981,7 @@ mod tests {
             );
             w.join().unwrap();
         }
-        for extra in ["Content-Encoding: gzip\r\n", "Content-Length: 1048577\r\n"] {
+        for extra in ["Content-Encoding: gzip\r\n", "Content-Length: 8388609\r\n"] {
             let raw = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Connection: close\r\n\r\n");
             let (p, w) = serve_raw(raw.into_bytes(), Duration::ZERO);
             let (_frames, sender) = Frames::pipe(control());

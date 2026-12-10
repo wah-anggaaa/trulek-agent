@@ -229,6 +229,45 @@ describe('workspace flow', () => {
     expect(trigger).toHaveFocus()
     expect(modal).not.toHaveAttribute('open')
   })
+  it('offers popular providers and validates custom URL before saving or fetching', async () => {
+    const api = bridge(),
+      user = userEvent.setup()
+    vi.mocked(api.credentialPolicy).mockResolvedValue({
+      enabled: true,
+      maxBytes: 2560,
+      backend: 'windows_credential_manager',
+    })
+    render(<App bridge={api} />)
+    await user.click(screen.getByRole('button', { name: 'Provider & Model' }))
+    const modal = screen.getByRole('dialog'),
+      provider = within(modal).getByRole('combobox', { name: 'Provider' })
+    await waitFor(() => expect(provider).toBeEnabled())
+    expect(within(provider).getAllByRole('option')).toHaveLength(9)
+    for (const id of ['anthropic', 'gemini', 'open_router', 'x_ai', 'groq', 'mistral']) {
+      await user.selectOptions(provider, id)
+      expect(api.fetchModels).not.toHaveBeenCalled()
+    }
+    await user.selectOptions(provider, 'custom')
+    const name = within(modal).getByRole('textbox', { name: 'Nama provider' }),
+      url = within(modal).getByRole('textbox', { name: 'Base URL' })
+    await user.type(name, 'Gateway')
+    await user.type(url, 'http://127.0.0.1/v1')
+    const model = within(modal).getByRole('textbox', { name: 'ID model' }),
+      save = within(modal).getByRole('button', { name: 'Simpan konfigurasi' })
+    await user.type(model, 'gateway-model')
+    expect(save).toBeDisabled()
+    expect(within(modal).getByRole('button', { name: 'Ambil daftar model' })).toBeDisabled()
+    await user.clear(url)
+    await user.type(url, 'https://api.example.com/v1')
+    await waitFor(() => expect(save).toBeEnabled())
+    await user.click(save)
+    expect(api.setProviderConfig).toHaveBeenCalledExactlyOnceWith({
+      preset: 'custom',
+      model: 'gateway-model',
+      custom: { name: 'Gateway', baseUrl: 'https://api.example.com/v1' },
+    })
+    expect(api.startTurn).not.toHaveBeenCalled()
+  })
   it('loads and saves non-secret provider metadata, retaining unsaved edits across close and sections', async () => {
     const api = bridge()
     const status: ProviderStatus = {

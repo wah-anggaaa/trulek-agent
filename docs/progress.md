@@ -1,5 +1,19 @@
 # Implementation progress
 
+## R20 current — popular and custom provider configuration/catalogs verified
+
+PR3 is MERGED (`a7a5c5c`, final source `82fa231`, CI48573879763 ALL5 SUCCESS).
+This section supersedes older current/draft/policy headings below.
+
+- Implemented metadata/UI/key targets for OpenAI, DeepSeek, Anthropic (Claude), Google Gemini, OpenRouter, xAI, Groq, Mistral and Custom (OpenAI-compatible only).
+- Custom name/Base URL/model persist atomically in existing preferences; keys remain OS-only. Full canonical Base URL SHA-256 isolates custom keys, including different paths on one origin; changing URL never reuses another target's key. Rename/model changes keep the same key target.
+- Windows catalog-only fetch: Bearer on compatible presets; Claude x-api-key + anthropic-version; Gemini x-goog-api-key and models/name normalization. Claude/Gemini opaque cursor pagination retains original host/path. Fail closed on malformed/repeating/oversized pages; max8 pages, 4096 rows, 8MiB aggregate, shared15s deadline/worker and revocation/shutdown guards. Catalog is not capability or API-key verification.
+- Custom requires public HTTPS DNS hostname, no userinfo/query/fragment/IP/local host. Resolve all answers, reject private/reserved/mapped addresses, pin allowed IPs into reqwest; no proxy/redirect/retry. OS DNS resolution can occupy a bounded shared worker until the OS resolver returns; caller deadline still applies, not a hard DNS cancellation guarantee. LAN/Ollama, custom headers/auth and non-compatible protocols are not supported.
+- Production DisabledTransport/inference-key denial remain; Linux management/network and browser-preview network remain unavailable. No inference/tools activation or real-provider tests.
+- Local production build/typecheck/lint/format, unit59, SQL23 and full browser33 pass (ID/EN compact/desktop contracts + axe). Feature source `60c136984718ed3e7b177c2050d292a123a22a4e` passed [CI48578424199](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48578424199) **ALL5 SUCCESS**, API exact-SHA/job/step verified plus watcher exit0. Includes Windows/Linux headless and native tests, OS credential lifecycle in isolated runners, strict Clippy, dependency audit, lock guards and Windows NSIS/Linux DEB+AppImage artifacts. New Rust tests cover registry/serialization, URL rejection, custom key isolation/revocation, metadata reload, native catalog schemas/headers, actual loopback cursor pagination and public IP filtering. Fixture-only TypeScript/Send-selector corrections retained all assertions. Earlier interrupted CI runs were superseded, not treated as passes.
+- Four watermarked synthetic-IPC screenshots uploaded to Drive `trulek-ss`: [Claude ID](https://drive.google.com/file/d/1wsIirO-HYP23rgef89eRQ-UlgQ595GT4/view), [Claude EN](https://drive.google.com/file/d/1OCegOBKhQFZridP0iI7oyiwi3jLvmmIY/view), [Custom ID](https://drive.google.com/file/d/1ZwRA_7tqu1xxj-nEEzE4TjEEzoZCRnPP/view), [Custom EN](https://drive.google.com/file/d/1PajjshWYeaGKm5XfHYSgliR7iPDW-1R6/view). These are not installed-app/live-provider proof.
+- Source audit checked legacy credential compatibility, custom namespace/canonicalization, native auth isolation, cursor host/path retention, DNS pinning, atomic metadata revalidation, input clearing, ACL/command scope, and unchanged inference/Linux/preview gates. npm licenses274/audit0 pass. [PR4](https://github.com/wah-anggaaa/trulek-agent/pull/4) is authoritative for final documentation-head CI and merge audit; feature-source success above is not substituted for those checks. Mandatory installed-app/manual/native smoke remains deferred to BEFORE RELEASE, not passed. No release/deploy.
+
 Updated: 2026-12-09. Active branch: `arena/a5926a40-trulek-agent`.
 
 **Current: BACKEND1 MERGED; BACKEND2 METADATA IN DRAFT PR2, HEADLESS VERIFIED.**

@@ -47,8 +47,69 @@ export type Project = { id: string; name: string; path: string }
 export type Snapshot = { locale: Locale; projects: Project[]; lastProjectId: string | null }
 export type Entry = { name: string; path: string; kind: 'directory' | 'file' | 'blocked' }
 export type TextFile = { path: string; content: string; bytes: number }
-export type ProviderPreset = 'open_ai' | 'deep_seek'
-export type ProviderConfig = { preset: ProviderPreset; model: string }
+export const PROVIDERS = [
+  { id: 'open_ai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+  { id: 'anthropic', label: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com/v1' },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+  },
+  { id: 'deep_seek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
+  { id: 'open_router', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  { id: 'x_ai', label: 'xAI (Grok)', baseUrl: 'https://api.x.ai/v1' },
+  { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
+  { id: 'mistral', label: 'Mistral AI', baseUrl: 'https://api.mistral.ai/v1' },
+  { id: 'custom', label: 'Custom · OpenAI Compatible', baseUrl: '' },
+] as const
+export type ProviderPreset = (typeof PROVIDERS)[number]['id']
+export type CustomProviderConfig = { name: string; baseUrl: string }
+export function providerLabel(preset: ProviderPreset, custom?: CustomProviderConfig) {
+  return preset === 'custom'
+    ? custom?.name || 'Custom'
+    : PROVIDERS.find((p) => p.id === preset)?.label || preset
+}
+export function providerBase(preset: ProviderPreset, custom?: CustomProviderConfig) {
+  return preset === 'custom'
+    ? custom?.baseUrl || ''
+    : PROVIDERS.find((p) => p.id === preset)?.baseUrl || ''
+}
+export function validCustom(custom: CustomProviderConfig | undefined): boolean {
+  if (
+    !custom ||
+    !custom.name.trim() ||
+    [...custom.name.trim()].length > 60 ||
+    /\p{Cc}/u.test(custom.name) ||
+    custom.baseUrl.length > 512 ||
+    /[^\x21-\x7e]|[%\\?#@]/.test(custom.baseUrl)
+  )
+    return false
+  try {
+    const u = new URL(custom.baseUrl),
+      host = u.hostname
+    return (
+      u.protocol === 'https:' &&
+      !u.username &&
+      !u.password &&
+      host.includes('.') &&
+      !host.endsWith('.') &&
+      !/\.(localhost|local|internal)$/.test(host) &&
+      !/^[0-9.]+$/.test(host) &&
+      !host.includes(':') &&
+      /^[a-z0-9.-]+$/i.test(host) &&
+      u.port !== '0' &&
+      /^[a-z0-9/_.~-]*$/i.test(u.pathname)
+    )
+  } catch {
+    return false
+  }
+}
+
+export type ProviderConfig = {
+  preset: ProviderPreset
+  model: string
+  custom?: CustomProviderConfig
+}
 // Metadata / backend construction policy only. This never certifies keychain or network readiness.
 export type ProviderStatus = {
   config: ProviderConfig | null
@@ -127,9 +188,13 @@ export interface WorkspaceBridge {
   readText(projectId: string, path: string): Promise<TextFile>
   setLocale(locale: Locale): Promise<void>
   credentialPolicy(): Promise<CredentialPolicy>
-  replaceProviderKey(preset: ProviderPreset, key: string): Promise<void>
-  deleteProviderKey(preset: ProviderPreset): Promise<void>
-  fetchModels(preset: ProviderPreset): Promise<string[]>
+  replaceProviderKey(
+    preset: ProviderPreset,
+    key: string,
+    custom?: CustomProviderConfig,
+  ): Promise<void>
+  deleteProviderKey(preset: ProviderPreset, custom?: CustomProviderConfig): Promise<void>
+  fetchModels(preset: ProviderPreset, custom?: CustomProviderConfig): Promise<string[]>
   providerStatus(): Promise<ProviderStatus>
   setProviderConfig(config: ProviderConfig): Promise<void>
   clearProviderConfig(): Promise<void>

@@ -68,7 +68,7 @@ describe('provider catalog (synthetic IPC; no live provider)', () => {
     render(<ModelCatalog {...p} />)
     await user.click(await fetchButton())
     expect(screen.getByRole('status')).toHaveTextContent('tidak mengembalikan ID model')
-    for (const result of [['https://evil'], ['x'.repeat(129)], Array(1025).fill('model')]) {
+    for (const result of [['https://evil'], ['x'.repeat(129)], Array(4097).fill('model')]) {
       p.bridge.fetchModels.mockResolvedValue(result)
       await user.click(await fetchButton())
       expect(screen.getByRole('alert')).toHaveTextContent('Respons provider')

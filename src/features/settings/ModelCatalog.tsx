@@ -4,6 +4,7 @@ import {
   errorCode,
   validModel,
   type ErrorCode,
+  type CustomProviderConfig,
   type Locale,
   type ProviderPreset,
   type WorkspaceBridge,
@@ -11,6 +12,7 @@ import {
 
 type Props = {
   bridge: WorkspaceBridge
+  custom?: CustomProviderConfig
   preset: ProviderPreset
   selectedModel: string
   locale: Locale
@@ -22,6 +24,7 @@ type Props = {
 export function ModelCatalog({
   bridge,
   preset,
+  custom,
   selectedModel,
   locale,
   disabled,
@@ -67,11 +70,11 @@ export function ModelCatalog({
       if (!alive.current) return
       if (!policy.enabled || policy.backend !== 'windows_credential_manager')
         throw { code: 'credential_unavailable' }
-      const rows = await bridge.fetchModels(preset)
+      const rows = await (custom ? bridge.fetchModels(preset, custom) : bridge.fetchModels(preset))
       if (!alive.current) return
       if (
         !Array.isArray(rows) ||
-        rows.length > 1024 ||
+        rows.length > 4096 ||
         rows.some((id) => typeof id !== 'string' || !validModel(id))
       )
         throw { code: 'provider_protocol' }
