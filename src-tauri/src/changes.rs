@@ -4,7 +4,7 @@ use crate::error::{AppError, Result};
 use serde::Serialize;
 use std::{
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
@@ -17,8 +17,37 @@ pub struct Changes {
     pub diff: String,
     pub diff_unavailable: bool,
 }
-fn git_with(root: &Path, args: &[&str], overrides: &[String]) -> Result<String> {
-    let mut command = Command::new("git");
+fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
+    let root = root.canonicalize()?;
+    for directory in paths.filter(|p| p.is_absolute()) {
+        let candidate = directory.join(if cfg!(windows) { "git.exe" } else { "git" });
+        let Ok(candidate) = candidate.canonicalize() else {
+            continue;
+        };
+        // Never let a project-local git binary or a relative PATH entry turn
+        // read-only Changes into code execution in an untrusted current dir.
+        if candidate.starts_with(&root) {
+            continue;
+        }
+        let Ok(metadata) = candidate.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if metadata.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+        }
+        return Ok(candidate);
+    }
+    Err(AppError::new("unavailable"))
+}
+fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String]) -> Result<String> {
+    let mut command = Command::new(executable);
     command
         .args([
             "--no-pager",
@@ -97,13 +126,16 @@ fn git_with(root: &Path, args: &[&str], overrides: &[String]) -> Result<String> 
 }
 pub fn inspect(root: &Path) -> Result<Changes> {
     // Do not silently inspect a parent repository outside the selected project.
-    let top = git_with(root, &["rev-parse", "--show-toplevel"], &[])?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let executable = locate_git(root, std::env::split_paths(&path))?;
+    let top = git_with(&executable, root, &["rev-parse", "--show-toplevel"], &[])?;
     if Path::new(top.trim()).canonicalize()? != root.canonicalize()? {
         return Err(AppError::new("outside_workspace"));
     }
     // --no-textconv/--no-ext-diff alone do NOT prevent .gitattributes clean filters.
     // Override every configured filter before status/diff can read worktree blobs.
     let filters = match git_with(
+        &executable,
         root,
         &[
             "config",
@@ -137,7 +169,7 @@ pub fn inspect(root: &Path) -> Result<Changes> {
             }
         ));
     }
-    let git = |root: &Path, args: &[&str]| git_with(root, args, &overrides);
+    let git = |root: &Path, args: &[&str]| git_with(&executable, root, args, &overrides);
     let status = git(
         root,
         &[
@@ -229,5 +261,18 @@ mod tests {
         assert!(value.status.contains("tracked.txt"));
         assert!(value.diff.contains("+after"));
         assert!(!root.join("filter-must-not-run").exists());
+    }
+    #[test]
+    fn git_lookup_rejects_relative_path_and_project_owned_executables() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir
+            .path()
+            .join(if cfg!(windows) { "git.exe" } else { "git" });
+        std::fs::write(binary, "not a trusted executable").unwrap();
+        assert!(locate_git(
+            dir.path(),
+            [PathBuf::from("."), dir.path().to_path_buf()].into_iter()
+        )
+        .is_err());
     }
 }
