@@ -637,3 +637,20 @@ Local SQL23/frontend13/lint/typecheck/format/diff PASS;WASM Rust syntax/format P
 Rust compiler/tests/native packaging PENDING new-source CI,not claimed from prior runs.
 Backend2 incomplete;PR2 stays OPEN DRAFT,no merge/release/deploy. Installed-app smoke,
 full native notices/SBOM/compliance remain before release,not passed.
+
+### Ownership review follow-up (pending CI)
+
+While source925bbf8 CI is running,review found that HTTP pool work may outlive the
+turn worker acknowledgment. Retaining ownership only on RuntimeInner would release
+it too early after runtime Drop. Bind a separate Arc<File> lease into turn Control:
+all clones,including HTTP Frames/JobControl,keep the OS lock through actual teardown.
+No Arc<RuntimeInner> in Control,so no active-map ownership cycle. Add a regression
+retaining a detached transport Control beyond successful turn acknowledgment and
+runtime Drop:exclusive re-open must stay busy until that last clone is dropped.
+This is a conservative lease,not evidence that native work has been killed.
+
+Initial source925bbf8/run48494044518 ALL5 SUCCESS,API exact-head/all5 verified and
+watcher exit0. Includes72chat integrations and32HTTP/worker/zeroize unit tests
+plus unchanged compile-fail/native/frontend/audit/Clippy/packages/lock guards.
+The ownership-lease review follow-up below is additional source,NOT yet covered
+by that run. No claim of global app lifecycle/IPC activation.

@@ -2340,3 +2340,46 @@ fn runtime_catches_sink_panics_and_acknowledges_released_reservation() {
         );
     }
 }
+
+#[test]
+fn detached_transport_control_retains_owner_after_turn_ack_and_runtime_drop() {
+    struct Retain(mpsc::SyncSender<Control>);
+    impl Provider for Retain {
+        fn open(&self, _: &Context, c: &Control) -> Result<Box<dyn TextStream>, Failure> {
+            self.0.send(c.clone()).unwrap();
+            Ok(Box::new(MockStream {
+                steps: vec![Ok(Chunk::Text("completed".into())), Ok(Chunk::Done)].into(),
+                cancel: false,
+            }))
+        }
+    }
+    let (temp, mut db) = store();
+    let path = temp.path().join("chat.db");
+    let s = db
+        .create_session(None, "transport", "id", AccessMode::ReadOnly)
+        .unwrap();
+    let owner = ChatRuntime::open_owned(&path).unwrap();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let handle = owner
+        .start(&s.id, "input", Box::new(Retain(tx)), wait_bound(), |_| {})
+        .unwrap();
+    let transport_control = rx.recv_timeout(wait_bound()).unwrap();
+    assert_eq!(handle.wait(wait_bound()).unwrap().state, "completed");
+    drop(owner);
+    owned_busy(&path);
+    drop(transport_control);
+    let until = std::time::Instant::now() + wait_bound();
+    loop {
+        match ChatRuntime::open_owned(&path) {
+            Ok(owner) => {
+                assert_eq!(owner.recovered_count(), 0);
+                break;
+            }
+            Err(e) => {
+                assert_eq!(e.code, "busy");
+                assert!(std::time::Instant::now() < until);
+                std::thread::yield_now();
+            }
+        }
+    }
+}

@@ -171,7 +171,7 @@ struct RuntimeInner {
     closed: AtomicBool,
     recovered: usize,
     // Held by every worker's Arc,not just the public handle. Never unlink this file.
-    _ownership: File,
+    ownership: Arc<File>,
 }
 
 /// One headless runtime, bounded to four active provider turns. Multiple runtime/process instances
@@ -326,7 +326,7 @@ impl ChatRuntime {
                 active: Mutex::new(HashMap::new()),
                 closed: AtomicBool::new(false),
                 recovered,
-                _ownership: ownership,
+                ownership: Arc::new(ownership),
             }),
         })
     }
@@ -410,7 +410,11 @@ impl ChatRuntime {
         timeout: Duration,
         mut emit: impl FnMut(Event) + Send + 'static,
     ) -> Result<TurnHandle> {
-        let control = Control::new(timeout).ok_or_else(|| AppError::new("invalid_request"))?;
+        // Control clones retained by detached HTTP/native transport work must
+        // keep the OS lock too,even AFTER the turn worker has acknowledged cancel.
+        let control = Control::new(timeout)
+            .ok_or_else(|| AppError::new("invalid_request"))?
+            .retain_owner(Arc::clone(&self.inner.ownership));
         let mut active = self
             .inner
             .active
