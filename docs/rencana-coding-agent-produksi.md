@@ -138,3 +138,22 @@ nyata tetap terbuka. Bagian safe Apply tahap 3b belum selesai dan tidak ditandai
 ✅ CI lintas platform **48722984264** untuk kode **66a2652**: seluruh enam job sukses,
 termasuk Rust headless, native tests/Clippy, dan paket Linux/Windows. Tidak menggantikan
 smoke installed/provider nyata.
+
+### Prasyarat berikutnya: preflight snapshot read-only
+
+✅ Diimplementasikan: pemeriksaan ulang eksplisit proposal accepted, snapshot penuh,
+scoping/TTL/root-generation sebelum dan sesudah I/O, worker filesystem terbatas, serta
+kartu produksi yang menjelaskan hasilnya bukan izin Apply. Lokal: 124 Vitest, 35 Python/ACL,
+enam runner dan 46 browser regression lulus, juga format/lint/typecheck/build.
+
+**Safe Apply masih terbuka.** Preflight terpisah tidak menyelesaikan race antara pemeriksaan
+dan rename. Slice penulisan harus menentukan threat model concurrent writer dan mempertahankan
+izin Apply terpisah dari accepted/preflight; tidak boleh menyebut rename biasa sebagai CAS.
+Sebelum mengaktifkan write: desain rooted parent handle/temp `create_new` dengan cleanup,
+penolakan symlink/reparse/hardlink sesuai kebijakan, preservasi metadata yang didukung,
+flush/durability dan error setelah commit yang tidak boleh dilaporkan sebagai pasti gagal,
+serta pengujian Windows/Linux untuk drift/race/permission/disk failure dan recovery.
+Bila platform tidak memenuhi kontrak keselamatan yang disepakati, write harus fail closed.
+
+✅ CI **48724717569** untuk kode **cc88164**: seluruh enam job Windows/Linux sukses,
+termasuk native tests/Clippy dan bundles. Installed/provider nyata belum diverifikasi.

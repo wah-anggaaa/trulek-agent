@@ -86,3 +86,38 @@ hasil native Windows/Linux harus dilihat pada CI commit kode terkait.
 frontend, Rust headless Linux/Windows, recovery runner Windows, serta native
 Linux/Windows (termasuk Clippy dan paket DEB/AppImage/NSIS). Hasil ini bukan bukti
 smoke aplikasi terpasang atau request provider nyata.
+
+## Prasyarat safe Apply — preflight snapshot (belum menulis)
+
+✅ Ditambahkan `preflight_change_review` dengan permission `change-preflight` main-only.
+Renderer hanya mengirim ID session/turn/proposal. Backend mensyaratkan proposal diterima,
+masih resident/belum TTL, dan root capability yang sama. Path dan snapshot berasal dari
+proposal backend, bukan dari renderer atau teks history.
+
+✅ Tombol **Periksa ulang snapshot (baca saja)** hanya tersedia untuk proposal accepted;
+operasi harus diminta eksplisit. Ia membaca ulang maksimal 16 KiB menggunakan batas
+workspace yang ada, menolak path terlindungi/symlink, file hilang/non-file/biner/oversize,
+dan membandingkan **seluruh** snapshot, bukan hanya substring yang hendak diganti.
+Tidak ada request provider baru. Balasan hanya berisi ID/path serta jumlah byte asal dan
+usulan, tanpa salinan penuh file maupun token otorisasi.
+
+✅ I/O berjalan di filesystem worker yang sudah dibatasi, tanpa memegang lock Service
+atau cache review. Backend memeriksa ulang TTL/residency dan shutdown setelah I/O;
+desktop memeriksa ulang generasi root sebelum mengembalikan hasil. UI memvalidasi
+metadata balasan dan menghapus indikator sukses sebelumnya ketika pemeriksaan berikutnya
+atau readback dimulai. Hasil terlambat dari kartu yang sudah dilepas tidak mengubah kartu baru.
+
+**Penting:** hasil sukses hanya observasi pada saat file dibaca, bukan CAS, reservasi,
+izin Apply, atau jaminan file tidak berubah sesudahnya. TTL dan pergantian root tetap dapat
+terjadi setelah respons. Tidak ada penulisan file, command, maupun tombol Apply produksi.
+Safe Apply belum selesai. Pemeriksaan ini boleh diulang eksplisit; tidak memperpanjang TTL
+proposal, mengubah keputusan accepted, atau menciptakan izin baru.
+
+Validasi lokal: ✅ 124 Vitest, 35 Python/ACL, enam check-runner, format/lint/typecheck/build,
+dan 46 browser regression. Tes kartu/IPC menggunakan bridge injeksi (bukan installed smoke).
+Tes Rust baru meliputi accepted-only/scoping/root-generation/expiry/eviction, drift di luar
+substring, file hilang/biner/oversize/directory, symlink swap di Unix, dan file tidak berubah.
+
+✅ CI **48724717569** pada commit kode **cc88164**: keenam job sukses, mencakup
+frontend, headless Rust Linux/Windows, Windows recovery runner, native tests/Clippy
+Linux/Windows, serta paket DEB/AppImage/NSIS. Ini bukan installed/provider smoke.

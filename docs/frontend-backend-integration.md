@@ -81,3 +81,13 @@ turn, proposal dan generasi project-root untuk acceptance. UI menunggu acknowled
 menolak metadata lintas turn, tidak optimistis setelah kegagalan decision, dan menyediakan
 readback eksplisit. Ini bukan kontrak penulisan/Apply; kedua command tidak menerima path
 atau konten dari renderer. Pengujian UI/IPC injeksi bukan smoke desktop/provider nyata.
+
+### Preflight snapshot proposal (read-only, bukan Apply)
+
+✅ `preflight_change_review` / `WorkspaceBridge.preflightChangeReview` terhubung main-only
+melalui permission terpisah. Input hanya sessionId/turnId/proposalId; hasil terikat identitas
+proposal dengan jumlah byte snapshot dan usulan. Tombol tampil setelah accepted dan tidak
+memanggil provider. Batas baca 16 KiB; backend memeriksa snapshot penuh dan kapabilitas root,
+TTL/residency sesudah I/O, lalu desktop memeriksa ulang generasi aktivasi. UI menolak hasil
+lintas proposal dan tidak menampilkan sukses jika backend menolak drift. Hasil tidak disimpan
+sebagai token Apply dan tidak mengaktifkan penulisan. Tes UI/IPC injeksi bukan installed smoke.
