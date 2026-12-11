@@ -252,9 +252,13 @@ describe('workspace flow', () => {
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
     expect(api.readText).toHaveBeenCalledTimes(1)
   })
-  it.each([true, false])(
-    'routes production read consent from the UI without reading in the renderer (approve=%s)',
-    async (approve) => {
+  it.each([
+    [true, false],
+    [false, false],
+    [true, true],
+  ])(
+    'routes production consent without reading in the renderer (approve=%s, review=%s)',
+    async (approve, review) => {
       const api = bridge()
       let decision: boolean | undefined
       api.decideProjectRead = vi
@@ -319,6 +323,11 @@ describe('workspace flow', () => {
       })
       expect(optIn).not.toBeChecked()
       await user.click(optIn)
+      const reviewOption = screen.getByRole('checkbox', {
+        name: 'Minta usulan perubahan untuk review saja — tidak menulis file',
+      })
+      expect(reviewOption).not.toBeChecked()
+      if (review) await user.click(reviewOption)
       await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Jelaskan proyek')
       await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
       const approval = await screen.findByRole('group', { name: 'Persetujuan baca file proyek' })
@@ -331,6 +340,7 @@ describe('workspace flow', () => {
         'Jelaskan proyek',
         undefined,
         true,
+        ...(review ? [true] : []),
       )
       await user.click(
         within(approval).getByRole('button', {

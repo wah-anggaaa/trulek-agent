@@ -206,8 +206,10 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     text: string,
     reviewed?: { draft: string; file: ReviewedProjectFile },
     requestProjectRead = false,
+    requestChangeReview = false,
   ): Promise<boolean> {
     if (
+      (requestChangeReview && (!requestProjectRead || !!reviewed)) ||
       admission.current ||
       recovering ||
       (latest.current && !latest.current.acknowledged) ||
@@ -231,7 +233,9 @@ export function useChatTurn(bridge: WorkspaceBridge) {
         reviewed && bridge.environment === 'native'
           ? await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
           : requestProjectRead && bridge.environment === 'native'
-            ? await bridge.startTurn(sessionId, text, undefined, true)
+            ? requestChangeReview
+              ? await bridge.startTurn(sessionId, text, undefined, true, true)
+              : await bridge.startTurn(sessionId, text, undefined, true)
             : await bridge.startTurn(sessionId, text)
       if (!isCurrent()) {
         void bridge.stopTurn(ticket).catch(() => {})

@@ -155,7 +155,12 @@ export type Completion = { status: 'finished'; turn: Turn } | { status: 'failed'
 export type DemoApplyResult = 'applied' | 'stale' | 'unavailable'
 export type DemoCheckResult = 'passed' | 'failed' | 'unavailable'
 export type DemoDiff = { path: string; patch: string }
-export type ReadApproval = { requestId: string; projectId: string; path: string }
+export type ReadApproval = {
+  requestId: string
+  projectId: string
+  path: string
+  reviewOnly?: boolean
+}
 export type TurnPoll = {
   readApproval?: ReadApproval
   events: TurnEvent[]
@@ -271,6 +276,7 @@ export interface WorkspaceBridge {
     text: string,
     projectFile?: ReviewedProjectFile,
     requestProjectRead?: boolean,
+    requestChangeReview?: boolean,
   ): Promise<TurnTicket>
   decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>

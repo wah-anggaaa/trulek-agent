@@ -1905,8 +1905,12 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
 })
 
 // Real renderer/native adapter, synthetic IPC only: NOT a provider or OS read.
-for (const approve of [true, false]) {
-  test(`production read consent stays opt-in and ticket-bound (approve=${approve})`, async ({
+for (const [approve, review] of [
+  [true, false],
+  [false, false],
+  [true, true],
+]) {
+  test(`production read consent stays opt-in and ticket-bound (approve=${approve}, review=${review})`, async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -1975,6 +1979,7 @@ for (const approve of [true, false]) {
                       requestId: 'read-request',
                       projectId: project.id,
                       path: 'README.md',
+                      reviewOnly: state.starts[0]?.requestChangeReview === true,
                     },
                   }
                 : {
@@ -2017,12 +2022,18 @@ for (const approve of [true, false]) {
     })
     await expect(optIn).not.toBeChecked()
     await optIn.check()
+    const reviewOption = page.getByRole('checkbox', {
+      name: 'Request a change proposal for review only — no file writes',
+    })
+    await expect(reviewOption).not.toBeChecked()
+    if (review) await reviewOption.check()
     await page.getByRole('textbox', { name: 'Message draft' }).fill('Explain README.md')
     await page.getByRole('button', { name: 'Send message' }).click()
     const approval = page.getByRole('group', { name: 'Project file read approval' })
     await expect(approval).toContainText('README.md')
     await expect(approval).toContainText('Not read yet')
     await expect(approval).toContainText('configured provider')
+    if (review) await expect(approval).toContainText('stored as text in local chat history')
     expect(await page.evaluate(() => Reflect.get(window, 'readConsentContract').decisions)).toEqual(
       [],
     )
@@ -2037,7 +2048,12 @@ for (const approve of [true, false]) {
     const state = await page.evaluate(() => Reflect.get(window, 'readConsentContract'))
     expect(state.reads).toBe(0)
     expect(state.starts).toEqual([
-      { sessionId: 'read-session', text: 'Explain README.md', requestProjectRead: true },
+      {
+        sessionId: 'read-session',
+        text: 'Explain README.md',
+        requestProjectRead: true,
+        ...(review ? { requestChangeReview: true } : {}),
+      },
     ])
     expect(state.decisions).toEqual([
       { sessionId: 'read-session', turnId: 'read-turn', requestId: 'read-request', approve },

@@ -279,6 +279,7 @@ export function TurnActivity({
           <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
             <strong>{job.readApproval.path}</strong>
             <p>{t.projectReadDisclosure}</p>
+            {job.readApproval.reviewOnly && <p>{t.projectReviewDisclosure}</p>}
             <div className="demo-tool-actions">
               <button
                 className="secondary-button"

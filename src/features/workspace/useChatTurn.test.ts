@@ -374,4 +374,27 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     await act(async () => hook.result.current.decideRead(true))
     expect(bridge.decideProjectRead).not.toHaveBeenCalled()
   })
+  it('requires explicit read mode for review, then passes both opt-in flags without replay', async () => {
+    const bridge = api()
+    const hook = await ready(bridge)
+    await act(async () =>
+      expect(
+        await hook.result.current.start('s1', 'Propose a change', undefined, false, true),
+      ).toBe(false),
+    )
+    expect(bridge.providerStatus).not.toHaveBeenCalled()
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+    await act(async () =>
+      expect(await hook.result.current.start('s1', 'Propose a change', undefined, true, true)).toBe(
+        true,
+      ),
+    )
+    expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith(
+      's1',
+      'Propose a change',
+      undefined,
+      true,
+      true,
+    )
+  })
 })

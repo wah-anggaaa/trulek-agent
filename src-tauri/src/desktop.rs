@@ -565,13 +565,15 @@ async fn start_turn(
     text: String,
     project_file: Option<ReviewedProjectFile>,
     request_project_read: Option<bool>,
+    request_change_review: Option<bool>,
 ) -> Result<TurnTicket> {
     recorded(
         app.clone(),
         crate::activity::Operation::StartTurn,
         async move {
             let request_read = request_project_read.unwrap_or(false);
-            if request_read && project_file.is_some() {
+            let review_only = request_change_review.unwrap_or(false);
+            if (request_read && project_file.is_some()) || (review_only && !request_read) {
                 return Err(AppError::new("invalid_request"));
             }
             let roots = if request_read {
@@ -596,11 +598,12 @@ async fn start_turn(
                 text
             };
             chat_task(app, move |c| match roots {
-                Some(roots) => c.start_read(
+                Some(roots) => c.start_read_mode(
                     &session_id,
                     &text,
                     std::time::Duration::from_secs(120),
                     roots,
+                    review_only,
                 ),
                 None => c.start(&session_id, &text, std::time::Duration::from_secs(120)),
             })

@@ -69,9 +69,19 @@ describe('IPC adapter contract (not native integration)', () => {
     mocked.native = true
     const bridge = await createBridge()
     await bridge.startTurn('s1', 'Explain project', undefined, true)
+    await bridge.startTurn('s1', 'Propose change', undefined, true, true)
     await bridge.decideProjectRead!({ sessionId: 's1', turnId: 't1' }, 'request-1', true)
     expect(mocked.invoke.mock.calls).toEqual([
       ['start_turn', { sessionId: 's1', text: 'Explain project', requestProjectRead: true }],
+      [
+        'start_turn',
+        {
+          sessionId: 's1',
+          text: 'Propose change',
+          requestProjectRead: true,
+          requestChangeReview: true,
+        },
+      ],
       [
         'decide_project_read',
         { sessionId: 's1', turnId: 't1', requestId: 'request-1', approve: true },

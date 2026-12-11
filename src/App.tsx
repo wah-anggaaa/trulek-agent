@@ -104,6 +104,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   }
   const [draft, setDraft] = useState('')
   const [readProject, setReadProject] = useState<string | null>(null)
+  const [reviewProject, setReviewProject] = useState<string | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -149,9 +150,17 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
       !!project &&
       readProject === project.id &&
       sessions.selected.projectId === project.id
+    const requestReview = requestRead && reviewProject === project?.id
     setReadProject(null)
+    setReviewProject(null)
     if (
-      await chat.start(sessions.selected.id, attachmentPrompt(text, files), reviewed, requestRead)
+      await chat.start(
+        sessions.selected.id,
+        attachmentPrompt(text, files),
+        reviewed,
+        requestRead,
+        requestReview,
+      )
     ) {
       setDraft((current) => (current === text ? '' : current))
       setProjectContext((current) =>
@@ -369,6 +378,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     request.current++
     setProjectContext(null)
     setReadProject(null)
+    setReviewProject(null)
     setProject(next)
     setProjectlessSessions(false)
     markPanelAnimated('right')
@@ -775,15 +785,33 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 project &&
                 sessions.selected?.projectId === project.id &&
                 !projectContext && (
-                  <label className="project-read-opt-in">
-                    <input
-                      type="checkbox"
-                      checked={readProject === project.id}
-                      disabled={chat.locked || busy}
-                      onChange={(event) => setReadProject(event.target.checked ? project.id : null)}
-                    />
-                    {t.projectReadOptIn}
-                  </label>
+                  <>
+                    <label className="project-read-opt-in">
+                      <input
+                        type="checkbox"
+                        checked={readProject === project.id}
+                        disabled={chat.locked || busy}
+                        onChange={(event) => {
+                          setReadProject(event.target.checked ? project.id : null)
+                          if (!event.target.checked) setReviewProject(null)
+                        }}
+                      />
+                      {t.projectReadOptIn}
+                    </label>
+                    {readProject === project.id && (
+                      <label className="project-read-opt-in">
+                        <input
+                          type="checkbox"
+                          checked={reviewProject === project.id}
+                          disabled={chat.locked || busy}
+                          onChange={(event) =>
+                            setReviewProject(event.target.checked ? project.id : null)
+                          }
+                        />
+                        {t.projectReviewOptIn}
+                      </label>
+                    )}
+                  </>
                 )}
               {contextFiles.length > 0 && (
                 <ul className="attachment-list" aria-label={t.attachedFiles}>

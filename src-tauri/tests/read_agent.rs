@@ -17,6 +17,7 @@ use trulek_core::{
 struct Fake {
     seen: Arc<Mutex<Vec<Context>>>,
     answers: Mutex<VecDeque<String>>,
+    mutate_on_followup: Option<std::path::PathBuf>,
 }
 struct Stream(Option<String>);
 impl TextStream for Stream {
@@ -29,6 +30,11 @@ impl Provider for Fake {
     fn open(&self, context: &Context, c: &Control) -> Result<Box<dyn TextStream>, Failure> {
         c.check()?;
         self.seen.lock().unwrap().push(context.clone());
+        if self.seen.lock().unwrap().len() == 2 {
+            if let Some(path) = &self.mutate_on_followup {
+                fs::write(path, "external drift\n").unwrap();
+            }
+        }
         Ok(Box::new(Stream(Some(
             self.answers.lock().unwrap().pop_front().unwrap(),
         ))))
@@ -51,6 +57,9 @@ struct Fixture(
     Seen,
 );
 fn setup(plan: &str) -> Fixture {
+    setup_mode(plan, false, "Final answer", false)
+}
+fn setup_mode(plan: &str, review: bool, response: &str, mutate: bool) -> Fixture {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("project");
     fs::create_dir(&root).unwrap();
@@ -64,11 +73,17 @@ fn setup(plan: &str) -> Fixture {
         project.id,
         Workspace::open(&root).unwrap(),
     )]));
-    let access = ReadAccess::new(session, roots.clone()).unwrap();
+    let access = if review {
+        ReadAccess::new_review(session, roots.clone())
+    } else {
+        ReadAccess::new(session, roots.clone())
+    }
+    .unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let provider = access.wrap(Box::new(Fake {
         seen: seen.clone(),
-        answers: Mutex::new(VecDeque::from([plan.into(), "Final answer".into()])),
+        answers: Mutex::new(VecDeque::from([plan.into(), response.into()])),
+        mutate_on_followup: mutate.then(|| root.join("README.md")),
     }));
     Fixture(temp, roots, access, provider, seen)
 }
@@ -146,7 +161,7 @@ fn deny_or_cancel_never_opens_followup_and_clears_pending_consent() {
 }
 #[test]
 fn changed_capability_cannot_approve_even_if_project_path_is_the_same() {
-    let Fixture(_temp, roots, access, provider, seen) = setup(READ);
+    let Fixture(temp, roots, access, provider, seen) = setup(READ);
     let worker = std::thread::spawn(move || {
         provider
             .open(&context(), &Control::new(Duration::from_secs(10)).unwrap())
@@ -154,7 +169,10 @@ fn changed_capability_cannot_approve_even_if_project_path_is_the_same() {
             .unwrap()
     });
     let request = approval(&access);
-    let changed = Arc::new(HashMap::new());
+    let changed = Arc::new(HashMap::from([(
+        request.project_id.clone(),
+        Workspace::open(&temp.path().join("project")).unwrap(),
+    )]));
     assert_eq!(
         access
             .decide(&changed, &request.request_id, true)
@@ -194,4 +212,89 @@ fn normal_answer_has_no_file_access_and_planning_output_is_bounded() {
         assert!(access.pending().unwrap().is_none());
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
+}
+
+#[test]
+fn production_review_validates_a_real_snapshot_and_never_writes_the_proposal() {
+    let payload = r#"{"before":"APPROVED","after":"REVIEWED"}"#;
+    let Fixture(temp, roots, access, provider, seen) = setup_mode(READ, true, payload, false);
+    let worker = std::thread::spawn(move || {
+        let control = Control::new(Duration::from_secs(10)).unwrap();
+        let mut stream = provider.open(&context(), &control).unwrap();
+        match stream.next(&control).unwrap() {
+            Chunk::Text(text) => text,
+            _ => panic!("missing review"),
+        }
+    });
+    let request = approval(&access);
+    access.decide(&roots, &request.request_id, true).unwrap();
+    let diff = worker.join().unwrap();
+    assert!(diff.contains("Tidak ada file yang diubah"));
+    assert!(diff.contains("-APPROVED_SYNTHETIC_CONTENT"));
+    assert!(diff.contains("+REVIEWED_SYNTHETIC_CONTENT"));
+    assert!(diff.contains("No newline at end of file"));
+    assert_eq!(
+        fs::read_to_string(temp.path().join("project/README.md")).unwrap(),
+        "APPROVED_SYNTHETIC_CONTENT"
+    );
+    assert!(seen.lock().unwrap()[1]
+        .user_text
+        .contains("respond ONLY with JSON"));
+}
+#[test]
+fn production_review_rejects_invalid_output_or_snapshot_drift_without_writing() {
+    for (payload, drift, expected) in [
+        (
+            r#"{"before":"APPROVED","after":"CHANGED"}"#.to_string(),
+            true,
+            Failure::Protocol,
+        ),
+        (
+            r#"{"before":"missing","after":"CHANGED"}"#.to_string(),
+            false,
+            Failure::Protocol,
+        ),
+        (
+            r#"{"before":"APPROVED","after":"CHANGED","path":"other.txt"}"#.to_string(),
+            false,
+            Failure::Protocol,
+        ),
+        (
+            "Not a structured proposal".to_string(),
+            false,
+            Failure::Protocol,
+        ),
+        ("x".repeat(8193), false, Failure::OutputLimit),
+    ] {
+        let Fixture(temp, roots, access, provider, _seen) = setup_mode(READ, true, &payload, drift);
+        let worker = std::thread::spawn(move || {
+            provider
+                .open(&context(), &Control::new(Duration::from_secs(10)).unwrap())
+                .err()
+                .unwrap()
+        });
+        let request = approval(&access);
+        access.decide(&roots, &request.request_id, true).unwrap();
+        assert_eq!(worker.join().unwrap(), expected);
+        assert_eq!(
+            fs::read_to_string(temp.path().join("project/README.md")).unwrap(),
+            if drift {
+                "external drift\n"
+            } else {
+                "APPROVED_SYNTHETIC_CONTENT"
+            }
+        );
+        assert!(access.pending().unwrap().is_none());
+    }
+}
+#[test]
+fn review_mode_cannot_report_success_without_an_approved_file() {
+    let Fixture(_temp, _roots, access, provider, seen) =
+        setup_mode("I changed the file", true, "ignored", false);
+    assert!(matches!(
+        provider.open(&context(), &Control::new(Duration::from_secs(5)).unwrap()),
+        Err(Failure::Protocol)
+    ));
+    assert!(access.pending().unwrap().is_none());
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }

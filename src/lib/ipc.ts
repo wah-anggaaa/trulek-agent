@@ -57,12 +57,13 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
-  startTurn: (sessionId, text, projectFile, requestProjectRead) =>
+  startTurn: (sessionId, text, projectFile, requestProjectRead, requestChangeReview) =>
     invoke<TurnTicket>('start_turn', {
       sessionId,
       text,
       ...(projectFile ? { projectFile } : {}),
       ...(requestProjectRead ? { requestProjectRead: true } : {}),
+      ...(requestChangeReview ? { requestChangeReview: true } : {}),
     }),
   decideProjectRead: (ticket, requestId, approve) =>
     invoke<void>('decide_project_read', { ...ticket, requestId, approve }),

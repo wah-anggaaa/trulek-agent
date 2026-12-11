@@ -842,9 +842,23 @@ pub mod service {
             timeout: Duration,
             roots: Arc<std::collections::HashMap<String, crate::workspace::Workspace>>,
         ) -> Result<TurnTicket> {
+            self.start_read_mode(session_id, text, timeout, roots, false)
+        }
+        pub fn start_read_mode(
+            &self,
+            session_id: &str,
+            text: &str,
+            timeout: Duration,
+            roots: Arc<std::collections::HashMap<String, crate::workspace::Workspace>>,
+            review_only: bool,
+        ) -> Result<TurnTicket> {
             valid_id(session_id)?;
             let session = Storage::open(&self.runtime.inner.path)?.session(session_id)?;
-            let read = super::super::read_agent::ReadAccess::new(session, roots)?;
+            let read = if review_only {
+                super::super::read_agent::ReadAccess::new_review(session, roots)?
+            } else {
+                super::super::read_agent::ReadAccess::new(session, roots)?
+            };
             self.start_inner(session_id, text, timeout, Some(read))
         }
         fn start_inner(
