@@ -437,6 +437,21 @@ for (const width of [900, 1100]) {
           .forEach((a) => a.finish()),
       )
     }
+    // Positive control: the same comparison must detect a genuine obstruction,
+    // not merely become insensitive after stabilizing compositor layers.
+    await composer.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const obstruction = document.createElement('div')
+      obstruction.className = 'corner-toggle'
+      obstruction.style.cssText = `position:fixed;left:${r.left + 20}px;top:${r.top + 20}px;width:40px;height:40px;background:#ff00ff;z-index:2147483647;opacity:1;transform:none;`
+      document.body.append(obstruction)
+    })
+    const obstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+    await page.addStyleTag({
+      content: '.floating-panel, .corner-toggle { opacity: 0.001 !important; }',
+    })
+    const reference = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+    expect(await maxPixelDelta(page, obstructed, reference)).toBeGreaterThan(5)
   })
 }
 

@@ -336,3 +336,14 @@ Tidak ada estimasi waktu atau klaim seluruh rencana selesai. Checklist besar bar
 - ⏳ CI belum hijau: Clippy gagal pada kedua job backend dan native Linux; job native Windows gagal pada langkah test headless. Penyebab rinci masih perlu ditindaklanjuti.
 - ⏳ Browser Chromium 159: 41/43 test lulus. Dua test panel/composer gagal pada 900/1100px, `.left-toggle` pada 40 ms, delta piksel 66 (batas 5). Assertion tidak dilonggarkan; perlu investigasi rendering sebelum mengklaim selesai.
 - PR tetap draft, tidak di-merge. Hasil historis lokal di atas tidak menggantikan hasil CI terbaru ini.
+
+### Perbaikan CI lanjutan PR #7 — 10 Desember 2026
+
+- ✅ API admission worker memakai loop `compare_exchange_weak`: batas empat worker dan pelepasan RAII dipertahankan, kompatibel MSRV 1.92 tanpa lint suppression. API `fetch_update` deprecated pada toolchain CI, sedangkan `try_update` memerlukan Rust 1.95.
+- ✅ Helper polling coordinator tidak lagi busy-spin dengan `yield_now`; jeda polling 1 ms memberi worker kesempatan berjalan, dengan deadline dan seluruh assertion tetap dipertahankan.
+- ✅ Referensi visual panel mempertahankan layer compositor dengan alpha 0.001 (<1/255), bukan menghapus layer via `visibility:hidden`. Batas perbandingan tetap 5/255. Chromium 159 sebelumnya mengubah rasterisasi teks composer saat layer tetangga dihapus.
+- ✅ CI run `48710356574` pada commit `47b14fa`: frontend (43 browser E2E), kedua backend Rust Windows/Linux (test + Clippy), Windows portable, dan native Linux (test, credential lifecycle, Clippy, audit, paket deb/AppImage) lulus.
+- ✅ Kontrol positif tambahan lokal sengaja menutupi composer dengan kotak 40×40; perbandingan mendeteksi 1.600 piksel dengan delta 233 pada kedua lebar. Kontrol ini memastikan perbaikan referensi tidak mengabaikan penghalang nyata.
+- ✅ `npm run check:frontend` lokal kembali lulus (95 Vitest, 32 Python, tiga test runner, format/lint/typecheck/build); dua tes panel beserta kontrol positif lulus di Chromium 158.
+- ✅ Job native Windows juga lulus, termasuk test, lifecycle credential, Clippy, audit dan build NSIS. Seluruh enam job run `48710356574` hijau.
+- ⏳ Kontrol positif terbaru perlu validasi CI setelah push. Smoke aplikasi terpasang Windows/Linux tetap belum dijalankan; hasil build bukan bukti smoke.
