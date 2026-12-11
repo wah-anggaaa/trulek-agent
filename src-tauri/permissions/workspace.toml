@@ -36,3 +36,8 @@ commands.allow = ["terminal_start", "terminal_list", "terminal_poll", "terminal_
 identifier = "activity-history"
 description = "Read/clear bounded operation metadata recorded by the backend. No renderer log append, arguments or credential access."
 commands.allow = ["get_activity", "clear_activity"]
+
+[[permission]]
+identifier = "project-read-approval"
+description = "Consume one backend-owned read request for a matching turn/session and active project capability. No renderer paths, writes or commands."
+commands.allow = ["decide_project_read"]

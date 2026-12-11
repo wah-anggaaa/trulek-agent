@@ -265,7 +265,7 @@ export function TurnActivity({
             live
           />
         )}
-        {!outcome && !job.text && !job.demoReadPath && !chat.stopRequested && (
+        {!outcome && !job.text && !job.demoReadPath && !job.readApproval && !chat.stopRequested && (
           <div className="history-turn-meta" role="status">
             <span className="chat-working" aria-hidden="true">
               <i />
@@ -273,6 +273,28 @@ export function TurnActivity({
               <i />
             </span>
             {t.streaming}
+          </div>
+        )}
+        {job.readApproval && !outcome && (
+          <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
+            <strong>{job.readApproval.path}</strong>
+            <p>{t.projectReadDisclosure}</p>
+            <div className="demo-tool-actions">
+              <button
+                className="secondary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(false)}
+              >
+                {t.projectReadDeny}
+              </button>
+              <button
+                className="primary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(true)}
+              >
+                {t.projectReadAllow}
+              </button>
+            </div>
           </div>
         )}
         {job.demoReadPath && !outcome && (

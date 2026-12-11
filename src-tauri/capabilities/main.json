@@ -10,6 +10,7 @@
     "credential-management",
     "shell-settings",
     "frontpage-native",
-    "activity-history"
+    "activity-history",
+    "project-read-approval"
   ]
 }

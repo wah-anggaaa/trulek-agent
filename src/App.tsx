@@ -103,6 +103,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     setPanelAnimated((old) => ({ ...old, [side]: true }))
   }
   const [draft, setDraft] = useState('')
+  const [readProject, setReadProject] = useState<string | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -143,7 +144,15 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             },
           }
         : undefined
-    if (await chat.start(sessions.selected.id, attachmentPrompt(text, files), reviewed)) {
+    const requestRead =
+      !reviewed &&
+      !!project &&
+      readProject === project.id &&
+      sessions.selected.projectId === project.id
+    setReadProject(null)
+    if (
+      await chat.start(sessions.selected.id, attachmentPrompt(text, files), reviewed, requestRead)
+    ) {
       setDraft((current) => (current === text ? '' : current))
       setProjectContext((current) =>
         current && files.some((sent) => sent.id === current.id) ? null : current,
@@ -359,6 +368,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     // if a directory changes between native validation and listing.
     request.current++
     setProjectContext(null)
+    setReadProject(null)
     setProject(next)
     setProjectlessSessions(false)
     markPanelAnimated('right')
@@ -760,6 +770,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 title={t.localDraft}
                 spellCheck={false}
               />
+              {bridge.environment === 'native' &&
+                bridge.decideProjectRead &&
+                project &&
+                sessions.selected?.projectId === project.id &&
+                !projectContext && (
+                  <label className="composer-privacy">
+                    <input
+                      type="checkbox"
+                      checked={readProject === project.id}
+                      disabled={chat.locked || busy}
+                      onChange={(event) => setReadProject(event.target.checked ? project.id : null)}
+                    />
+                    {t.projectReadOptIn}
+                  </label>
+                )}
               {contextFiles.length > 0 && (
                 <ul className="attachment-list" aria-label={t.attachedFiles}>
                   {contextFiles.map((f) => (

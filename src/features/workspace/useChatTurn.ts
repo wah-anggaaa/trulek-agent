@@ -4,6 +4,7 @@ import {
   errorCode,
   validInput,
   type Completion,
+  type ReadApproval,
   type DemoDiff,
   type DemoApplyResult,
   type DemoCheckResult,
@@ -21,6 +22,7 @@ type Job = {
   outcome: Completion | null
   acknowledged: boolean
   error: ErrorCode | null
+  readApproval?: ReadApproval
   demoReadPath?: string
   demoDiff?: DemoDiff
 }
@@ -51,6 +53,7 @@ export function useChatTurn(bridge: WorkspaceBridge) {
   const [discovery, setDiscovery] = useState(0)
   const [deciding, setDeciding] = useState(false)
   const decisionLock = useRef(false)
+  const decidedRead = useRef<string | null>(null)
   const [review, setReview] = useState<{
     turnId: string
     apply?: DemoApplyResult
@@ -121,6 +124,21 @@ export function useChatTurn(bridge: WorkspaceBridge) {
         if (!current.outcome) {
           const result = await bridge.pollTurn(current.ticket)
           if (!active) return
+          if (bridge.environment === 'native') {
+            const request = result.outcome ? undefined : result.readApproval
+            if (
+              request &&
+              (typeof request.requestId !== 'string' ||
+                !request.requestId ||
+                typeof request.projectId !== 'string' ||
+                !request.projectId ||
+                typeof request.path !== 'string' ||
+                !request.path ||
+                request.path.length > 4096)
+            )
+              throw { code: 'invalid_state' }
+            current.readApproval = request?.requestId === decidedRead.current ? undefined : request
+          }
           if (demo) {
             current.demoReadPath = result.outcome ? undefined : result.demoReadPath
             current.demoDiff = result.demoDiff
@@ -187,6 +205,7 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     sessionId: string,
     text: string,
     reviewed?: { draft: string; file: ReviewedProjectFile },
+    requestProjectRead = false,
   ): Promise<boolean> {
     if (
       admission.current ||
@@ -211,7 +230,9 @@ export function useChatTurn(bridge: WorkspaceBridge) {
       const ticket =
         reviewed && bridge.environment === 'native'
           ? await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
-          : await bridge.startTurn(sessionId, text)
+          : requestProjectRead && bridge.environment === 'native'
+            ? await bridge.startTurn(sessionId, text, undefined, true)
+            : await bridge.startTurn(sessionId, text)
       if (!isCurrent()) {
         void bridge.stopTurn(ticket).catch(() => {})
         return false
@@ -258,6 +279,35 @@ export function useChatTurn(bridge: WorkspaceBridge) {
   }
   async function decideRead(approve: boolean) {
     const current = latest.current
+    if (bridge.environment === 'native') {
+      if (
+        !current?.readApproval ||
+        current.readApproval.requestId === decidedRead.current ||
+        current.outcome ||
+        decisionLock.current ||
+        !bridge.decideProjectRead
+      )
+        return
+      decisionLock.current = true
+      setDeciding(true)
+      const requestId = current.readApproval.requestId
+      try {
+        await bridge.decideProjectRead(current.ticket, requestId, approve)
+        decidedRead.current = requestId
+        if (alive.current && latest.current && same(latest.current.ticket, current.ticket)) {
+          latest.current = { ...latest.current, readApproval: undefined }
+          setJob(latest.current)
+          setStopError(null)
+        }
+      } catch (cause) {
+        if (alive.current && latest.current && same(latest.current.ticket, current.ticket))
+          setStopError(errorCode(cause))
+      } finally {
+        decisionLock.current = false
+        if (alive.current) setDeciding(false)
+      }
+      return
+    }
     if (
       !demo ||
       !bridge.decideDemoRead ||

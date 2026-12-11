@@ -564,11 +564,21 @@ async fn start_turn(
     session_id: String,
     text: String,
     project_file: Option<ReviewedProjectFile>,
+    request_project_read: Option<bool>,
 ) -> Result<TurnTicket> {
     recorded(
         app.clone(),
         crate::activity::Operation::StartTurn,
         async move {
+            let request_read = request_project_read.unwrap_or(false);
+            if request_read && project_file.is_some() {
+                return Err(AppError::new("invalid_request"));
+            }
+            let roots = if request_read {
+                Some(task(app.clone(), |s| Ok(s.roots.clone())).await?)
+            } else {
+                None
+            };
             let text = if let Some(reviewed) = project_file {
                 if uuid::Uuid::parse_str(&session_id).is_err() {
                     return Err(AppError::new("invalid_request"));
@@ -585,13 +595,39 @@ async fn start_turn(
             } else {
                 text
             };
-            chat_task(app, move |c| {
-                c.start(&session_id, &text, std::time::Duration::from_secs(120))
+            chat_task(app, move |c| match roots {
+                Some(roots) => c.start_read(
+                    &session_id,
+                    &text,
+                    std::time::Duration::from_secs(120),
+                    roots,
+                ),
+                None => c.start(&session_id, &text, std::time::Duration::from_secs(120)),
             })
             .await
         }
         .await,
     )
+    .await
+}
+#[tauri::command]
+async fn decide_project_read(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    request_id: String,
+    approve: bool,
+) -> Result<()> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    // Revalidate the capability and consume consent under the SAME Service
+    // lock as activation. No filesystem/keychain/provider I/O under this lock.
+    task(app, move |s| {
+        chat.decide_read(&session_id, &turn_id, &request_id, approve, &s.roots)
+    })
     .await
 }
 #[tauri::command]
@@ -724,6 +760,7 @@ pub fn run() {
             fetch_provider_models,
             pending_turns,
             start_turn,
+            decide_project_read,
             stop_turn,
             poll_turn,
             acknowledge_turn

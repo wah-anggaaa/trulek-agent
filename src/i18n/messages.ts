@@ -23,6 +23,12 @@ const id = {
   changeHint:
     'Status Git dan diff tracked terhadap HEAD. File untracked hanya tampil di status; kontennya dapat dibuka lewat Berkas. Tidak ada staging, commit, atau pengubahan file.',
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
+  projectReadOptIn: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+  projectReadWaiting: 'Persetujuan baca file proyek',
+  projectReadDisclosure:
+    'Belum dibaca. Setujui untuk membaca maksimal 16 KiB dari file ini dan mengirim isinya ke provider yang dikonfigurasi. File biasa pun dapat memuat rahasia. Tidak mengizinkan tulis atau command.',
+  projectReadAllow: 'Baca dan kirim ke provider',
+  projectReadDeny: 'Tolak baca',
   previewPort: 'Port dev server lokal',
   previewOpen: 'Buka preview aplikasi',
   previewHint:
@@ -368,6 +374,12 @@ const en: Record<MessageKey, string> = {
   changeHint:
     'Git status and tracked diff against HEAD. Untracked files appear in status only; open their content through Files. No staging, commits, or file changes.',
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
+  projectReadOptIn: 'Allow AI to request one project file for this task',
+  projectReadWaiting: 'Project file read approval',
+  projectReadDisclosure:
+    'Not read yet. Approve to read up to 16 KiB from this file and send its contents to the configured provider. Ordinary files can contain secrets too. Does not authorize writes or commands.',
+  projectReadAllow: 'Read and send to provider',
+  projectReadDeny: 'Deny read',
   previewPort: 'Local dev server port',
   previewOpen: 'Open app preview',
   previewHint:

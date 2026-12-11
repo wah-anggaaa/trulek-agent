@@ -33,6 +33,7 @@ fn main() {
             "fetch_provider_models",
             "pending_turns",
             "start_turn",
+            "decide_project_read",
             "stop_turn",
             "poll_turn",
             "acknowledge_turn",

@@ -599,6 +599,7 @@ pub mod service {
         handle: TurnHandle,
         events: mpsc::Receiver<Event>,
         outcome: Option<Completion>,
+        read: Option<Arc<super::super::read_agent::ReadAccess>>,
     }
     impl Pending {
         fn refresh(&mut self) {
@@ -621,6 +622,8 @@ pub mod service {
     pub struct Poll {
         pub events: Vec<Event>,
         pub outcome: Option<Completion>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub read_approval: Option<super::super::read_agent::ReadApproval>,
     }
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -830,6 +833,27 @@ pub mod service {
             )
         }
         pub fn start(&self, session_id: &str, text: &str, timeout: Duration) -> Result<TurnTicket> {
+            self.start_inner(session_id, text, timeout, None)
+        }
+        pub fn start_read(
+            &self,
+            session_id: &str,
+            text: &str,
+            timeout: Duration,
+            roots: Arc<std::collections::HashMap<String, crate::workspace::Workspace>>,
+        ) -> Result<TurnTicket> {
+            valid_id(session_id)?;
+            let session = Storage::open(&self.runtime.inner.path)?.session(session_id)?;
+            let read = super::super::read_agent::ReadAccess::new(session, roots)?;
+            self.start_inner(session_id, text, timeout, Some(read))
+        }
+        fn start_inner(
+            &self,
+            session_id: &str,
+            text: &str,
+            timeout: Duration,
+            read: Option<Arc<super::super::read_agent::ReadAccess>>,
+        ) -> Result<TurnTicket> {
             valid_id(session_id)?;
             if text.trim().is_empty()
                 || text.len() > MAX_INPUT_BYTES
@@ -862,6 +886,10 @@ pub mod service {
                 .factory
                 .build(lease)
                 .map_err(|e| AppError::new(e.code()))?;
+            let provider = match &read {
+                Some(access) => access.wrap(provider),
+                None => provider,
+            };
             let provider = Box::new(GuardedProvider {
                 provider,
                 epoch: state.epoch.clone(),
@@ -877,6 +905,7 @@ pub mod service {
                     handle,
                     events,
                     outcome: None,
+                    read,
                 },
             );
             Ok(ticket)
@@ -910,7 +939,41 @@ pub mod service {
             Ok(Poll {
                 events,
                 outcome: p.outcome.clone(),
+                read_approval: if p.outcome.is_none() {
+                    p.read
+                        .as_ref()
+                        .map(|read| read.pending())
+                        .transpose()?
+                        .flatten()
+                } else {
+                    None
+                },
             })
+        }
+        pub fn decide_read(
+            &self,
+            session_id: &str,
+            turn_id: &str,
+            request_id: &str,
+            approve: bool,
+            roots: &Arc<std::collections::HashMap<String, crate::workspace::Workspace>>,
+        ) -> Result<()> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            valid_id(request_id)?;
+            let mut pending = self.pending.try_lock().map_err(|_| AppError::new("busy"))?;
+            let p = pending
+                .get_mut(turn_id)
+                .filter(|p| p.handle.ticket.session_id == session_id)
+                .ok_or_else(|| AppError::new("not_found"))?;
+            p.refresh();
+            if p.outcome.is_some() {
+                return Err(AppError::new("not_found"));
+            }
+            p.read
+                .as_ref()
+                .ok_or_else(|| AppError::new("permission_denied"))?
+                .decide(roots, request_id, approve)
         }
         /// Ack only after actual result receipt,not merely terminal-event receipt.
         /// Explicitly discards any unread events;never releases a live worker.

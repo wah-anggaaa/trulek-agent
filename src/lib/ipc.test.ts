@@ -65,6 +65,19 @@ describe('IPC adapter contract (not native integration)', () => {
       ['pending_turns'],
     ])
   })
+  it('opts in explicitly and sends consent IDs, never a renderer-selected file path', async () => {
+    mocked.native = true
+    const bridge = await createBridge()
+    await bridge.startTurn('s1', 'Explain project', undefined, true)
+    await bridge.decideProjectRead!({ sessionId: 's1', turnId: 't1' }, 'request-1', true)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['start_turn', { sessionId: 's1', text: 'Explain project', requestProjectRead: true }],
+      [
+        'decide_project_read',
+        { sessionId: 's1', turnId: 't1', requestId: 'request-1', approve: true },
+      ],
+    ])
+  })
   it('preserves directory truncation and skipped-entry metadata', async () => {
     mocked.native = true
     const listing = { entries: [], truncated: true, skippedEntries: 3 }
