@@ -38,11 +38,16 @@ pub struct TextFile {
 /// All symlinks/reparse points are deliberately unavailable in this first slice.
 pub struct Workspace {
     dir: Dir,
+    // Canonical display path is retained for the Windows ReplaceFileW bridge;
+    // the capability handle remains authoritative for all validation/reads.
+    pub(crate) root: PathBuf,
 }
 impl Workspace {
     pub fn open(root: &Path) -> Result<Self> {
+        let root = std::fs::canonicalize(root)?;
         Ok(Self {
-            dir: Dir::open_ambient_dir(root, ambient_authority())?,
+            dir: Dir::open_ambient_dir(&root, ambient_authority())?,
+            root,
         })
     }
     fn checked(&self, path: &str, allow_empty: bool) -> Result<PathBuf> {

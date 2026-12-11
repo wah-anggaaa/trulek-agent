@@ -202,6 +202,37 @@ export type ChangePreflight = Pick<
   currentBytes: number
   proposedBytes: number
 }
+export type ApplyRequest = Pick<
+  ChangeReview,
+  'proposalId' | 'sessionId' | 'turnId' | 'projectId' | 'path'
+> & { requestId: string }
+export function validApplyRequest(value: unknown, review: ChangeReview): value is ApplyRequest {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['requestId', 'proposalId', 'sessionId', 'turnId', 'projectId'].every(
+      (key) =>
+        typeof row[key] === 'string' &&
+        (row[key] as string).length > 0 &&
+        (row[key] as string).length <= 64,
+    ) &&
+    row.proposalId === review.proposalId &&
+    row.sessionId === review.sessionId &&
+    row.turnId === review.turnId &&
+    row.projectId === review.projectId &&
+    row.path === review.path
+  )
+}
+export type ApplyResult = ApplyRequest & { applied: boolean }
+export function validApplyResult(value: unknown, request: ApplyRequest): value is ApplyResult {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['requestId', 'proposalId', 'sessionId', 'turnId', 'projectId', 'path'].every(
+      (key) => row[key] === request[key as keyof ApplyRequest],
+    ) && typeof row.applied === 'boolean'
+  )
+}
 export function validChangePreflight(
   value: unknown,
   review: ChangeReview,
@@ -344,6 +375,8 @@ export interface WorkspaceBridge {
     proposalId: string,
     accept: boolean,
   ): Promise<ChangeReview>
+  requestChangeApply?(ticket: TurnTicket, proposalId: string): Promise<ApplyRequest>
+  decideChangeApply?(request: ApplyRequest, approve: boolean): Promise<ApplyResult>
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>
   stopTurn(ticket: TurnTicket): Promise<boolean>
   acknowledgeTurn(ticket: TurnTicket): Promise<void>

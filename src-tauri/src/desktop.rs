@@ -19,7 +19,7 @@ use std::{
     collections::HashMap,
     path::Path,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -28,6 +28,8 @@ use tauri::Manager;
 struct Service {
     storage: Storage,
     roots: Arc<HashMap<String, Workspace>>,
+    root_generation: Arc<AtomicU64>,
+    shutting_down: Arc<AtomicBool>,
 }
 impl Service {
     fn workspace_snapshot(&self, project_id: &str) -> Result<Arc<HashMap<String, Workspace>>> {
@@ -44,6 +46,7 @@ struct AppState {
     initial_error: Option<&'static str>,
     picking: AtomicBool,
     previewing: AtomicBool,
+    shutting_down: Arc<AtomicBool>,
     terminals: Mutex<crate::terminal::Terminals>,
     workspace_jobs: crate::workspace_jobs::WorkspaceJobs,
 }
@@ -122,6 +125,7 @@ async fn activate(app: tauri::AppHandle, path: std::path::PathBuf) -> Result<Pro
             .unwrap_or(path);
         let project = service.storage.remember(name, path)?;
         service.roots = Arc::new(HashMap::from([(project.id.clone(), root)]));
+        service.root_generation.fetch_add(1, Ordering::AcqRel);
         Ok(project)
     })
     .await
@@ -689,6 +693,75 @@ async fn decide_change_review(
     .await
 }
 #[tauri::command]
+async fn request_change_apply(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    proposal_id: String,
+) -> Result<crate::chat::apply_authorization::ApplyRequest> {
+    let roots = task(app.clone(), |s| Ok(s.roots.clone())).await?;
+    chat_task(app, move |chat| {
+        chat.request_change_apply(&session_id, &turn_id, &proposal_id, &roots)
+    })
+    .await
+}
+#[tauri::command]
+async fn decide_change_apply(
+    app: tauri::AppHandle,
+    request: crate::chat::apply_authorization::ApplyRequest,
+    approve: bool,
+) -> Result<crate::chat::apply_authorization::ApplyResult> {
+    let request_result = request.clone();
+    let (roots, generation, expected_generation, shutting_down) = task(app.clone(), |s| {
+        Ok((
+            s.roots.clone(),
+            s.root_generation.clone(),
+            s.root_generation.load(Ordering::Acquire),
+            s.shutting_down.clone(),
+        ))
+    })
+    .await?;
+    if shutting_down.load(Ordering::Acquire) {
+        return Err(AppError::new("backend_closed"));
+    }
+    let decision_roots = roots.clone();
+    let candidate = chat_task(app.clone(), move |chat| {
+        chat.decide_change_apply(&request, approve, &decision_roots)
+    })
+    .await?;
+    let applied = if let Some(candidate) = candidate {
+        let generation_check = generation.clone();
+        let shutdown_check = shutting_down.clone();
+        if shutdown_check.load(Ordering::Acquire) {
+            return Err(AppError::new("backend_closed"));
+        }
+        filesystem_task(app.clone(), move || {
+            candidate.apply_guarded(&roots, || {
+                if generation_check.load(Ordering::Acquire) != expected_generation {
+                    return Err(AppError::new("outside_workspace"));
+                }
+                if shutdown_check.load(Ordering::Acquire) {
+                    return Err(AppError::new("backend_closed"));
+                }
+                Ok(())
+            })
+        })
+        .await?;
+        true
+    } else {
+        false
+    };
+    Ok(crate::chat::apply_authorization::ApplyResult {
+        request_id: request_result.request_id,
+        proposal_id: request_result.proposal_id,
+        session_id: request_result.session_id,
+        turn_id: request_result.turn_id,
+        project_id: request_result.project_id,
+        path: request_result.path,
+        applied,
+    })
+}
+#[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
     recorded(
         app.clone(),
@@ -746,6 +819,7 @@ fn private_data_dir(data: &Path) -> Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            let shutting_down = Arc::new(AtomicBool::new(false));
             // Keep the window available for a localized error if storage cannot initialize.
             // No reset, fallback DB or destructive schema downgrade.
             let initialized = (|| -> Result<(Service, Arc<NativeChat>)> {
@@ -767,6 +841,8 @@ pub fn run() {
                     Service {
                         storage,
                         roots: Arc::new(HashMap::new()),
+                        root_generation: Arc::new(AtomicU64::new(0)),
+                        shutting_down: shutting_down.clone(),
                     },
                     chat,
                 ))
@@ -781,6 +857,7 @@ pub fn run() {
                 initial_error,
                 picking: AtomicBool::new(false),
                 previewing: AtomicBool::new(false),
+                shutting_down,
                 terminals: Mutex::new(crate::terminal::Terminals::default()),
                 workspace_jobs: crate::workspace_jobs::WorkspaceJobs::default(),
             });
@@ -822,6 +899,8 @@ pub fn run() {
             get_change_review,
             preflight_change_review,
             decide_change_review,
+            request_change_apply,
+            decide_change_apply,
             stop_turn,
             poll_turn,
             acknowledge_turn
@@ -834,6 +913,7 @@ pub fn run() {
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
                 if let Some(state) = app.try_state::<AppState>() {
+                    state.shutting_down.store(true, Ordering::Release);
                     if let Ok(mut terminals) = state.terminals.lock() {
                         terminals.shutdown();
                     }
@@ -863,6 +943,8 @@ mod tests {
                 "old".into(),
                 Workspace::open(&old).unwrap(),
             )])),
+            root_generation: Arc::new(AtomicU64::new(0)),
+            shutting_down: Arc::new(AtomicBool::new(false)),
         }));
         let roots = service.lock().unwrap().workspace_snapshot("old").unwrap();
         let (release, wait) = std::sync::mpsc::channel();
@@ -879,6 +961,7 @@ mod tests {
                 "new".into(),
                 Workspace::open(&new).unwrap(),
             )]));
+            state.root_generation.fetch_add(1, Ordering::AcqRel);
             assert!(state.workspace_snapshot("old").is_err());
             assert!(state.workspace_snapshot("new").is_ok());
         }

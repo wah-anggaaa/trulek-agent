@@ -37,6 +37,8 @@ fn main() {
             "get_change_review",
             "preflight_change_review",
             "decide_change_review",
+            "request_change_apply",
+            "decide_change_apply",
             "stop_turn",
             "poll_turn",
             "acknowledge_turn",

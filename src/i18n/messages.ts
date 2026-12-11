@@ -42,6 +42,15 @@ const id = {
     'Keputusan review hanya sekali. Ini bukan izin menulis file. Cache maksimal empat proposal selama lima menit dan hilang saat aplikasi dimulai ulang.',
   changeReviewUncertain:
     'Hasil keputusan belum diketahui. Periksa status backend sebelum mencoba tindakan lain; keputusan tidak dikirim ulang otomatis.',
+  applyRequestButton: 'Minta izin Apply satu kali',
+  applyRequestDisclosure:
+    'Langkah ini belum menulis file. Setelah itu, konfirmasi kedua akan mengganti file asli. Snapshot dan file diperiksa ulang; izin berlaku paling lama satu menit.',
+  applyConfirm: 'Konfirmasi dan tulis file ini',
+  applyDeny: 'Batalkan izin Apply',
+  applySuccess: 'File berhasil diganti. Periksa perubahan di panel Git.',
+  applyDenied: 'Izin Apply ditolak. Tidak ada file yang ditulis.',
+  applyUncertain:
+    'Hasil Apply tidak diketahui. Jangan ulangi otomatis; periksa file dan panel Git sebelum mencoba lagi.',
   projectReviewOptIn: 'Minta usulan perubahan untuk review saja — tidak menulis file',
   projectReadOptIn: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
   projectReadWaiting: 'Persetujuan baca file proyek',
@@ -412,6 +421,15 @@ const en: Record<MessageKey, string> = {
     'One review decision only. This is not write permission. Up to four proposals are cached for five minutes and lost on application restart.',
   changeReviewUncertain:
     'Decision outcome is unknown. Check backend status before another action; decisions are never automatically resent.',
+  applyRequestButton: 'Request one-time Apply permission',
+  applyRequestDisclosure:
+    'This step does not write the file. A second confirmation replaces the original file. Snapshot and candidate are rechecked; permission expires within one minute.',
+  applyConfirm: 'Confirm and write this file',
+  applyDeny: 'Deny Apply permission',
+  applySuccess: 'File replaced. Review the change in the Git panel.',
+  applyDenied: 'Apply permission denied. No file was written.',
+  applyUncertain:
+    'Apply outcome is unknown. Do not retry automatically; inspect the file and Git panel first.',
   projectReviewOptIn: 'Request a change proposal for review only — no file writes',
   projectReadOptIn: 'Allow AI to request one project file for this task',
   projectReadWaiting: 'Project file read approval',

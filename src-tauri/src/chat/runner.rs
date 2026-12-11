@@ -1065,6 +1065,48 @@ pub mod service {
                 )?;
             Ok(result)
         }
+        pub fn request_change_apply(
+            &self,
+            session_id: &str,
+            turn_id: &str,
+            proposal_id: &str,
+            roots: &super::super::review_store::Roots,
+        ) -> Result<super::super::apply_authorization::ApplyRequest> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            valid_id(proposal_id)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            self.reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .request_apply(
+                    session_id,
+                    turn_id,
+                    proposal_id,
+                    roots,
+                    std::time::Instant::now(),
+                )
+        }
+        pub fn decide_change_apply(
+            &self,
+            request: &super::super::apply_authorization::ApplyRequest,
+            approve: bool,
+            roots: &super::super::review_store::Roots,
+        ) -> Result<Option<super::super::apply_authorization::AuthorizedCandidate>> {
+            valid_id(&request.session_id)?;
+            valid_id(&request.turn_id)?;
+            valid_id(&request.proposal_id)?;
+            valid_id(&request.request_id)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            self.reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .decide_apply(request, approve, roots, std::time::Instant::now())
+        }
         pub fn decide_change_review(
             &self,
             session_id: &str,

@@ -1,5 +1,5 @@
-//! Candidate-file primitive, deliberately WITHOUT commit/rename or desktop IPC.
-//! Not a sandbox against another process able to mutate the parent directory.
+//! Backend-only candidate staging and guarded single-file publication.
+//! Not a sandbox against another process mutating the parent path.
 use super::{blocked, validate_relative_path, TextFile, Workspace};
 use crate::error::{AppError, Result};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -8,18 +8,165 @@ use std::io::Write;
 
 const LIMIT: usize = 16 * 1024;
 
-/// Owns one flushed sibling candidate. Original file is NEVER replaced here.
+/// Owns one flushed sibling candidate. Publication requires a backend one-shot
+/// authorization; desktop IPC never accepts replacement bytes/path from renderer.
 /// Explicit discard reports cleanup errors; Drop only makes a best-effort attempt.
 /// Not serializable, clonable, or reconstructible from renderer/history data.
 pub struct StagedReplacement {
     parent: Dir,
     name: String,
+    #[cfg(unix)]
+    target: String,
+    before: String,
+    after: String,
+    #[cfg(windows)]
+    target_path: std::path::PathBuf,
+    #[cfg(windows)]
+    candidate_path: std::path::PathBuf,
+    #[cfg(unix)]
+    original_dev: u64,
+    #[cfg(unix)]
+    original_ino: u64,
+    #[cfg(unix)]
+    original_mode: u32,
+    #[cfg(unix)]
+    original_uid: u32,
+    #[cfg(unix)]
+    original_gid: u32,
     file: Option<File>,
     removed: bool,
 }
 impl StagedReplacement {
     pub fn discard(mut self) -> Result<()> {
         self.cleanup()
+    }
+
+    /// Publish one staged regular file. Linux renames through the pinned parent
+    /// handle; Windows uses ReplaceFileW to preserve target security metadata.
+    /// Neither is external-writer CAS or a crash-recovery journal. Permission /
+    /// ACL metadata has platform-specific limitations documented in the product
+    /// docs; a successful return means visible, not necessarily crash-durable.
+    pub(crate) fn publish_guarded(
+        mut self,
+        before_publish: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        #[cfg(windows)]
+        {
+            let pinned = Workspace {
+                dir: self.parent.try_clone()?,
+                root: self.target_path.parent().unwrap().to_path_buf(),
+            };
+            if pinned
+                .read_bounded(
+                    self.target_path
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .ok_or_else(|| AppError::new("invalid_path"))?,
+                    LIMIT as u64,
+                )?
+                .content
+                != self.before
+            {
+                return Err(AppError::new("file_changed"));
+            }
+            if pinned
+                .read_bounded(
+                    self.candidate_path
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .ok_or_else(|| AppError::new("invalid_path"))?,
+                    LIMIT as u64,
+                )?
+                .content
+                != self.after
+            {
+                return Err(AppError::new("file_changed"));
+            }
+            self.file.take();
+            before_publish()?;
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+            let target: Vec<u16> = self
+                .target_path
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let candidate: Vec<u16> = self
+                .candidate_path
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let replaced = unsafe {
+                ReplaceFileW(
+                    target.as_ptr(),
+                    candidate.as_ptr(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if replaced == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            self.removed = true;
+            Ok(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = &mut self;
+            Err(AppError::new("invalid_state"))
+        }
+        #[cfg(unix)]
+        {
+            let pinned = Workspace {
+                dir: self.parent.try_clone()?,
+                root: std::path::PathBuf::new(),
+            };
+            let metadata = pinned.dir.symlink_metadata(&self.target)?;
+            if blocked(&metadata) || !metadata.is_file() {
+                return Err(AppError::new("file_changed"));
+            }
+            use cap_std::fs::MetadataExt;
+            if metadata.dev() != self.original_dev || metadata.ino() != self.original_ino {
+                return Err(AppError::new("file_changed"));
+            }
+            // Keep the candidate private while staged. Require same ownership;
+            // restore ordinary permission bits through its pinned handle after
+            // the atomic rename. ACL/xattrs are not yet preserved.
+            let candidate_metadata = self.file.as_ref().unwrap().metadata()?;
+            if metadata.mode() & 0o777 != self.original_mode
+                || metadata.uid() != self.original_uid
+                || metadata.gid() != self.original_gid
+                || candidate_metadata.uid() != self.original_uid
+                || candidate_metadata.gid() != self.original_gid
+            {
+                return Err(AppError::new("invalid_state"));
+            }
+            if pinned.read_bounded(&self.target, LIMIT as u64)?.content != self.before {
+                return Err(AppError::new("file_changed"));
+            }
+            if pinned.read_bounded(&self.name, LIMIT as u64)?.content != self.after {
+                return Err(AppError::new("file_changed"));
+            }
+            // All bytes were flushed at staging time. Unix permits renaming an
+            // open file; retain the handle to restore mode without re-resolving
+            // the target path after publication.
+            before_publish()?;
+            self.parent.rename(&self.name, &self.parent, &self.target)?;
+            self.removed = true;
+            use cap_std::fs::PermissionsExt;
+            self.file
+                .as_ref()
+                .unwrap()
+                .set_permissions(cap_std::fs::Permissions::from_mode(self.original_mode))?;
+            self.file.as_ref().unwrap().sync_all()?;
+            Ok(())
+        }
     }
     fn cleanup(&mut self) -> Result<()> {
         // Windows requires closing our own handle before removing the file.
@@ -39,7 +186,7 @@ impl Drop for StagedReplacement {
 
 impl Workspace {
     /// Backend primitive only. Caller must supply a validated backend snapshot,
-    /// not renderer replacement bytes. There is no publication/commit operation.
+    /// not renderer replacement bytes. This does not grant publication authority.
     pub(crate) fn stage_replacement(
         &self,
         snapshot: &TextFile,
@@ -81,12 +228,37 @@ impl Workspace {
         let leaf = components[components.len() - 1];
         let pinned = Workspace {
             dir: parent.try_clone()?,
+            root: self.root.clone(),
         };
         let current = pinned.read_bounded(leaf, LIMIT as u64)?;
+        #[cfg(unix)]
+        let (original_mode, original_dev, original_ino, original_uid, original_gid) = {
+            use cap_std::fs::MetadataExt;
+            let metadata = pinned.dir.symlink_metadata(leaf)?;
+            if blocked(&metadata) || !metadata.is_file() {
+                return Err(AppError::new("file_changed"));
+            }
+            (
+                metadata.mode() & 0o777,
+                metadata.dev(),
+                metadata.ino(),
+                metadata.uid(),
+                metadata.gid(),
+            )
+        };
         if current.content != snapshot.content {
             return Err(AppError::new("file_changed"));
         }
         let name = format!(".trulek-candidate-{}.tmp", uuid::Uuid::new_v4());
+        #[cfg(windows)]
+        let (target_path, candidate_path) = {
+            let target_path = self.root.join(&snapshot.path);
+            let candidate_path = target_path
+                .parent()
+                .ok_or_else(|| AppError::new("invalid_path"))?
+                .join(&name);
+            (target_path, candidate_path)
+        };
         let mut options = OpenOptions::new();
         options
             .write(true)
@@ -101,13 +273,31 @@ impl Workspace {
         let mut staged = StagedReplacement {
             parent,
             name,
+            #[cfg(unix)]
+            target: leaf.to_owned(),
+            before: snapshot.content.clone(),
+            after: proposed.to_owned(),
+            #[cfg(windows)]
+            target_path,
+            #[cfg(windows)]
+            candidate_path,
+            #[cfg(unix)]
+            original_dev,
+            #[cfg(unix)]
+            original_ino,
+            #[cfg(unix)]
+            original_mode,
+            #[cfg(unix)]
+            original_uid,
+            #[cfg(unix)]
+            original_gid,
             file: Some(file),
             removed: false,
         };
         // RAII also cleans up after a partial write, sync failure, or panic.
         write(staged.file.as_mut().unwrap(), proposed.as_bytes())?;
         // Detect ordinary edits while staging. Still NOT atomic compare-and-swap:
-        // a concurrent writer can act after this check. No commit API is exposed.
+        // a concurrent writer can act after this check and before publish.
         if pinned.read_bounded(leaf, LIMIT as u64)?.content != snapshot.content {
             return Err(AppError::new("file_changed"));
         }
@@ -156,6 +346,138 @@ mod tests {
         assert_eq!(entries(&temp), 1);
         assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
     }
+    #[cfg(unix)]
+    #[test]
+    fn publish_rechecks_snapshot_and_replaces_target_with_flushed_candidate() {
+        use std::os::unix::fs::PermissionsExt;
+        let (temp, workspace, snapshot) = fixture();
+        fs::set_permissions(
+            temp.path().join("src/a.txt"),
+            fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        let original_mode = fs::metadata(temp.path().join("src/a.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
+        assert_eq!(entries(&temp), 2);
+        staged.publish_guarded(|| Ok(())).unwrap();
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "new\n");
+        assert_eq!(
+            fs::metadata(temp.path().join("src/a.txt"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o7777,
+            original_mode
+        );
+
+        let snapshot = workspace.read("src/a.txt").unwrap();
+        let staged = workspace.stage_replacement(&snapshot, "next\n").unwrap();
+        fs::write(temp.path().join("src/a.txt"), "external\n").unwrap();
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "file_changed"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "external\n");
+
+        let snapshot = workspace.read("src/a.txt").unwrap();
+        let staged = workspace.stage_replacement(&snapshot, "later\n").unwrap();
+        fs::write(temp.path().join("src/replacement"), "external\n").unwrap();
+        fs::set_permissions(
+            temp.path().join("src/replacement"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        fs::rename(
+            temp.path().join("src/replacement"),
+            temp.path().join("src/a.txt"),
+        )
+        .unwrap();
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "file_changed"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "external\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_detects_modified_candidate_bytes() {
+        use std::os::unix::fs::PermissionsExt;
+        let (temp, workspace, snapshot) = fixture();
+        fs::set_permissions(
+            temp.path().join("src/a.txt"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
+        fs::write(temp.path().join("src").join(&staged.name), "tampered\n").unwrap();
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "file_changed"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_restores_common_permission_modes_after_private_staging() {
+        use std::os::unix::fs::PermissionsExt;
+        let (temp, workspace, snapshot) = fixture();
+        let target = temp.path().join("src/a.txt");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
+        workspace
+            .stage_replacement(&snapshot, "new\n")
+            .unwrap()
+            .publish_guarded(|| Ok(()))
+            .unwrap();
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "new\n");
+        assert_eq!(
+            fs::metadata(target).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn publish_uses_replace_file_and_rechecks_drift() {
+        let (temp, workspace, snapshot) = fixture();
+        let target = temp.path().join("src/a.txt");
+        let attributes_before = {
+            use std::os::windows::fs::MetadataExt;
+            fs::metadata(&target).unwrap().file_attributes()
+        };
+        workspace
+            .stage_replacement(&snapshot, "new\n")
+            .unwrap()
+            .publish_guarded(|| Ok(()))
+            .unwrap();
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "new\n");
+        let attributes_after = {
+            use std::os::windows::fs::MetadataExt;
+            fs::metadata(&target).unwrap().file_attributes()
+        };
+        assert_eq!(attributes_after, attributes_before);
+
+        let snapshot = workspace.read("src/a.txt").unwrap();
+        let staged = workspace.stage_replacement(&snapshot, "later\n").unwrap();
+        fs::write(&target, "external\n").unwrap();
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "file_changed"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "external\n");
+    }
+
     #[test]
     fn partial_write_and_flush_errors_remove_candidate() {
         let (temp, workspace, snapshot) = fixture();

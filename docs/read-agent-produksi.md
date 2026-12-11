@@ -11,7 +11,7 @@ Status: implementasi opt-in tersedia di jalur native; verifikasi CI dan provider
 5. **Baca dan kirim ke provider** menyetujui satu pembacaan file tersebut (maksimal 16 KiB). Isinya dikirim ke provider yang telah dikonfigurasi, sebagai data tidak tepercaya, untuk menghasilkan jawaban. File sumber biasa juga dapat berisi rahasia: tinjau path dan kebijakan data provider sebelum menyetujui.
 6. **Tolak baca** membatalkan turn. Stop juga membatalkan pekerjaan; timeout total termasuk waktu menunggu keputusan adalah 120 detik.
 
-Jika model menjawab langsung, tidak ada file dibaca. Jika model tidak mematuhi format perencanaan, tidak ada fallback yang mengeksekusi teks bebas. JSON yang bukan permintaan `read_file` ditampilkan sebagai jawaban biasa; permintaan `read_file` yang invalid ditolak. Tidak ada directory listing otomatis, pencarian banyak file, edit, Apply, Check atau command.
+Jika model menjawab langsung, tidak ada file dibaca. Jika model tidak mematuhi format perencanaan, tidak ada fallback yang mengeksekusi teks bebas. JSON yang bukan permintaan `read_file` ditampilkan sebagai jawaban biasa; permintaan `read_file` yang invalid ditolak. Tidak ada directory listing otomatis, pencarian banyak file, edit bebas dari output model, Check atau command. Apply hanya berjalan melalui consent UI/backend terpisah.
 
 ## Protokol dan batas
 
@@ -43,7 +43,7 @@ Lihat hasil aktual di [rencana produksi](rencana-coding-agent-produksi.md). Smok
 
 Setelah mencentang opsi read, tersedia opsi kedua **Minta usulan perubahan untuk review saja — tidak menulis file**. Keduanya default mati dan kembali mati setelah percobaan Send. Persetujuan baca tetap diwajibkan; kartu approval dari backend juga memperingatkan bahwa salinan asli dan usulan akan tersimpan sebagai teks di riwayat lokal.
 
-Jalur native menggunakan `start_turn(requestProjectRead=true, requestChangeReview=true)`. Flag review tanpa read ditolak; tidak dapat digabung dengan lampiran file proyek yang sudah direview lewat jalur Send lama. Sesi/proyek/capability dan consent yang sama tetap berlaku. Tidak ada command IPC tulis baru.
+Jalur native menggunakan `start_turn(requestProjectRead=true, requestChangeReview=true)`. Flag review tanpa read ditolak; tidak dapat digabung dengan lampiran file proyek yang sudah direview lewat jalur Send lama. Sesi/proyek/capability dan consent yang sama tetap berlaku. Apply kini memiliki dua command IPC main-only terpisah dengan izin khusus; remote preview tidak diberi capability tersebut.
 
 Sesudah read disetujui, respons kedua model harus berupa JSON dengan tepat `before` dan `after`, maksimum 8.192 byte. `before` wajib nonkosong, cocok persis dan hanya muncul satu kali pada snapshot asli; `after` wajib berbeda dan lolos batas karakter/ukuran. Model tidak boleh memilih path/root atau menambahkan field lain. Respons biasa/markdown yang tidak mengikuti format menghasilkan kegagalan aman, bukan klaim proposal sukses.
 
@@ -51,7 +51,9 @@ Backend membangun hasil perubahan dalam memori, membaca ulang **file yang sama**
 
 Respons proposal dibuffer sebelum ditampilkan; JSON mentah tidak dialirkan sebagai proposal parsial. Histori menyimpan teks perbandingan seperti jawaban chat lain, termasuk salinan isi file asli. Snapshot/generasi dapat berubah setelah pemeriksaan: hasil ini hanya bukti review atas snapshot saat itu, bukan jaminan file masih identik selamanya.
 
-**Apply belum tersedia.** Objek proposal backend bersifat sementara selama pembentukan jawaban; teks dalam history bukan token persetujuan, bukan proposal backend yang dapat diajukan kembali, dan bukan wewenang menulis. Implementasi Apply berikutnya membutuhkan penyimpanan/binding proposal backend, review/consent terpisah, revalidasi drift dan mekanisme tulis aman lintas OS. Tidak boleh menambahkan tombol yang mengeksekusi teks diff ini langsung.
+**Apply kini tersedia sebagai alur satu-file eksperimental:** hanya proposal backend yang masih resident dan berstatus accepted, memerlukan preflight baca-saja, request izin pendek, lalu konfirmasi tulis kedua. Backend mengabaikan path/bytes renderer, memeriksa snapshot dan kandidat, menggunakan satu kali token backend serta memeriksa generasi proyek/shutdown sebelum publish. Windows memakai `ReplaceFileW`; Linux memakai sibling rename dan memulihkan permission bits biasa. Tidak ada apply dari teks history, tidak ada batch edit, command execution, atau operasi provider.
+
+Batas penting sebelum rilis umum: tidak ada CAS terhadap proses eksternal yang memutasi parent path, belum ada journal/pemulihan crash/durable directory sync, ACL/xattr Unix belum dipertahankan penuh, dan respons hilang setelah publish tetap memerlukan inspeksi manual. UI tidak pernah retry otomatis. Uji CI/build bukan installed smoke.
 
 ## Tahap 3b — keputusan review tersimpan (belum Apply)
 
@@ -70,9 +72,9 @@ Respons proposal dibuffer sebelum ditampilkan; JSON mentah tidak dialirkan sebag
   bukti keberadaan proposal atau otorisasi. Restart menampilkan proposal tidak tersedia.
 
 **Batas keamanan:** accepted berarti keputusan review saja, **bukan izin Apply**.
-Tidak ada IPC penulisan file baru, eksekusi command, atau token Apply persisten.
-Generasi root yang sama juga bukan bukti snapshot file masih sama. Safe Apply tetap
-memerlukan izin terpisah, validasi ulang drift, dan desain atomic-write lintas platform.
+Perintah review sendiri tidak menulis file; Apply memakai dua command main-only dan token
+sekali pakai terpisah. Tidak ada eksekusi command atau token Apply persisten. Generasi root
+yang sama juga bukan bukti snapshot file masih sama; executor Apply memeriksa ulang snapshot.
 Cache menyimpan salinan data file di memori sampai TTL/eviction/drop; riwayat perbandingan
 lokal mengikuti disclosure tahap 3a.
 
@@ -109,9 +111,10 @@ atau readback dimulai. Hasil terlambat dari kartu yang sudah dilepas tidak mengu
 
 **Penting:** hasil sukses hanya observasi pada saat file dibaca, bukan CAS, reservasi,
 izin Apply, atau jaminan file tidak berubah sesudahnya. TTL dan pergantian root tetap dapat
-terjadi setelah respons. Tidak ada penulisan file, command, maupun tombol Apply produksi.
-Safe Apply belum selesai. Pemeriksaan ini boleh diulang eksplisit; tidak memperpanjang TTL
-proposal, mengubah keputusan accepted, atau menciptakan izin baru.
+terjadi setelah respons. Preflight ini sendiri tidak menulis dan tidak menciptakan izin.
+Apply yang terpisah memeriksa ulang snapshot saat staging/publish. Preflight boleh diulang
+eksplisit; tidak memperpanjang TTL proposal, mengubah keputusan accepted, atau menciptakan
+izin Apply.
 
 Validasi lokal: ✅ 124 Vitest, 35 Python/ACL, enam check-runner, format/lint/typecheck/build,
 dan 46 browser regression. Tes kartu/IPC menggunakan bridge injeksi (bukan installed smoke).
@@ -124,10 +127,10 @@ Linux/Windows, serta paket DEB/AppImage/NSIS. Ini bukan installed/provider smoke
 
 ## Fondasi penulisan — staging kandidat tanpa commit/IPC
 
-✅ `ReviewProposal::stage_candidate` menyediakan primitive backend untuk membuat kandidat
-sibling dari snapshot/usulan backend tervalidasi. **Tidak dipanggil desktop, coordinator,
-provider, atau renderer** dan tidak mengubah perilaku tombol review/preflight. Tidak ada
-IPC baru, grant Apply, rename, atau penggantian file asli.
+✅ `ReviewProposal::stage_candidate` membuat kandidat sibling dari snapshot/usulan backend
+tervalidasi. `StagedReplacement::publish_guarded` dipanggil hanya dari executor Apply
+backend setelah consent terpisah; path dan bytes tidak datang dari renderer. Review/preflight
+tetap read-only dan tidak memanggil publish.
 
 Primitive ini:
 
@@ -135,8 +138,8 @@ Primitive ini:
 - Memegang capability direktori induk yang dibuka komponen-per-komponen tanpa mengikuti
   symlink; menolak symlink/reparse yang terdeteksi sebelum membuka komponen.
 - Membuat `.trulek-candidate-<UUID>.tmp` sibling dengan `create_new`/no-follow, tanpa
-  menimpa file yang sudah ada. Unix meminta mode `0600`; Windows mewarisi ACL parent.
-  Ini bukan jaminan kerahasiaan pada parent dengan ACL yang terlalu luas.
+  menimpa file yang sudah ada. File kandidat tetap bermode `0600` di Unix; Windows mewarisi
+  ACL parent. Ini bukan jaminan kerahasiaan pada parent dengan ACL yang terlalu luas.
 - Menulis seluruh kandidat dan `sync_all` sebelum mengembalikan handle non-serializable,
   kemudian membaca ulang snapshot untuk mendeteksi edit biasa selama staging.
 - Menghapus kandidat pada discard eksplisit (error cleanup dilaporkan), Drop, partial write,
@@ -146,11 +149,22 @@ Primitive ini:
 Batas yang belum diselesaikan: file kandidat dapat tertinggal bila proses crash/abort atau
 cleanup gagal. Belum ada auto-scan/delete startup (jangan menghapus file berdasarkan pola
 nama saja). Nama acak dan handle parent bukan isolasi terhadap proses lain yang dapat
-memutasi direktori induk; snapshot check terakhir tetap bukan CAS. Metadata file asli
-belum disalin ke kandidat karena belum ada commit. Hardlink asli tetap tidak dimutasi
-oleh staging, tetapi kebijakan hardlink untuk commit belum tersedia. Flush kandidat bukan
-bukti durability penggantian target/direktori. Primitive ini **tidak boleh dihubungkan ke
-Apply produksi** sebelum izin, commit concurrency, metadata dan recovery memenuhi kontrak.
+memutasi direktori induk; pemeriksaan ulang snapshot sebelum `publish` bukan CAS dan penulis
+lain masih dapat berlomba antara pemeriksaan dan rename. Pada Unix, identitas device/inode
+target diperiksa untuk mendeteksi penggantian inode yang terjadi lebih awal; ini tidak menutup
+race terakhir. Byte kandidat juga diperiksa ulang sebelum rename. `publish` berarti rename
+berhasil terlihat, bukan bukti directory-entry crash durability; error sekitar operasi
+filesystem belum dipetakan ke recovery journal/hasil tidak pasti. Pada Unix publish mensyaratkan UID/GID kandidat dan target sama, lalu mengembalikan bit
+permission biasa setelah rename; bit khusus setuid/setgid tidak dipertahankan. ACL POSIX,
+xattr dan timestamps belum dipertahankan; setelah crash di antara rename dan chmod hasil
+mungkin sudah terpasang dengan mode privat `0600`. Windows memakai `ReplaceFileW` untuk meminta OS mempertahankan ACL/
+security descriptor target; CI memeriksa konten dan attributes dasar, bukan ACL custom atau
+race terhadap penggantian parent path. Target/kandidat dibaca ulang lewat directory
+capability, tetapi publikasi Windows tetap memakai absolute path canonical yang dapat
+berlomba dengan mutasi parent oleh proses eksternal. Hardlink target terputus dari inode
+lama setelah rename, bukan dimutasi in-place. Primitive ini **tidak boleh dihubungkan ke Apply
+produksi** sebelum kontrak konkurensi lintas proses, metadata, hasil tidak pasti, recovery
+dan uji power-loss memenuhi persyaratan.
 
 ✅ Pengujian ditambahkan untuk kandidat valid, discard/Drop, mode Unix, partial write dan
 error injeksi, unwind, error cleanup eksplisit, drift sebelum/selama staging, input invalid/
@@ -163,3 +177,38 @@ bukti safe Apply, pengujian power-loss/disk-full nyata, atau aplikasi terpasang.
 seluruh enam job sukses: frontend termasuk browser regression, Rust headless Linux/Windows,
 Windows recovery runner, serta native Linux/Windows tests/Clippy/audit dan bundles
 DEB/AppImage/NSIS. Bukan installed/provider smoke atau pembuktian commit/write produksi.
+
+## Fondasi izin Apply terpisah — internal, belum IPC/commit
+
+✅ Backend `ReviewStore` kini menyediakan lifecycle request/decision terpisah dari
+`ReviewStatus::Accepted`. Maksimal satu request Apply per proposal resident, UUID baru,
+terikat session/turn/proposal serta capability root. Request berulang yang masih pending
+mengembalikan ID sama tanpa memperpanjang masa berlaku. Masa berlaku maksimal 60 detik,
+tidak melewati TTL proposal. Denial, keputusan berhasil, atau request kedaluwarsa tidak
+dapat diterbitkan ulang untuk proposal yang sama; diperlukan proposal/review baru.
+
+✅ Approval menghasilkan `AuthorizedCandidate`, capability in-memory non-Clone dan
+non-Serialize yang hanya dapat dikonstruksi oleh backend. Ia memegang proposal/snapshot
+asli, bukan konten/path request renderer. Menerima review atau preflight tidak dapat
+membangun capability ini. Denial tetap dapat dikonsumsi setelah perpindahan root; approval
+hanya untuk generasi capability root yang cocok.
+
+✅ Capability dikonsumsi sebelum operasi staging, termasuk jika staging gagal atau hasil
+hilang. `stage(self, ...)` memeriksa waktu/residensi/root, membaca ulang snapshot penuh lewat
+primitive staging yang ada, lalu memeriksa waktu/residensi lagi. Eviction, prune expiry atau
+drop ReviewStore mencabut capability yang sudah dilepas dari cache. Bila izin habis setelah
+staging, kandidat di-Drop (cleanup best-effort), bukan diteruskan sebagai sukses.
+
+✅ Lifecycle ini kini terhubung ke coordinator, bounded filesystem worker dan dua command
+IPC berizin main-only: request izin lalu keputusan tulis terpisah. Sebelum publish, worker
+memeriksa residensi/TTL proposal, root capability, generasi aktivasi proyek dan shutdown lewat
+atomic guard tanpa menahan Service lock selama I/O. UI menuntut preflight dan konfirmasi kedua;
+response hilang tidak diulang otomatis.
+
+Primitive `publish_guarded` tetap bukan CAS terhadap process lain, bukan jaminan durability,
+ACL/xattr preservation penuh atau recovery. Build/CI tidak membuktikan installed smoke.
+
+✅ Tes ditambahkan untuk request hanya setelah accepted, ID scoping, approval terpisah,
+replay/denial, TTL pendek/tidak diperpanjang, TTL proposal, root-generation change, drift
+file, eviction/drop store, dan cleanup bila expiry terjadi selama staging. Pengujian memakai
+clock terkontrol dan workspace sintetis; bukan UI consent atau installed/provider smoke.

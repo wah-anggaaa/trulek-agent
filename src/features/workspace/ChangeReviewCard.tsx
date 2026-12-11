@@ -4,6 +4,9 @@ import {
   errorCode,
   validChangeReview,
   validChangePreflight,
+  validApplyRequest,
+  validApplyResult,
+  type ApplyRequest,
   type ChangeReview,
   type ErrorCode,
   type Locale,
@@ -30,6 +33,10 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [checked, setChecked] = useState(false)
+  const [applyRequest, setApplyRequest] = useState<ApplyRequest | null>(null)
+  const [applied, setApplied] = useState(false)
+  const [applyDenied, setApplyDenied] = useState(false)
+  const [applyUncertain, setApplyUncertain] = useState(false)
   const [error, setError] = useState<ErrorCode | null>(null)
   const lock = useRef(false)
   const alive = useRef(false)
@@ -114,6 +121,57 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
       if (alive.current) setBusy(false)
     }
   }
+  async function requestApply() {
+    if (
+      !value ||
+      value.status !== 'accepted' ||
+      !checked ||
+      !ready ||
+      lock.current ||
+      !bridge.requestChangeApply
+    )
+      return
+    lock.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await bridge.requestChangeApply(ticket, value.proposalId)
+      if (!validApplyRequest(result, value)) throw { code: 'invalid_state' }
+      if (alive.current) setApplyRequest(result)
+    } catch (cause) {
+      if (alive.current) setError(errorCode(cause))
+    } finally {
+      lock.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+  async function decideApply(approve: boolean) {
+    if (!applyRequest || lock.current || !ready || applyUncertain || !bridge.decideChangeApply)
+      return
+    lock.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await bridge.decideChangeApply(applyRequest, approve)
+      if (!validApplyResult(result, applyRequest) || result.applied !== approve)
+        throw { code: 'invalid_state' }
+      if (alive.current) {
+        if (approve) setApplied(true)
+        else setApplyDenied(true)
+        setApplyRequest(null)
+      }
+    } catch (cause) {
+      // The one-shot authorization may have been consumed before a lost reply.
+      // Never replay; ask the user to inspect the target and Git diff.
+      if (alive.current) {
+        setApplyUncertain(true)
+        setError(errorCode(cause))
+      }
+    } finally {
+      lock.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
   return (
     <section className="demo-tool-card" aria-label={t.changeReviewTitle}>
       <h3>{t.changeReviewTitle}</h3>
@@ -163,6 +221,45 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
           {checked && <p role="status">{t.changePreflightMatched}</p>}
         </>
       )}
+      {value?.status === 'accepted' &&
+        checked &&
+        !applyRequest &&
+        !applied &&
+        !applyDenied &&
+        !applyUncertain &&
+        bridge.requestChangeApply && (
+          <>
+            <p>{t.applyRequestDisclosure}</p>
+            <button
+              className="secondary-button"
+              disabled={busy || !ready}
+              onClick={() => void requestApply()}
+            >
+              {t.applyRequestButton}
+            </button>
+          </>
+        )}
+      {applyRequest && !applied && !applyDenied && !applyUncertain && (
+        <div className="demo-tool-actions">
+          <button
+            className="secondary-button"
+            disabled={busy || !ready}
+            onClick={() => void decideApply(false)}
+          >
+            {t.applyDeny}
+          </button>
+          <button
+            className="primary-button"
+            disabled={busy || !ready}
+            onClick={() => void decideApply(true)}
+          >
+            {t.applyConfirm}: {applyRequest.path}
+          </button>
+        </div>
+      )}
+      {applied && <p role="status">{t.applySuccess}</p>}
+      {applyDenied && <p role="status">{t.applyDenied}</p>}
+      {applyUncertain && <p role="alert">{t.applyUncertain}</p>}
       {uncertain && <p role="status">{t.changeReviewUncertain}</p>}
       {error && <p role="alert">{t[`error_${error}`]}</p>}
     </section>

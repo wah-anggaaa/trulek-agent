@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { createPreviewBridge } from '../../lib/preview'
-import type { ChangeReview } from '../../lib/contracts'
+import type { ApplyRequest, ChangeReview } from '../../lib/contracts'
 import { ChangeReviewCard } from './ChangeReviewCard'
 
 const ticket = { sessionId: 's1', turnId: 't1' }
@@ -24,6 +24,16 @@ function bridge() {
       ...review,
       status: accept ? 'accepted' : 'rejected',
     })),
+    preflightChangeReview: vi
+      .fn()
+      .mockResolvedValue({ ...review, currentBytes: 6, proposedBytes: 5 }),
+    requestChangeApply: vi.fn().mockResolvedValue({ ...review, requestId: 'apply-1' }),
+    decideChangeApply: vi
+      .fn()
+      .mockImplementation(async (request: ApplyRequest, approve: boolean) => ({
+        ...request,
+        applied: approve,
+      })),
   }
 }
 function deferred<T>() {
@@ -187,6 +197,56 @@ describe('backend-owned review decisions (injected IPC, no file writes)', () => 
     expect(screen.queryByText(/Snapshot matched at check time/)).not.toBeInTheDocument()
     expect(document.body.textContent).not.toContain('PRIVATE')
     expect(api.decideChangeReview).not.toHaveBeenCalled()
+  })
+  it('requires a fresh Apply request and a separate explicit write confirmation', async () => {
+    const api = bridge()
+    render(
+      <ChangeReviewCard
+        bridge={api}
+        ticket={ticket}
+        locale="en"
+        initial={{ ...review, status: 'accepted' }}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: /Request one-time Apply/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Request one-time Apply permission' }))
+    expect(api.requestChangeApply).toHaveBeenCalledExactlyOnceWith(ticket, review.proposalId)
+    expect(
+      await screen.findByRole('button', { name: /Confirm and write this file: a.txt/ }),
+    ).toBeVisible()
+    expect(api.decideChangeApply).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('button', { name: /Confirm and write this file: a.txt/ }),
+    )
+    expect(
+      await screen.findByText('File replaced. Review the change in the Git panel.'),
+    ).toBeVisible()
+    expect(api.decideChangeApply).toHaveBeenCalledExactlyOnceWith(
+      { ...review, requestId: 'apply-1' },
+      true,
+    )
+  })
+  it('never replays a final Apply decision after an uncertain response', async () => {
+    const api = bridge()
+    api.decideChangeApply.mockRejectedValue({ code: 'io', message: 'PRIVATE' })
+    render(
+      <ChangeReviewCard
+        bridge={api}
+        ticket={ticket}
+        locale="en"
+        initial={{ ...review, status: 'accepted' }}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Request one-time Apply permission' }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Confirm and write this file/ }),
+    )
+    expect(await screen.findByText(/Apply outcome is unknown/)).toBeVisible()
+    expect(api.decideChangeApply).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain('PRIVATE')
+    expect(screen.queryByRole('button', { name: /Confirm and write/ })).not.toBeInTheDocument()
   })
   it.each([
     { ...review, turnId: 'foreign', currentBytes: 7, proposedBytes: 6 },

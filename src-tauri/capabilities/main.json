@@ -13,6 +13,7 @@
     "activity-history",
     "project-read-approval",
     "change-review",
-    "change-preflight"
+    "change-preflight",
+    "change-apply"
   ]
 }

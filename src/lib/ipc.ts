@@ -3,6 +3,8 @@ import type {
   DirectoryListing,
   ChangeReview,
   ChangePreflight,
+  ApplyRequest,
+  ApplyResult,
   ActivityEntry,
   ShellSettings,
   TerminalInfo,
@@ -74,6 +76,10 @@ const nativeBridge: WorkspaceBridge = {
   getChangeReview: (ticket) => invoke<ChangeReview | null>('get_change_review', ticket),
   decideChangeReview: (ticket, proposalId, accept) =>
     invoke<ChangeReview>('decide_change_review', { ...ticket, proposalId, accept }),
+  requestChangeApply: (ticket, proposalId) =>
+    invoke<ApplyRequest>('request_change_apply', { ...ticket, proposalId }),
+  decideChangeApply: (request, approve) =>
+    invoke<ApplyResult>('decide_change_apply', { request, approve }),
   pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
   stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
   acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
