@@ -1,5 +1,8 @@
 //! Process-local, bounded review decisions. Acceptance is NOT write authority.
-use super::workspace_tool::ReviewProposal;
+use super::{
+    apply_authorization::{ApplyRequest, ApplySlot, AuthorizedCandidate, Residency},
+    workspace_tool::ReviewProposal,
+};
 use crate::{
     error::{AppError, Result},
     workspace::Workspace,
@@ -80,6 +83,8 @@ struct Entry {
     // Never serialized or reconstructed from renderer/history text.
     proposal: Option<Arc<ReviewProposal>>,
     expires: Instant,
+    residency: Residency,
+    apply: Option<ApplySlot>,
 }
 #[derive(Default)]
 pub struct ReviewStore {
@@ -125,6 +130,8 @@ impl ReviewStore {
             roots,
             proposal: Some(Arc::new(proposal)),
             expires: now + TTL,
+            residency: Residency::default(),
+            apply: None,
         });
         view
     }
@@ -167,6 +174,105 @@ impl ReviewStore {
                 .clone()
                 .ok_or_else(|| AppError::new("invalid_state"))?,
         })
+    }
+    /// Internal host API only: no IPC until the commit executor is ready.
+    /// A proposal receives at most one request, even on denial/timeout/error.
+    pub fn request_apply(
+        &mut self,
+        session_id: &str,
+        turn_id: &str,
+        proposal_id: &str,
+        roots: &Roots,
+        now: Instant,
+    ) -> Result<ApplyRequest> {
+        self.prune(now);
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|entry| {
+                entry.view.session_id == session_id
+                    && entry.view.turn_id == turn_id
+                    && entry.view.proposal_id == proposal_id
+            })
+            .ok_or_else(|| AppError::new("not_found"))?;
+        if entry.view.status != ReviewStatus::Accepted {
+            return Err(AppError::new("invalid_state"));
+        }
+        if !Arc::ptr_eq(&entry.roots, roots) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        if let Some(slot) = &entry.apply {
+            if now >= slot.expires {
+                return Err(AppError::new("not_found"));
+            }
+            if slot.decided {
+                return Err(AppError::new("invalid_state"));
+            }
+            return Ok(slot.request.clone());
+        }
+        let request = ApplyRequest {
+            request_id: uuid::Uuid::new_v4().to_string(),
+            proposal_id: entry.view.proposal_id.clone(),
+            session_id: entry.view.session_id.clone(),
+            turn_id: entry.view.turn_id.clone(),
+            project_id: entry.view.project_id.clone(),
+            path: entry.view.path.clone(),
+        };
+        entry.apply = Some(ApplySlot {
+            request: request.clone(),
+            expires: entry.expires.min(now + Duration::from_secs(60)),
+            decided: false,
+        });
+        Ok(request)
+    }
+    /// Decisions are separate from review acceptance. IDs are checked against
+    /// the resident entry; no renderer path/content becomes filesystem authority.
+    pub fn decide_apply(
+        &mut self,
+        request: &ApplyRequest,
+        approve: bool,
+        roots: &Roots,
+        now: Instant,
+    ) -> Result<Option<AuthorizedCandidate>> {
+        self.prune(now);
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|entry| {
+                entry.view.session_id == request.session_id
+                    && entry.view.turn_id == request.turn_id
+                    && entry.view.proposal_id == request.proposal_id
+            })
+            .ok_or_else(|| AppError::new("not_found"))?;
+        let slot = entry
+            .apply
+            .as_mut()
+            .filter(|slot| slot.request.request_id == request.request_id)
+            .ok_or_else(|| AppError::new("not_found"))?;
+        if now >= slot.expires {
+            return Err(AppError::new("not_found"));
+        }
+        if slot.decided || entry.view.status != ReviewStatus::Accepted {
+            return Err(AppError::new("invalid_state"));
+        }
+        // A denied request can still be retired after switching projects.
+        if approve && !Arc::ptr_eq(&entry.roots, roots) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        slot.decided = true;
+        if !approve {
+            return Ok(None);
+        }
+        Ok(Some(AuthorizedCandidate::new(
+            entry.roots.clone(),
+            entry.view.project_id.clone(),
+            entry
+                .proposal
+                .clone()
+                .ok_or_else(|| AppError::new("invalid_state"))?,
+            entry.residency.0.clone(),
+            slot.expires,
+        )))
     }
     pub fn decide(
         &mut self,
@@ -482,5 +588,32 @@ mod tests {
             .unwrap()
             .file_type()
             .is_symlink());
+    }
+    #[test]
+    fn apply_request_needs_an_accepted_review_and_matching_root() {
+        let roots = Arc::new(HashMap::new());
+        let changed = Arc::new(HashMap::new());
+        let now = Instant::now();
+        let mut store = ReviewStore::default();
+        let view = store.insert("s", "t", "p", roots.clone(), proposal(), now);
+        assert!(store
+            .request_apply("s", "t", &view.proposal_id, &roots, now)
+            .is_err());
+        store
+            .decide("s", "t", &view.proposal_id, true, &roots, now)
+            .unwrap();
+        assert!(store
+            .request_apply("wrong", "t", &view.proposal_id, &roots, now)
+            .is_err());
+        assert!(store
+            .request_apply("s", "wrong", &view.proposal_id, &roots, now)
+            .is_err());
+        assert!(store.request_apply("s", "t", "wrong", &roots, now).is_err());
+        assert!(store
+            .request_apply("s", "t", &view.proposal_id, &changed, now)
+            .is_err());
+        assert!(store
+            .request_apply("s", "t", &view.proposal_id, &roots, now)
+            .is_ok());
     }
 }

@@ -1,5 +1,6 @@
 //! Backend-only text-turn slice. No mock provider is registered in production.
 //! Session content is local SQLite data; never treat it as authority to run tools.
+pub mod apply_authorization;
 pub mod credentials;
 pub mod http;
 pub mod native_credentials;

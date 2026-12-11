@@ -163,3 +163,36 @@ bukti safe Apply, pengujian power-loss/disk-full nyata, atau aplikasi terpasang.
 seluruh enam job sukses: frontend termasuk browser regression, Rust headless Linux/Windows,
 Windows recovery runner, serta native Linux/Windows tests/Clippy/audit dan bundles
 DEB/AppImage/NSIS. Bukan installed/provider smoke atau pembuktian commit/write produksi.
+
+## Fondasi izin Apply terpisah — internal, belum IPC/commit
+
+✅ Backend `ReviewStore` kini menyediakan lifecycle request/decision terpisah dari
+`ReviewStatus::Accepted`. Maksimal satu request Apply per proposal resident, UUID baru,
+terikat session/turn/proposal serta capability root. Request berulang yang masih pending
+mengembalikan ID sama tanpa memperpanjang masa berlaku. Masa berlaku maksimal 60 detik,
+tidak melewati TTL proposal. Denial, keputusan berhasil, atau request kedaluwarsa tidak
+dapat diterbitkan ulang untuk proposal yang sama; diperlukan proposal/review baru.
+
+✅ Approval menghasilkan `AuthorizedCandidate`, capability in-memory non-Clone dan
+non-Serialize yang hanya dapat dikonstruksi oleh backend. Ia memegang proposal/snapshot
+asli, bukan konten/path request renderer. Menerima review atau preflight tidak dapat
+membangun capability ini. Denial tetap dapat dikonsumsi setelah perpindahan root; approval
+hanya untuk generasi capability root yang cocok.
+
+✅ Capability dikonsumsi sebelum operasi staging, termasuk jika staging gagal atau hasil
+hilang. `stage(self, ...)` memeriksa waktu/residensi/root, membaca ulang snapshot penuh lewat
+primitive staging yang ada, lalu memeriksa waktu/residensi lagi. Eviction, prune expiry atau
+drop ReviewStore mencabut capability yang sudah dilepas dari cache. Bila izin habis setelah
+staging, kandidat di-Drop (cleanup best-effort), bukan diteruskan sebagai sukses.
+
+**Belum terhubung** ke coordinator, IPC, UI, provider atau penulisan target. Tidak ada
+perubahan izin desktop, tombol Apply atau metode commit/rename baru. API ini adalah
+fondasi host internal; caller backend tepercaya memasok `Instant` pada operasi store dan
+root capability, bukan renderer. Executor mendatang harus melakukan revalidasi aktivasi/
+shutdown/residensi setelah I/O serta sebelum commit; jangan menganggap parameter root
+lama sebagai bukti root masih aktif. Tidak ada janji CAS/atomic replacement atau recovery.
+
+✅ Tes ditambahkan untuk request hanya setelah accepted, ID scoping, approval terpisah,
+replay/denial, TTL pendek/tidak diperpanjang, TTL proposal, root-generation change, drift
+file, eviction/drop store, dan cleanup bila expiry terjadi selama staging. Pengujian memakai
+clock terkontrol dan workspace sintetis; bukan UI consent atau installed/provider smoke.

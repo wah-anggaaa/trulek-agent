@@ -99,3 +99,11 @@ tersedia dan diuji untuk staging+discard saja. Tidak ada command/permission/brid
 review accepted dan preflight sukses tetap tidak memanggil primitive ini. Tidak ada metode
 commit/rename; file asli tidak diganti. Menyambungkan primitive ke UI produksi ditunda sampai
 izin Apply, commit concurrency, metadata dan recovery memenuhi kontrak keselamatan.
+
+### Izin Apply internal — belum menjadi kontrak frontend
+
+✅ Lifecycle request/decision Apply terpisah tersedia pada ReviewStore dan menghasilkan
+AuthorizedCandidate sekali pakai, dengan TTL pendek dan revocation saat cache evicted/drop.
+Tidak ada bridge/command/permission baru atau pemanggil coordinator/UI/provider. Kartu
+accepted/preflight tidak meminta izin ini dan tetap read-only. Integrasi consent UI ditunda
+sampai executor commit aman tersedia; belum ada penulisan target atau klaim safe Apply.

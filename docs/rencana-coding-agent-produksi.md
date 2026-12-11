@@ -174,3 +174,14 @@ staging sebagai atomic replacement atau sandbox terhadap concurrent directory mu
 (termasuk Rust/native Windows/Linux, Clippy dan bundles). Lokal check:frontend lulus:
 124 Vitest, 35 Python/ACL, enam runner, format/lint/typecheck/build. Browser regression
 lulus pada job frontend CI. Safe Apply dan installed/provider smoke tetap terbuka.
+
+### Fondasi izin Apply satu kali (internal)
+
+✅ Lifecycle izin Apply backend terpisah dari accepted/preflight ditambahkan: satu request
+per proposal, TTL maksimal 60 detik dibatasi TTL proposal, keputusan sekali, root-generation
+binding, dan capability non-Clone/non-Serialize yang dikonsumsi sebelum staging. Eviction/
+drop cache mencabut capability detached; error/drift/expiry tidak mengizinkan reissue.
+
+Belum ada IPC/UI/executor yang memakainya, belum ada commit/rename target. Integrasi
+shutdown/aktivasi dan hasil tidak pasti masih wajib diselesaikan bersama executor commit.
+Safe Apply tetap belum selesai dan slice ini tidak mengubah status tersebut.
