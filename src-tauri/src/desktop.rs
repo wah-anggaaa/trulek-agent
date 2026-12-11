@@ -634,6 +634,33 @@ async fn decide_project_read(
     .await
 }
 #[tauri::command]
+async fn get_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+) -> Result<Option<crate::chat::review_store::ChangeReview>> {
+    chat_task(app, move |chat| chat.change_review(&session_id, &turn_id)).await
+}
+#[tauri::command]
+async fn decide_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    proposal_id: String,
+    accept: bool,
+) -> Result<crate::chat::review_store::ChangeReview> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    // No disk/provider I/O: activation and capability-generation validation are atomic.
+    task(app, move |s| {
+        chat.decide_change_review(&session_id, &turn_id, &proposal_id, accept, &s.roots)
+    })
+    .await
+}
+#[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
     recorded(
         app.clone(),
@@ -764,6 +791,8 @@ pub fn run() {
             pending_turns,
             start_turn,
             decide_project_read,
+            get_change_review,
+            decide_change_review,
             stop_turn,
             poll_turn,
             acknowledge_turn

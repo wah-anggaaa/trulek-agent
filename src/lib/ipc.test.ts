@@ -88,6 +88,17 @@ describe('IPC adapter contract (not native integration)', () => {
       ],
     ])
   })
+  it('fetches and decides stored reviews using IDs only, never replacement bytes or paths', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    const ticket = { sessionId: 's1', turnId: 't1' }
+    await api.getChangeReview!(ticket)
+    await api.decideChangeReview!(ticket, 'proposal-1', true)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['get_change_review', ticket],
+      ['decide_change_review', { ...ticket, proposalId: 'proposal-1', accept: true }],
+    ])
+  })
   it('preserves directory truncation and skipped-entry metadata', async () => {
     mocked.native = true
     const listing = { entries: [], truncated: true, skippedEntries: 3 }

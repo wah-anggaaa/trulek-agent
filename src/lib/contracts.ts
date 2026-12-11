@@ -161,7 +161,41 @@ export type ReadApproval = {
   path: string
   reviewOnly?: boolean
 }
+export type ChangeReview = {
+  proposalId: string
+  sessionId: string
+  turnId: string
+  projectId: string
+  path: string
+  before: string
+  after: string
+  status: 'pending' | 'accepted' | 'rejected'
+}
+export function validChangeReview(value: unknown, ticket: TurnTicket): value is ChangeReview {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['proposalId', 'sessionId', 'turnId', 'projectId'].every(
+      (key) =>
+        typeof row[key] === 'string' &&
+        (row[key] as string).length > 0 &&
+        (row[key] as string).length <= 64,
+    ) &&
+    row.sessionId === ticket.sessionId &&
+    row.turnId === ticket.turnId &&
+    typeof row.path === 'string' &&
+    row.path.length > 0 &&
+    row.path.length <= 4096 &&
+    typeof row.before === 'string' &&
+    typeof row.after === 'string' &&
+    row.before.length > 0 &&
+    row.before !== row.after &&
+    new TextEncoder().encode(row.before + row.after).length <= 8192 &&
+    ['pending', 'accepted', 'rejected'].includes(row.status as string)
+  )
+}
 export type TurnPoll = {
+  changeReview?: ChangeReview
   readApproval?: ReadApproval
   events: TurnEvent[]
   outcome: Completion | null
@@ -279,6 +313,12 @@ export interface WorkspaceBridge {
     requestChangeReview?: boolean,
   ): Promise<TurnTicket>
   decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
+  getChangeReview?(ticket: TurnTicket): Promise<ChangeReview | null>
+  decideChangeReview?(
+    ticket: TurnTicket,
+    proposalId: string,
+    accept: boolean,
+  ): Promise<ChangeReview>
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>
   stopTurn(ticket: TurnTicket): Promise<boolean>
   acknowledgeTurn(ticket: TurnTicket): Promise<void>

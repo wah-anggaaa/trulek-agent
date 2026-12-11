@@ -3,6 +3,8 @@ import {
   allowsAttempt,
   errorCode,
   validInput,
+  validChangeReview,
+  type ChangeReview,
   type Completion,
   type ReadApproval,
   type DemoDiff,
@@ -22,6 +24,7 @@ type Job = {
   outcome: Completion | null
   acknowledged: boolean
   error: ErrorCode | null
+  changeReview?: ChangeReview
   readApproval?: ReadApproval
   demoReadPath?: string
   demoDiff?: DemoDiff
@@ -125,6 +128,10 @@ export function useChatTurn(bridge: WorkspaceBridge) {
           const result = await bridge.pollTurn(current.ticket)
           if (!active) return
           if (bridge.environment === 'native') {
+            if (result.changeReview && !validChangeReview(result.changeReview, current.ticket))
+              throw { code: 'invalid_state' }
+            current.changeReview = result.changeReview
+
             const request = result.outcome ? undefined : result.readApproval
             if (
               request &&

@@ -1,7 +1,14 @@
 import { useState } from 'react'
+import { ChangeReviewCard } from './ChangeReviewCard'
 import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
-import { validSessionTitle, errorCode, type Locale, type Project } from '../../lib/contracts'
+import {
+  validSessionTitle,
+  errorCode,
+  type Locale,
+  type Project,
+  type WorkspaceBridge,
+} from '../../lib/contracts'
 import type { SessionsState } from './useSessions'
 import type { ChatTurnState } from './useChatTurn'
 
@@ -165,7 +172,9 @@ export function SessionHistory({
   state,
   locale,
   omitTurnId,
+  bridge,
 }: {
+  bridge: WorkspaceBridge
   state: SessionsState
   locale: Locale
   omitTurnId?: string
@@ -209,6 +218,15 @@ export function SessionHistory({
           <article className="history-turn" key={turn.id}>
             <ChatMessage role="user" text={turn.userText} />
             {turn.assistantText && <ChatMessage role="assistant" text={turn.assistantText} />}
+            {turn.state === 'completed' &&
+              (turn.assistantText.startsWith('Usulan perubahan — hanya review.') ||
+                turn.assistantText.startsWith('Change proposal — review only.')) && (
+                <ChangeReviewCard
+                  bridge={bridge}
+                  ticket={{ sessionId: turn.sessionId, turnId: turn.id }}
+                  locale={locale}
+                />
+              )}
             <div className="history-turn-meta">{label}</div>
           </article>
         )
@@ -234,10 +252,12 @@ export function SessionHistory({
 }
 
 export function TurnActivity({
+  bridge,
   chat,
   locale,
   sessionId,
 }: {
+  bridge: WorkspaceBridge
   chat: ChatTurnState
   locale: Locale
   sessionId?: string
@@ -339,6 +359,16 @@ export function TurnActivity({
                   ? t.turn_cancelled
                   : t.turn_failed}
           </div>
+        )}
+        {job.changeReview && turn?.state === 'completed' && (
+          <ChangeReviewCard
+            key={job.changeReview.proposalId}
+            bridge={bridge}
+            ticket={job.ticket}
+            initial={job.changeReview}
+            ready={job.acknowledged}
+            locale={locale}
+          />
         )}
         {job.demoDiff && turn?.state === 'completed' && (
           <section className="demo-tool-card" aria-label={t.demoDiffLabel}>

@@ -21,3 +21,16 @@ class ReadAgentAclTests(unittest.TestCase):
         self.assertNotIn("remote", users[0])
         self.assertIn('"decide_project_read"', (ROOT / "build.rs").read_text())
         self.assertIn("            decide_project_read,", (ROOT / "src/desktop.rs").read_text())
+
+    def test_review_decision_is_main_only_and_not_a_write_command(self):
+        permissions = tomllib.loads((ROOT / "permissions/workspace.toml").read_text())
+        permission = next(p for p in permissions["permission"] if p["identifier"] == "change-review")
+        self.assertEqual(permission["commands"]["allow"], ["get_change_review", "decide_change_review"])
+        capabilities = [json.loads(path.read_text()) for path in (ROOT / "capabilities").glob("*.json")]
+        users = [c for c in capabilities if "change-review" in c.get("permissions", [])]
+        self.assertEqual(len(users), 1)
+        self.assertEqual(users[0]["windows"], ["main"])
+        self.assertNotIn("remote", users[0])
+        for command in permission["commands"]["allow"]:
+            self.assertIn('"' + command + '"', (ROOT / "build.rs").read_text())
+            self.assertIn("            " + command + ",", (ROOT / "src/desktop.rs").read_text())

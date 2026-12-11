@@ -25,6 +25,18 @@ const id = {
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
   projectReviewDisclosure:
     'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
+  changeReviewTitle: 'Proposal tersimpan di backend',
+  changeReviewLoad: 'Periksa proposal tersimpan',
+  changeReviewAccept: 'Terima proposal (belum Apply)',
+  changeReviewReject: 'Tolak proposal',
+  changeReviewAccepted: 'Proposal diterima untuk review. Tidak ada file yang ditulis.',
+  changeReviewRejected: 'Proposal ditolak. Tidak ada file yang ditulis.',
+  changeReviewUnavailable:
+    'Proposal tidak tersedia: kedaluwarsa, tergeser, atau aplikasi sudah dimulai ulang.',
+  changeReviewDisclosure:
+    'Keputusan review hanya sekali. Ini bukan izin menulis file. Cache maksimal empat proposal selama lima menit dan hilang saat aplikasi dimulai ulang.',
+  changeReviewUncertain:
+    'Hasil keputusan belum diketahui. Periksa status backend sebelum mencoba tindakan lain; keputusan tidak dikirim ulang otomatis.',
   projectReviewOptIn: 'Minta usulan perubahan untuk review saja — tidak menulis file',
   projectReadOptIn: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
   projectReadWaiting: 'Persetujuan baca file proyek',
@@ -379,6 +391,17 @@ const en: Record<MessageKey, string> = {
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
   projectReviewDisclosure:
     'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
+  changeReviewTitle: 'Backend-stored proposal',
+  changeReviewLoad: 'Check stored proposal',
+  changeReviewAccept: 'Accept proposal (not Apply)',
+  changeReviewReject: 'Reject proposal',
+  changeReviewAccepted: 'Proposal accepted for review. No file was written.',
+  changeReviewRejected: 'Proposal rejected. No file was written.',
+  changeReviewUnavailable: 'Proposal unavailable: expired, evicted, or the application restarted.',
+  changeReviewDisclosure:
+    'One review decision only. This is not write permission. Up to four proposals are cached for five minutes and lost on application restart.',
+  changeReviewUncertain:
+    'Decision outcome is unknown. Check backend status before another action; decisions are never automatically resent.',
   projectReviewOptIn: 'Request a change proposal for review only — no file writes',
   projectReadOptIn: 'Allow AI to request one project file for this task',
   projectReadWaiting: 'Project file read approval',

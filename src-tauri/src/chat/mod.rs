@@ -6,6 +6,7 @@ pub mod native_credentials;
 pub mod provider;
 pub mod read_agent;
 mod repository;
+pub mod review_store;
 pub mod runner;
 pub mod workspace_tool;
 

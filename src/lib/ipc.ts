@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
   DirectoryListing,
+  ChangeReview,
   ActivityEntry,
   ShellSettings,
   TerminalInfo,
@@ -67,6 +68,9 @@ const nativeBridge: WorkspaceBridge = {
     }),
   decideProjectRead: (ticket, requestId, approve) =>
     invoke<void>('decide_project_read', { ...ticket, requestId, approve }),
+  getChangeReview: (ticket) => invoke<ChangeReview | null>('get_change_review', ticket),
+  decideChangeReview: (ticket, proposalId, accept) =>
+    invoke<ChangeReview>('decide_change_review', { ...ticket, proposalId, accept }),
   pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
   stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
   acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),

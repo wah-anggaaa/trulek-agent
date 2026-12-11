@@ -600,6 +600,7 @@ pub mod service {
         events: mpsc::Receiver<Event>,
         outcome: Option<Completion>,
         read: Option<Arc<super::super::read_agent::ReadAccess>>,
+        review_staged: bool,
     }
     impl Pending {
         fn refresh(&mut self) {
@@ -624,6 +625,8 @@ pub mod service {
         pub outcome: Option<Completion>,
         #[serde(skip_serializing_if = "Option::is_none")]
         pub read_approval: Option<super::super::read_agent::ReadApproval>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub change_review: Option<super::super::review_store::ChangeReview>,
     }
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -643,6 +646,7 @@ pub mod service {
         factory: F,
         lifecycle: Mutex<Lifecycle>,
         pending: Mutex<HashMap<String, Pending>>,
+        reviews: Mutex<super::super::review_store::ReviewStore>,
         closed: Arc<AtomicBool>,
         model_fetching: Arc<AtomicBool>,
     }
@@ -707,6 +711,7 @@ pub mod service {
                     blocked: false,
                 }),
                 pending: Mutex::new(HashMap::new()),
+                reviews: Mutex::new(super::super::review_store::ReviewStore::default()),
                 closed: Arc::new(AtomicBool::new(false)),
                 model_fetching: Arc::new(AtomicBool::new(false)),
             })
@@ -920,6 +925,7 @@ pub mod service {
                     events,
                     outcome: None,
                     read,
+                    review_staged: false,
                 },
             );
             Ok(ticket)
@@ -950,9 +956,11 @@ pub mod service {
                 .ok_or_else(|| AppError::new("not_found"))?;
             let events = p.events.try_iter().take(POLL_EVENTS).collect();
             p.refresh();
+            let change_review = self.stage_review(p)?;
             Ok(Poll {
                 events,
                 outcome: p.outcome.clone(),
+                change_review,
                 read_approval: if p.outcome.is_none() {
                     p.read
                         .as_ref()
@@ -963,6 +971,83 @@ pub mod service {
                     None
                 },
             })
+        }
+        fn stage_review(
+            &self,
+            pending: &mut Pending,
+        ) -> Result<Option<super::super::review_store::ChangeReview>> {
+            if !matches!(&pending.outcome, Some(Completion::Finished { turn }) if turn.state == "completed")
+            {
+                return Ok(None);
+            }
+            let ticket = &pending.handle.ticket;
+            let mut store = self.reviews.try_lock().map_err(|_| AppError::new("busy"))?;
+            if !pending.review_staged {
+                if let Some(prepared) = pending
+                    .read
+                    .as_ref()
+                    .map(|read| read.take_review())
+                    .transpose()?
+                    .flatten()
+                {
+                    store.insert(
+                        &ticket.session_id,
+                        &ticket.turn_id,
+                        &prepared.project_id,
+                        prepared.roots,
+                        prepared.proposal,
+                        std::time::Instant::now(),
+                    );
+                }
+                pending.review_staged = true;
+            }
+            Ok(store.get(
+                &ticket.session_id,
+                &ticket.turn_id,
+                std::time::Instant::now(),
+            ))
+        }
+        pub fn change_review(
+            &self,
+            session_id: &str,
+            turn_id: &str,
+        ) -> Result<Option<super::super::review_store::ChangeReview>> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            Ok(self
+                .reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .get(session_id, turn_id, std::time::Instant::now()))
+        }
+        pub fn decide_change_review(
+            &self,
+            session_id: &str,
+            turn_id: &str,
+            proposal_id: &str,
+            accept: bool,
+            roots: &super::super::review_store::Roots,
+        ) -> Result<super::super::review_store::ChangeReview> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            valid_id(proposal_id)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            self.reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .decide(
+                    session_id,
+                    turn_id,
+                    proposal_id,
+                    accept,
+                    roots,
+                    std::time::Instant::now(),
+                )
         }
         pub fn decide_read(
             &self,
@@ -1003,6 +1088,7 @@ pub mod service {
             if p.outcome.is_none() {
                 return Err(AppError::new("busy"));
             }
+            self.stage_review(p)?;
             pending.remove(turn_id);
             Ok(())
         }

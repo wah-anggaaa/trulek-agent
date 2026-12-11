@@ -1,0 +1,146 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { createPreviewBridge } from '../../lib/preview'
+import type { ChangeReview } from '../../lib/contracts'
+import { ChangeReviewCard } from './ChangeReviewCard'
+
+const ticket = { sessionId: 's1', turnId: 't1' }
+const review: ChangeReview = {
+  ...ticket,
+  proposalId: 'proposal-1',
+  projectId: 'p1',
+  path: 'a.txt',
+  before: 'before',
+  after: 'after',
+  status: 'pending',
+}
+function bridge() {
+  return {
+    ...createPreviewBridge(),
+    environment: 'native' as const,
+    getChangeReview: vi.fn().mockResolvedValue(review),
+    decideChangeReview: vi.fn().mockImplementation(async (_ticket, _id, accept: boolean) => ({
+      ...review,
+      status: accept ? 'accepted' : 'rejected',
+    })),
+  }
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+describe('backend-owned review decisions (injected IPC, no file writes)', () => {
+  it('loads only after explicit request and displays the backend replacement', async () => {
+    const api = bridge()
+    render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" />)
+    expect(api.getChangeReview).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    expect(await screen.findByText('a.txt')).toBeVisible()
+    expect(screen.getByText(/--- before/)).toHaveTextContent('+++ after')
+    expect(api.getChangeReview).toHaveBeenCalledExactlyOnceWith(ticket)
+    expect(api.decideChangeReview).not.toHaveBeenCalled()
+  })
+  it.each([true, false])(
+    'consumes one acknowledged review decision without implying Apply (accept=%s)',
+    async (accept) => {
+      const api = bridge()
+      render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} />)
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: accept ? 'Accept proposal (not Apply)' : 'Reject proposal',
+        }),
+      )
+      expect(
+        await screen.findByText(
+          accept
+            ? 'Proposal accepted for review. No file was written.'
+            : 'Proposal rejected. No file was written.',
+        ),
+      ).toBeVisible()
+      expect(api.decideChangeReview).toHaveBeenCalledExactlyOnceWith(ticket, 'proposal-1', accept)
+      expect(
+        screen.queryByRole('button', { name: 'Accept proposal (not Apply)' }),
+      ).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Reject proposal' })).not.toBeInTheDocument()
+    },
+  )
+  it('does not replay a lost decision reply; explicit readback reconciles the consumed state', async () => {
+    const api = bridge()
+    api.decideChangeReview.mockRejectedValue({ code: 'io', message: 'PRIVATE_NATIVE_DETAIL' })
+    api.getChangeReview.mockResolvedValue({ ...review, status: 'accepted' })
+    render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Accept proposal (not Apply)' }))
+    expect(await screen.findByText(/Decision outcome is unknown/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Accept proposal (not Apply)' })).toBeDisabled()
+    expect(document.body.textContent).not.toContain('PRIVATE_NATIVE_DETAIL')
+    expect(
+      screen.queryByText('Proposal accepted for review. No file was written.'),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    expect(
+      await screen.findByText('Proposal accepted for review. No file was written.'),
+    ).toBeVisible()
+    expect(api.decideChangeReview).toHaveBeenCalledTimes(1)
+  })
+  it('shows expired/evicted/restarted proposals as unavailable, not accepted', async () => {
+    const api = bridge()
+    api.getChangeReview.mockResolvedValue(null)
+    render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    expect(await screen.findByText(/Proposal unavailable/)).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Accept proposal (not Apply)' }),
+    ).not.toBeInTheDocument()
+    expect(api.decideChangeReview).not.toHaveBeenCalled()
+  })
+  it('ignores a late readback after changing tickets', async () => {
+    const api = bridge(),
+      old = deferred<ChangeReview>()
+    api.getChangeReview
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValue({ ...review, turnId: 't2', path: 'new.txt' })
+    const view = render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    view.rerender(
+      <ChangeReviewCard bridge={api} ticket={{ sessionId: 's1', turnId: 't2' }} locale="en" />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    expect(await screen.findByText('new.txt')).toBeVisible()
+    await act(async () => old.resolve(review))
+    expect(screen.queryByText('a.txt')).not.toBeInTheDocument()
+    expect(screen.getByText('new.txt')).toBeVisible()
+  })
+  it('keeps decisions disabled until the completed turn is acknowledged', async () => {
+    const api = bridge()
+    const view = render(
+      <ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} ready={false} />,
+    )
+    expect(screen.getByRole('button', { name: 'Accept proposal (not Apply)' })).toBeDisabled()
+    expect(api.decideChangeReview).not.toHaveBeenCalled()
+    view.rerender(
+      <ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} ready />,
+    )
+    expect(screen.getByRole('button', { name: 'Accept proposal (not Apply)' })).toBeEnabled()
+  })
+  it('rejects foreign metadata and a mismatched decision acknowledgment', async () => {
+    const api = bridge()
+    api.getChangeReview.mockResolvedValue({ ...review, turnId: 'foreign' })
+    render(<ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Check stored proposal' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    api.decideChangeReview.mockResolvedValue({
+      ...review,
+      proposalId: 'foreign',
+      status: 'accepted',
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Accept proposal (not Apply)' }))
+    expect(await screen.findByText(/Decision outcome is unknown/)).toBeVisible()
+    expect(
+      screen.queryByText('Proposal accepted for review. No file was written.'),
+    ).not.toBeInTheDocument()
+  })
+})

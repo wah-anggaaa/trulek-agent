@@ -2536,6 +2536,121 @@ mod coordinator_boundary {
         (temp, db, c, s.id, backend)
     }
     #[test]
+    fn backend_proposal_survives_ack_and_review_acceptance_never_writes() {
+        struct ReviewProvider;
+        impl Provider for ReviewProvider {
+            fn open(
+                &self,
+                context: &Context,
+                control: &Control,
+            ) -> std::result::Result<Box<dyn TextStream>, Failure> {
+                let text = if context.user_text.contains("For this review-only task") {
+                    r#"{"before":"original","after":"proposed"}"#
+                } else {
+                    r#"{"name":"read_file","arguments":{"path":"README.md"}}"#
+                };
+                provider(vec![Ok(Chunk::Text(text.into())), Ok(Chunk::Done)]).open(context, control)
+            }
+        }
+        for direct_ack in [false, true] {
+            let (temp, mut db, c, _, _) = setup(Some(Box::new(ReviewProvider)));
+            let root = temp.path().join("project");
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("README.md"), "original\n").unwrap();
+            let project = db.remember("project", root.to_str().unwrap()).unwrap();
+            let session = db
+                .create_session(Some(&project.id), "review", "id", AccessMode::ReadOnly)
+                .unwrap();
+            let roots = Arc::new(std::collections::HashMap::from([(
+                project.id,
+                trulek_core::workspace::Workspace::open(&root).unwrap(),
+            )]));
+            let ticket = c
+                .start_read_mode(
+                    &session.id,
+                    "Propose a change",
+                    wait_bound(),
+                    roots.clone(),
+                    true,
+                )
+                .unwrap();
+            let deadline = std::time::Instant::now() + wait_bound();
+            let request = loop {
+                let poll = c.poll(&session.id, &ticket.turn_id).unwrap();
+                if let Some(request) = poll.read_approval {
+                    break request;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert!(c
+                .change_review(&session.id, &ticket.turn_id)
+                .unwrap()
+                .is_none());
+            c.decide_read(
+                &session.id,
+                &ticket.turn_id,
+                &request.request_id,
+                true,
+                &roots,
+            )
+            .unwrap();
+            if !direct_ack {
+                assert_eq!(turn(finish(&c, &ticket).0).state, "completed");
+            }
+            loop {
+                match c.acknowledge(&session.id, &ticket.turn_id) {
+                    Ok(()) => break,
+                    Err(error) => assert_eq!(error.code, "busy"),
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(c.pending_tickets().unwrap().is_empty());
+            let view = c
+                .change_review(&session.id, &ticket.turn_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(view.before, "original");
+            assert_eq!(view.after, "proposed");
+            assert!(c
+                .change_review("wrong-session", &ticket.turn_id)
+                .unwrap()
+                .is_none());
+            c.decide_change_review(
+                &session.id,
+                &ticket.turn_id,
+                &view.proposal_id,
+                true,
+                &roots,
+            )
+            .unwrap();
+            assert_eq!(
+                c.decide_change_review(
+                    &session.id,
+                    &ticket.turn_id,
+                    &view.proposal_id,
+                    true,
+                    &roots
+                )
+                .unwrap_err()
+                .code,
+                "invalid_state"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("README.md")).unwrap(),
+                "original\n"
+            );
+            c.shutdown().unwrap();
+            assert_eq!(
+                c.change_review(&session.id, &ticket.turn_id)
+                    .unwrap_err()
+                    .code,
+                "backend_closed"
+            );
+        }
+    }
+    #[test]
     fn production_read_consent_is_ticket_scoped_and_denial_persists_cancellation() {
         let plan = r#"{"name":"read_file","arguments":{"path":"README.md"}}"#;
         let (temp, mut db, c, _, _) = setup(Some(Box::new(provider(vec![

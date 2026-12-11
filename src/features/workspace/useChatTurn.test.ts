@@ -397,4 +397,36 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
       true,
     )
   })
+  it('retains a backend-owned proposal through ack, but refuses metadata from another turn', async () => {
+    for (const foreign of [false, true]) {
+      const bridge = api()
+      const review = {
+        proposalId: 'r1',
+        sessionId: 's1',
+        turnId: foreign ? 'other' : 't1',
+        projectId: 'p1',
+        path: 'a.txt',
+        before: 'before',
+        after: 'after',
+        status: 'pending' as const,
+      }
+      vi.mocked(bridge.pollTurn).mockResolvedValue({
+        events: [],
+        outcome: { status: 'finished', turn },
+        changeReview: review,
+      })
+      const hook = await ready(bridge)
+      await act(async () => {
+        await hook.result.current.start('s1', 'Propose')
+      })
+      if (foreign) {
+        await waitFor(() => expect(hook.result.current.job?.error).toBe('invalid_state'))
+        expect(bridge.acknowledgeTurn).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() => expect(hook.result.current.job?.acknowledged).toBe(true))
+        expect(hook.result.current.job?.changeReview).toEqual(review)
+      }
+      hook.unmount()
+    }
+  })
 })

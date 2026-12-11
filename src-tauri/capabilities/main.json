@@ -11,6 +11,7 @@
     "shell-settings",
     "frontpage-native",
     "activity-history",
-    "project-read-approval"
+    "project-read-approval",
+    "change-review"
   ]
 }

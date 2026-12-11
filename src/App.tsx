@@ -627,11 +627,17 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 </div>
               )}
               <SessionHistory
+                bridge={bridge}
                 state={sessions}
                 locale={locale}
                 omitTurnId={chat.job?.ticket.turnId}
               />
-              <TurnActivity chat={chat} locale={locale} sessionId={sessions.selected?.id} />
+              <TurnActivity
+                bridge={bridge}
+                chat={chat}
+                locale={locale}
+                sessionId={sessions.selected?.id}
+              />
             </>
           )}
           {project && file && (

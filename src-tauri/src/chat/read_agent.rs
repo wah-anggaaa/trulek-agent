@@ -33,6 +33,7 @@ pub struct ReadAccess {
     waiting: Mutex<Option<Waiting>>,
     attempted: std::sync::atomic::AtomicBool,
     review_only: bool,
+    proposal: Mutex<Option<ReviewProposal>>,
 }
 impl ReadAccess {
     pub fn new(session: Session, roots: Arc<HashMap<String, Workspace>>) -> Result<Arc<Self>> {
@@ -58,7 +59,22 @@ impl ReadAccess {
             waiting: Mutex::new(None),
             attempted: std::sync::atomic::AtomicBool::new(false),
             review_only,
+            proposal: Mutex::new(None),
         }))
+    }
+    pub(crate) fn take_review(&self) -> Result<Option<super::review_store::PreparedReview>> {
+        let proposal = self
+            .proposal
+            .lock()
+            .map_err(|_| AppError::new("busy"))?
+            .take();
+        Ok(
+            proposal.map(|proposal| super::review_store::PreparedReview {
+                project_id: self.session.project_id.clone().unwrap(),
+                roots: self.roots.clone(),
+                proposal,
+            }),
+        )
     }
     pub fn pending(&self) -> Result<Option<ReadApproval>> {
         Ok(self
@@ -234,6 +250,7 @@ impl Provider for ReadProvider {
         append_diff_lines(&mut diff, '-', &current.content);
         append_diff_lines(&mut diff, '+', updated);
         control.check()?;
+        *self.access.proposal.lock().map_err(|_| Failure::Io)? = Some(proposal);
         Ok(Box::new(BufferedAnswer(Some(diff))))
     }
 }
