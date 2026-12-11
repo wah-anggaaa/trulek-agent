@@ -139,9 +139,14 @@ export function useChatTurn(bridge: WorkspaceBridge) {
                 !request.requestId ||
                 typeof request.projectId !== 'string' ||
                 !request.projectId ||
-                typeof request.path !== 'string' ||
-                !request.path ||
-                request.path.length > 4096)
+                !Array.isArray(request.paths) ||
+                request.paths.length < 1 ||
+                request.paths.length > 4 ||
+                request.paths.some(
+                  (path) => typeof path !== 'string' || !path || path.length > 4096,
+                ) ||
+                new Set(request.paths).size !== request.paths.length ||
+                (request.reviewOnly && request.paths.length !== 1))
             )
               throw { code: 'invalid_state' }
             current.readApproval = request?.requestId === decidedRead.current ? undefined : request

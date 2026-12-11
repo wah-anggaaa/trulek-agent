@@ -61,6 +61,8 @@ fn prepare_turn(store: &mut Storage, session_id: &str, text: &str) -> Result<Pre
             locale: session.locale,
             history,
             user_text: text.into(),
+            native_read_tool: false,
+            native_tool_result: None,
         },
     })
 }
@@ -110,6 +112,10 @@ fn run_prepared(
                         }
                         Err(cause) => {
                             failure = Some(cause);
+                            break;
+                        }
+                        Ok(Chunk::ToolCall { .. }) => {
+                            failure = Some(Failure::Protocol);
                             break;
                         }
                         Ok(Chunk::Text(delta)) => {

@@ -26,6 +26,7 @@ export type ErrorCode =
   | 'invalid_request'
   | 'invalid_state'
   | 'file_changed'
+  | 'unsupported_metadata'
   | 'project_file_too_large'
   | 'backend_closed'
   | 'backend_failed'
@@ -158,7 +159,7 @@ export type DemoDiff = { path: string; patch: string }
 export type ReadApproval = {
   requestId: string
   projectId: string
-  path: string
+  paths: string[]
   reviewOnly?: boolean
 }
 export type ChangeReview = {
@@ -406,6 +407,7 @@ const ERROR_CODES: ErrorCode[] = [
   'invalid_request',
   'invalid_state',
   'file_changed',
+  'unsupported_metadata',
   'project_file_too_large',
   'backend_closed',
   'backend_failed',

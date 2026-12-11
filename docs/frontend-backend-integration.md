@@ -34,9 +34,9 @@ Pemulihan proyek terakhir mempertahankan konteks hasil aktivasi native meskipun 
 
 Tujuh regression test baru lulus; total lokal **102 Vitest, 32 Python, enam test runner**, format/lint/typecheck/build dan **43 browser E2E**. Test renderer ini menggunakan bridge sintetis, bukan bukti jendela native. Detail status bertahap ada di [rencana produksi](rencana-coding-agent-produksi.md).
 
-## Read agent satu file — implementasi produksi opt-in
+## Read agent hingga empat file — implementasi produksi opt-in
 
-Jalur native kini menghubungkan opsi per-tugas → `start_turn(requestProjectRead)` → coordinator → perencanaan teks provider → `ReadTool` → kartu approval dari polling → `decide_project_read` main-only → pembacaan capability → request lanjutan untuk jawaban. Ini bukan fixture dan bukan function calling native provider. Maksimum satu file/16 KiB, dengan UUID consent sekali pakai, kecocokan ticket/session dan revalidasi generasi proyek. Default chat tetap text-only. Verifikasi Rust/provider nyata belum boleh diasumsikan dari implementasi; lihat [cara pakai dan batas](read-agent-produksi.md).
+Jalur native menghubungkan opsi per-tugas → coordinator → adapter provider → `ReadTool` → kartu approval → `decide_project_read` main-only → pembacaan capability → request jawaban. Adapter OpenAI-compatible, Anthropic Messages, dan Gemini memakai native function/tool calling beserta tool-result sesuai protokol setelah approval; fallback planner JSON berbasis teks hanya dipakai adapter yang tidak memiliki native tool interface. Maksimum empat file (16 KiB/file, 32 KiB total) dengan satu UUID consent untuk daftar lengkap, kecocokan ticket/session, dan revalidasi generasi proyek. Default chat tetap text-only. CI/provider nyata belum diverifikasi untuk perubahan ini; lihat [cara pakai dan batas](read-agent-produksi.md).
 
 ## Proposal/review produksi — tahap 3a, tanpa Apply
 
@@ -44,21 +44,21 @@ Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvali
 
 ## Matriks koneksi lainnya
 
-| Area                           | Koneksi kode                                        | Verifikasi/batas                                                  |
-| ------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------- |
-| Workspace/file reader          | IPC ke capability workspace Rust                    | Listing berbatas; test Rust CI lulus, smoke UI tertunda           |
-| Sesi/riwayat/bahasa            | IPC ke SQLite                                       | Unit/SQL lulus; bukan bukti WebView native                        |
-| Provider/key/catalog           | Handler dan OS-store backend tersedia               | Tidak ada uji key/provider nyata baru                             |
-| Chat/stream/Stop               | Coordinator/ticket backend tersedia                 | Browser memakai stub; provider nyata belum diverifikasi           |
-| Terminal                       | IPC PTY/ConPTY tersedia                             | Test Rust CI lulus; input native bukan sandbox; smoke UI tertunda |
-| Git Changes                    | Inspeksi Git backend read-only                      | Tidak melakukan stage/commit/write                                |
-| Preview aplikasi               | Membuka jendela preview tanpa main IPC              | Dev server masih dijalankan sendiri melalui terminal              |
-| Static HTML preview            | Render scriptless sandboxed lokal                   | Sengaja bukan browser aplikasi penuh; aset relatif belum dimuat   |
-| Activity                       | ✅ UI → IPC → backend-recorded SQLite               | Native end-to-end masih tertunda                                  |
-| Review perubahan produksi      | Opt-in, backend memvalidasi snapshot/proposal       | Review-only; tidak menulis file atau menyediakan Apply            |
-| Demo read approval/apply/check | Hanya fixture                                       | **Belum terhubung ke operasi produksi**                           |
-| Tool model baca/tulis/command  | Read satu file opt-in; tulis/command belum produksi | Perencanaan teks, bukan function calling native provider          |
-| Lifecycle dev server otomatis  | Belum terimplementasi                               | Tidak ada deteksi/eksekusi script proyek otomatis                 |
+| Area                           | Koneksi kode                                                           | Verifikasi/batas                                                                                           |
+| ------------------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Workspace/file reader          | IPC ke capability workspace Rust                                       | Listing berbatas; test Rust CI lulus, smoke UI tertunda                                                    |
+| Sesi/riwayat/bahasa            | IPC ke SQLite                                                          | Unit/SQL lulus; bukan bukti WebView native                                                                 |
+| Provider/key/catalog           | Handler dan OS-store backend tersedia                                  | Tidak ada uji key/provider nyata baru                                                                      |
+| Chat/stream/Stop               | Coordinator/ticket backend tersedia                                    | Browser memakai stub; provider nyata belum diverifikasi                                                    |
+| Terminal                       | IPC PTY/ConPTY tersedia                                                | Test Rust CI lulus; input native bukan sandbox; smoke UI tertunda                                          |
+| Git Changes                    | Inspeksi Git backend read-only                                         | Tidak melakukan stage/commit/write                                                                         |
+| Preview aplikasi               | Membuka jendela preview tanpa main IPC                                 | Dev server masih dijalankan sendiri melalui terminal                                                       |
+| Static HTML preview            | Render scriptless sandboxed lokal                                      | Sengaja bukan browser aplikasi penuh; aset relatif belum dimuat                                            |
+| Activity                       | ✅ UI → IPC → backend-recorded SQLite                                  | Native end-to-end masih tertunda                                                                           |
+| Review perubahan produksi      | Opt-in, backend memvalidasi snapshot/proposal                          | Review-only; tidak menulis file atau menyediakan Apply                                                     |
+| Demo read approval/apply/check | Hanya fixture                                                          | **Belum terhubung ke operasi produksi**                                                                    |
+| Tool model baca/tulis/command  | Read hingga empat file opt-in; tulis multi-file/command belum produksi | Native OpenAI-compatible, Anthropic, Gemini; fallback teks hanya untuk adapter tanpa native tool interface |
+| Lifecycle dev server otomatis  | Belum terimplementasi                                                  | Tidak ada deteksi/eksekusi script proyek otomatis                                                          |
 
 ## Pekerjaan yang masih diperlukan untuk tool produksi
 
@@ -66,10 +66,10 @@ Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvali
 2. Persetujuan harus sekali pakai dan spesifik terhadap tindakan yang ditampilkan; perubahan file setelah review wajib membatalkan apply. Demo diff bukan proposal produksi.
 3. Apply perlu penggantian file yang aman terhadap symlink/race, perlindungan file sensitif, batas ukuran, dan penanganan kegagalan parsial yang dapat diuji di Windows/Linux.
 4. Command/check membutuhkan executable/dialect tervalidasi, konfirmasi hak host, pembatasan output/deadline, kill/process ownership, serta larangan replay setelah hasil tidak pasti.
-5. Integrasi protokol tool provider dan lifecycle cancellation/recovery harus ditest sebelum model boleh mengusulkan eksekusi. Penolakan tool pada adapter sekarang tidak dicabut pada batch ini.
+5. Tool call native `read_file` diterima pada OpenAI-compatible, Anthropic, dan Gemini hanya saat read-agent opt-in aktif; tool write dan command tetap tertutup. Uji cancellation/recovery provider nyata tetap menjadi gerbang.
 6. Dev-server lifecycle otomatis perlu pemilihan perintah eksplisit, ownership proses, dan penutupan server; jangan menjalankan package scripts dari proyek tanpa persetujuan.
 
-Tidak ada klaim seluruh frontend telah terhubung ke backend nyata. Activity dan read-agent satu file opt-in terhubung secara kode; otomatisasi edit/command AI tetap belum diaktifkan.
+Tidak ada klaim seluruh frontend telah terhubung ke backend nyata. Activity dan read-agent multi-file opt-in terhubung secara kode; edit multi-file dan command AI tetap belum diaktifkan.
 
 ### Proposal tersimpan — keputusan review tanpa Apply
 

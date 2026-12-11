@@ -81,15 +81,31 @@ impl Control {
     }
 }
 #[derive(Clone, Debug)]
+pub struct NativeToolResult {
+    pub call_id: String,
+    pub name: String,
+    pub arguments: String,
+    pub content: String,
+}
+#[derive(Clone, Debug)]
 pub struct Context {
     pub locale: String,
     /// Completed text turns only, ordered oldest to newest. No tool/system messages.
     pub history: Vec<(String, String)>,
     pub user_text: String,
+    /// Exposes only the host-defined read_file tool for this request.
+    pub native_read_tool: bool,
+    /// A host-produced result for the single approved call in this turn, encoded by the selected provider adapter.
+    pub native_tool_result: Option<NativeToolResult>,
 }
 #[derive(Debug)]
 pub enum Chunk {
     Text(String),
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     Done,
 }
 /// Implementations MUST observe control while blocked in I/O, not just between chunks.
@@ -219,11 +235,10 @@ impl CustomProvider {
             || url.port() == Some(0)
             || !host
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-            || !url
-                .path()
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
+                .all(|b| (b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
+            || !url.path().bytes().all(|b| {
+                (b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
+            })
         {
             return Err(bad());
         }
@@ -269,17 +284,21 @@ impl ProviderConfig {
         if model.is_empty()
             || model.len() > 128
             || !model.as_bytes()[0].is_ascii_alphanumeric()
-            || !model
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
+            || !model.bytes().all(|b| {
+                (b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
+            })
             || model.contains("://")
         {
             return Err(bad());
         }
         let custom = match (preset, custom) {
             (ProviderPreset::Custom, Some(c)) => Some(CustomProvider::new(&c.name, &c.base_url)?),
-            (ProviderPreset::Custom, None) => return Err(bad()),
-            (_, Some(_)) => return Err(bad()),
+            (ProviderPreset::Custom, None) => {
+                return Err(bad());
+            }
+            (_, Some(_)) => {
+                return Err(bad());
+            }
             (_, None) => None,
         };
         Ok(Self {

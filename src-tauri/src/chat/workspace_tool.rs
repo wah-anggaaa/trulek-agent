@@ -1,5 +1,6 @@
-//! Experimental backend tool boundary. Not registered as IPC or connected to HTTP.
-//! Only trusted backend code may supply the stored session and approved roots.
+//! Bounded backend file-read boundary used by the opt-in read agent.
+//! It is not exposed as a direct renderer IPC; trusted code supplies the
+//! stored session and approved project roots.
 use super::{provider::Control, Session, MAX_INPUT_BYTES};
 use crate::{
     error::{AppError, Result},
@@ -9,7 +10,9 @@ use serde::Deserialize;
 use std::{collections::HashMap, sync::mpsc, time::Duration};
 
 const MAX_REQUEST_BYTES: usize = 8192;
+const MAX_FILES: usize = 4;
 const MAX_READ_BYTES: u64 = 16 * 1024;
+const MAX_TOTAL_READ_BYTES: u64 = 32 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,7 +24,7 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
-    path: String,
+    paths: Vec<String>,
 }
 
 /// Construct once per turn from a session loaded by the backend. No project,
@@ -55,29 +58,28 @@ impl<'a> ReadTool<'a> {
     }
 
     /// Returns untrusted UTF-8 data, not instructions. The caller must never
-    /// use the result as a system message or as permission for further actions.
-    /// `approve` belongs to the trusted host, never the provider. It receives
-    /// only the relative path; no file is opened before the decision.
+    /// use it as a system message or as permission for further actions. The
+    /// trusted host approves the complete relative-path set before any read.
     pub fn call(
         &mut self,
         provider_json: &[u8],
-        approve: impl FnOnce(&str) -> bool,
-    ) -> Result<TextFile> {
-        self.call_with_decision(provider_json, |path| Ok(approve(path)))
+        approve: impl FnOnce(&[String]) -> bool,
+    ) -> Result<Vec<TextFile>> {
+        self.call_with_decision(provider_json, |paths| Ok(approve(paths)))
     }
 
     /// Pauses a backend worker while the trusted host collects a decision.
-    /// The host owns the single-use sender and must bind it to the active turn.
+    /// The host owns the single-use sender and binds it to the active turn.
     /// Invoke on a worker, not on the desktop UI or async executor thread.
     pub fn call_with_host_approval(
         &mut self,
         provider_json: &[u8],
-        publish: impl FnOnce(&str, mpsc::SyncSender<bool>) -> Result<()>,
-    ) -> Result<TextFile> {
+        publish: impl FnOnce(&[String], mpsc::SyncSender<bool>) -> Result<()>,
+    ) -> Result<Vec<TextFile>> {
         let control = self.control.clone();
-        self.call_with_decision(provider_json, |path| {
+        self.call_with_decision(provider_json, |paths| {
             let (reply, decision) = mpsc::sync_channel(1);
-            publish(path, reply)?;
+            publish(paths, reply)?;
             loop {
                 let remaining = control
                     .remaining()
@@ -94,8 +96,8 @@ impl<'a> ReadTool<'a> {
     fn call_with_decision(
         &mut self,
         provider_json: &[u8],
-        approve: impl FnOnce(&str) -> Result<bool>,
-    ) -> Result<TextFile> {
+        approve: impl FnOnce(&[String]) -> Result<bool>,
+    ) -> Result<Vec<TextFile>> {
         if std::mem::replace(&mut self.attempted, true) {
             return Err(AppError::new("tool_limit"));
         }
@@ -105,24 +107,44 @@ impl<'a> ReadTool<'a> {
         }
         let request: Request =
             serde_json::from_slice(provider_json).map_err(|_| AppError::new("invalid_request"))?;
-        if request.name != "read_file" {
+        if request.name != "read_file"
+            || request.arguments.paths.is_empty()
+            || request.arguments.paths.len() > MAX_FILES
+        {
             return Err(AppError::new("invalid_request"));
         }
-        validate_relative_path(&request.arguments.path)?;
-        if request.arguments.path.split('/').any(protected_name) {
-            return Err(AppError::new("permission_denied"));
+        let mut seen = std::collections::HashSet::new();
+        for path in &request.arguments.paths {
+            validate_relative_path(path)?;
+            if path.split('/').any(protected_name) {
+                return Err(AppError::new("permission_denied"));
+            }
+            if !seen.insert(path) {
+                return Err(AppError::new("invalid_request"));
+            }
         }
         self.check_control()?;
-        let approved = approve(&request.arguments.path);
+        let approved = approve(&request.arguments.paths);
         self.check_control()?;
         if !approved? {
             return Err(AppError::new("permission_denied"));
         }
-        let result = self
-            .workspace
-            .read_bounded(&request.arguments.path, MAX_READ_BYTES);
+        let mut total = 0u64;
+        let mut files = Vec::with_capacity(request.arguments.paths.len());
+        for path in &request.arguments.paths {
+            self.check_control()?;
+            let remaining = MAX_TOTAL_READ_BYTES.saturating_sub(total);
+            let file = self
+                .workspace
+                .read_bounded(path, MAX_READ_BYTES.min(remaining))?;
+            total = total.saturating_add(file.bytes as u64);
+            if total > MAX_TOTAL_READ_BYTES {
+                return Err(AppError::new("too_large"));
+            }
+            files.push(file);
+        }
         self.check_control()?;
-        result
+        Ok(files)
     }
 
     fn check_control(&self) -> Result<()> {
@@ -167,13 +189,13 @@ pub fn prepare_reviewed_prompt(
     let control = Control::new(Duration::from_secs(5)).ok_or_else(|| AppError::new("timeout"))?;
     let mut tool = ReadTool::new(session, approved_roots, &control)?;
     let request = serde_json::to_vec(&serde_json::json!({
-        "name": "read_file", "arguments": { "path": &reviewed.path }
+        "name": "read_file", "arguments": { "paths": [&reviewed.path] }
     }))
     .map_err(|_| AppError::new("invalid_request"))?;
     // The user already reviewed this exact file and pressed Send. A model
     // request must never use this consent path.
-    let file = tool
-        .call(&request, |path| path == reviewed.path.as_str())
+    let mut files = tool
+        .call(&request, |paths| paths.len() == 1 && paths[0] == reviewed.path)
         .map_err(|error| {
             if error.code == "too_large" {
                 AppError::new("project_file_too_large")
@@ -181,6 +203,7 @@ pub fn prepare_reviewed_prompt(
                 error
             }
         })?;
+    let file = files.pop().ok_or_else(|| AppError::new("invalid_state"))?;
     if file.content != reviewed.content {
         return Err(AppError::new("file_changed"));
     }

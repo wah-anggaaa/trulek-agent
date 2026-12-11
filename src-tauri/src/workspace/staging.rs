@@ -8,6 +8,16 @@ use std::io::Write;
 
 const LIMIT: usize = 16 * 1024;
 
+#[cfg(target_os = "linux")]
+fn has_extended_attributes(file: &File) -> Result<bool> {
+    use std::os::fd::AsRawFd;
+    let count = unsafe { libc::flistxattr(file.as_raw_fd(), std::ptr::null_mut(), 0) };
+    if count < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(count > 0)
+}
+
 /// Owns one flushed sibling candidate. Publication requires a backend one-shot
 /// authorization; desktop IPC never accepts replacement bytes/path from renderer.
 /// Explicit discard reports cleanup errors; Drop only makes a best-effort attempt.
@@ -153,6 +163,17 @@ impl StagedReplacement {
             if pinned.read_bounded(&self.name, LIMIT as u64)?.content != self.after {
                 return Err(AppError::new("file_changed"));
             }
+            #[cfg(target_os = "linux")]
+            {
+                let mut options = OpenOptions::new();
+                options.read(true).follow(FollowSymlinks::No);
+                let target = self.parent.open_with(&self.target, &options)?;
+                if has_extended_attributes(&target)?
+                    || has_extended_attributes(self.file.as_ref().unwrap())?
+                {
+                    return Err(AppError::new("unsupported_metadata"));
+                }
+            }
             // All bytes were flushed at staging time. Unix permits renaming an
             // open file; retain the handle to restore mode without re-resolving
             // the target path after publication.
@@ -249,6 +270,15 @@ impl Workspace {
         if current.content != snapshot.content {
             return Err(AppError::new("file_changed"));
         }
+        #[cfg(target_os = "linux")]
+        {
+            let mut options = OpenOptions::new();
+            options.read(true).follow(FollowSymlinks::No);
+            let target = parent.open_with(leaf, &options)?;
+            if has_extended_attributes(&target)? {
+                return Err(AppError::new("unsupported_metadata"));
+            }
+        }
         let name = format!(".trulek-candidate-{}.tmp", uuid::Uuid::new_v4());
         #[cfg(windows)]
         let (target_path, candidate_path) = {
@@ -296,6 +326,10 @@ impl Workspace {
         };
         // RAII also cleans up after a partial write, sync failure, or panic.
         write(staged.file.as_mut().unwrap(), proposed.as_bytes())?;
+        #[cfg(target_os = "linux")]
+        if has_extended_attributes(staged.file.as_ref().unwrap())? {
+            return Err(AppError::new("unsupported_metadata"));
+        }
         // Detect ordinary edits while staging. Still NOT atomic compare-and-swap:
         // a concurrent writer can act after this check and before publish.
         if pinned.read_bounded(leaf, LIMIT as u64)?.content != snapshot.content {
@@ -319,6 +353,71 @@ mod tests {
     }
     fn entries(temp: &tempfile::TempDir) -> usize {
         fs::read_dir(temp.path().join("src")).unwrap().count()
+    }
+    #[cfg(target_os = "linux")]
+    fn set_test_xattr(file: &File) {
+        use std::{ffi::CString, os::fd::AsRawFd};
+        let name = CString::new("user.trulek-agent-test").unwrap();
+        let value = b"test";
+        let result = unsafe {
+            libc::fsetxattr(
+                file.as_raw_fd(),
+                name.as_ptr(),
+                value.as_ptr().cast(),
+                value.len(),
+                0,
+            )
+        };
+        assert_eq!(result, 0, "test filesystem must support user xattrs");
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn refuses_apply_when_target_or_candidate_has_extended_attributes() {
+        let (temp, workspace, snapshot) = fixture();
+        let target_path = temp.path().join("src/a.txt");
+        let target = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&target_path)
+            .unwrap();
+        set_test_xattr(&target);
+        assert_eq!(
+            workspace
+                .stage_replacement(&snapshot, "new\n")
+                .err()
+                .unwrap()
+                .code,
+            "unsupported_metadata"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
+        drop(target);
+
+        let (temp, workspace, snapshot) = fixture();
+        let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
+        let target = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(temp.path().join("src/a.txt"))
+            .unwrap();
+        set_test_xattr(&target);
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "unsupported_metadata"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
+        drop(target);
+
+        let (temp, workspace, snapshot) = fixture();
+        let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
+        set_test_xattr(staged.file.as_ref().unwrap());
+        assert_eq!(
+            staged.publish_guarded(|| Ok(())).err().unwrap().code,
+            "unsupported_metadata"
+        );
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
     }
     #[test]
     fn candidate_is_flushed_private_and_discard_never_changes_original() {

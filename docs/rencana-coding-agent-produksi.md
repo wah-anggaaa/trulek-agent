@@ -2,6 +2,10 @@
 
 Status: **alur Apply satu-file kini terhubung di native UI/IPC untuk Windows dan Linux: review → preflight → request izin → konfirmasi kedua → bounded worker. Rilis umum tetap diblokir oleh race parent/external writer, ACL/xattr Unix, recovery crash/uncertain response dan installed smoke.**
 
+## Prioritas lanjutan yang diminta
+
+Pekerjaan berikutnya dikerjakan bertahap dengan urutan: (2) native tool calling provider, (3) penguatan Apply yang aman, (4) runner Check/command dengan approval, lalu (5) lifecycle dev-server/preview. Urutan ini menjaga perubahan izin backend tetap dapat diaudit dan dites per irisan; satu fitur tidak dianggap selesai hanya karena desain/dokumentasinya ada. Semua gerbang Windows/Linux, regresi Rust, dan smoke aplikasi/provider tetap wajib sebelum klaim siap rilis.
+
 Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
 
 ## Sasaran
@@ -29,16 +33,16 @@ Demo/fixture tidak boleh dianggap implementasi alur tersebut. Flag demo tidak bo
 - ✅ `check:frontend` lokal: **102 Vitest, 32 Python, enam test runner**, format/lint/typecheck/build. Seluruh **43 browser E2E** lulus di Chromium 158.
 - ⏳ Test memakai bridge sintetis; belum merupakan bukti installed-app/IPC native atau provider nyata. Gerbang tahap 1 di bawah tetap terbuka. Tidak ada tool edit/command produksi yang diaktifkan.
 
-## Fokus produksi: read/approval satu file
+## Fokus produksi: read/approval hingga empat file
 
-- ✅ Jalur kode produksi ditambahkan: opt-in per tugas, perencanaan teks provider, polling request backend, kartu disclosure, IPC keputusan main-only dan read capability untuk jawaban lanjutan. Tidak bergantung flag demo.
-- ✅ Sesi/proyek diambil backend; consent UUID cocok ticket/sesi/request, sekali pakai dan terikat generasi capability. Batas satu file/16 KiB; tanpa tulis/command, tanpa retry provider otomatis.
+- ✅ Jalur produksi opt-in: polling request backend, kartu disclosure, IPC keputusan main-only dan pembacaan capability. OpenAI-compatible, Anthropic, dan Gemini kini memakai native `read_file` tool call dan tool-result sesuai protokol; regression Rust untuk perluasan protokol ditambahkan tetapi belum dijalankan lokal.
+- ✅ Sesi/proyek diambil backend; satu consent UUID terikat ticket/sesi dan daftar path lengkap, sekali pakai serta terikat generasi capability. Batas empat file, 16 KiB per file/32 KiB total; tanpa tulis/command dan tanpa retry provider otomatis.
 - ✅ Test frontend/IPC opt-in, keputusan sekali pakai dan UI approve/deny lulus secara lokal; test SQL/ACL sumber juga lulus. Test Rust baru lulus pada kedua job backend headless Windows/Linux di run `48715858225` (commit `f16e16e`), termasuk Clippy. Native UI/provider nyata tetap belum diverifikasi.
 - ✅ Pengujian lokal terbaru: 107 Vitest, 33 Python/ACL dan enam test runner lulus. Dua browser test baru memverifikasi approve/deny melalui adapter native dengan IPC sintetis; enam test browser area homepage/read lulus setelah perbaikan selector styling.
 - ⏳ Run awal gagal pada empat assertion browser karena class status privasi lama dipakai label opt-in; label kini memiliki class sendiri tanpa melonggarkan assertion. Satu test native Linux lama juga mengandalkan close descriptor mentah; fixture kini melakukan unlock eksplisit seperti ownership produksi agar fork test paralel tidak menahan lock. Validasi ulang penuh masih diperlukan.
-- ⏳ Ini **perencanaan teks JSON terbatas**, bukan function calling native provider. Kepatuhan model, provider nyata dan aplikasi terpasang belum diverifikasi. Tahap 2 belum dinyatakan selesai seluruhnya.
+- ⏳ Native tool calling kini diimplementasikan untuk adapter OpenAI-compatible, Anthropic Messages, dan Gemini SSE. Perluasan tersebut belum dikompilasi/dites Rust pada lingkungan ini; provider/model nyata belum diverifikasi. Tahap 2 masih menunggu gerbang verifikasi tersebut.
 - ⏳ File yang disetujui dapat berisi rahasia meskipun namanya tidak termasuk daftar sensitif; disclosure menyebut pengiriman ke provider. Snapshot baca tidak menjadi transkrip tool persisten.
-- ⏳ Review/apply/check, command, dev server otomatis dan native tool protocols tetap pekerjaan berikutnya.
+- ⏳ Safe Apply, Check/command, dan dev-server otomatis masih pekerjaan berikutnya.
 
 Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [read agent produksi](read-agent-produksi.md).
 
@@ -47,7 +51,7 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 | Tahap                    | Status aktual                                                                                                                                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 — verifikasi koneksi   | Persiapan dan perbaikan frontend selesai pada lingkupnya; smoke aplikasi terpasang tetap terbuka.                                                                                                             |
-| 2 — read/approval        | Implementasi produksi opt-in tersedia. Test Rust/Clippy Windows/Linux dan frontend pada CI terdahulu lulus; provider nyata/function calling native belum diverifikasi/diimplementasikan.                      |
+| 2 — read/approval        | Read/approval opt-in tersedia; adapter OpenAI-compatible, Anthropic, dan Gemini memiliki native read_file call. Rust untuk perubahan terbaru dan provider nyata belum diverifikasi.                           |
 | 3 — review/Apply         | **Review dan Apply satu-file tersedia sebagai slice eksperimental.** Apply memiliki dua konfirmasi dan jalur native Windows/Linux; race, recovery, metadata dan installed smoke masih menghalangi rilis umum. |
 | 4 — Check/command        | Belum diimplementasikan secara produksi.                                                                                                                                                                      |
 | 5 — dev-server lifecycle | Belum diimplementasikan; preview manual yang ada bukan lifecycle otomatis.                                                                                                                                    |
@@ -59,7 +63,7 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 - ✅ Respons model dibatasi JSON `before`/`after` 8 KiB, tanpa path/root tambahan. Backend memakai `ReviewProposal`, memastikan literal cocok unik, perubahan valid dan hasil maksimal 16 KiB.
 - ✅ File yang disetujui dibaca ulang untuk menolak drift selama model menyusun proposal. Perbandingan dibuat backend dari snapshot asli dan hasil terhitung, bukan patch renderer/model yang dieksekusi.
 - ✅ Disclosure menyatakan perbandingan/asli tersimpan dalam history lokal dan tidak memberi izin Apply/command. Output menyatakan file tidak diubah.
-- ✅ Lokal `check:frontend`: **109 Vitest, 33 Python, enam test runner**, format/lint/typecheck/build. Seluruh **46 browser E2E** lokal lulus, termasuk tiga kasus read/approval/review melalui IPC sintetis.
+- ✅ Validasi lokal sebelumnya: **109 Vitest, 33 Python, enam test runner**, format/lint/typecheck/build; **46 browser E2E** termasuk tiga kasus read/approval/review melalui IPC sintetis. Setelah irisan multi-file, validasi terbaru `npm run check:frontend` lulus dengan **130 Vitest, 35 Python, enam test runner**, format/lint/typecheck/build. Rust belum dijalankan lokal karena toolchain tidak tersedia.
 - ✅ Tiga test Rust review baru lulus pada job backend Windows/Linux di run `48719020204`, commit `17f3c2c`, bersama Clippy. Cakupan: proposal valid tanpa tulis, output invalid/drift/overflow tanpa tulis, serta larangan sukses review tanpa file disetujui. Seluruh enam job run tersebut lulus: frontend, kedua backend Rust, Windows portable, serta native Windows/Linux (test, Clippy, audit dan paket NSIS/DEB/AppImage). Ini bukan smoke aplikasi terpasang/provider nyata.
 - ✅ Apply eksperimental kini menggunakan proposal/cache backend, consent terpisah dan executor lintas Windows/Linux; teks review di history **tidak dapat dipakai sebagai token**. Batas keselamatan/recovery dan rilis umum belum selesai (lihat slice Apply di bawah).
 
@@ -170,6 +174,11 @@ Sebelum general release: hilangkan/reduksi race path terhadap proses eksternal, 
 ACL/xattr/metadata Linux, durable journal/recovery serta readback hasil tidak pasti, uji
 installer/ACL nyata pada Windows dan Linux. Jika jawaban Apply hilang, UI meminta inspeksi
 manual dan tidak mengirim ulang. Lihat batas rinci pada `read-agent-produksi.md`.
+
+⏳ Irisan penguatan yang sedang dikerjakan menolak Apply Linux bila target atau kandidat memiliki
+extended attributes; regression test ditambahkan, tetapi compile/test Rust belum dijalankan
+di lingkungan ini. Ini fail-closed, bukan dukungan preservasi metadata atau penghapusan race
+external writer.
 
 ✅ Bukti slice staging: kode **35c9151**, CI **48727660066** seluruh enam job sukses
 (termasuk Rust/native Windows/Linux, Clippy dan bundles). Lokal check:frontend lulus:

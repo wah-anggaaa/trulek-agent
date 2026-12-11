@@ -297,7 +297,11 @@ export function TurnActivity({
         )}
         {job.readApproval && !outcome && (
           <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
-            <strong>{job.readApproval.path}</strong>
+            <ul aria-label={t.projectReadFiles}>
+              {job.readApproval.paths.map((path) => (
+                <li key={path}>{path}</li>
+              ))}
+            </ul>
             <p>{t.projectReadDisclosure}</p>
             {job.readApproval.reviewOnly && <p>{t.projectReviewDisclosure}</p>}
             <div className="demo-tool-actions">

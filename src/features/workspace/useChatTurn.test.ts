@@ -332,14 +332,14 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     vi.mocked(bridge.pollTurn).mockResolvedValue({
       events: [],
       outcome: null,
-      readApproval: { requestId: 'r1', projectId: 'p1', path: 'README.md' },
+      readApproval: { requestId: 'r1', projectId: 'p1', paths: ['README.md'] },
     })
     const hook = await ready(bridge)
     await act(async () =>
       expect(await hook.result.current.start('s1', 'Explain', undefined, true)).toBe(true),
     )
     expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith('s1', 'Explain', undefined, true)
-    await waitFor(() => expect(hook.result.current.job?.readApproval?.path).toBe('README.md'))
+    await waitFor(() => expect(hook.result.current.job?.readApproval?.paths).toEqual(['README.md']))
     let consent!: Promise<void>
     act(() => {
       consent = hook.result.current.decideRead(true)
@@ -365,7 +365,7 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     vi.mocked(bridge.pollTurn).mockResolvedValue({
       events: [],
       outcome: { status: 'finished', turn },
-      readApproval: { requestId: 'stale', projectId: 'p1', path: 'README.md' },
+      readApproval: { requestId: 'stale', projectId: 'p1', paths: ['README.md'] },
     })
     await act(async () => {
       await hook.result.current.start('s1', 'Explain')

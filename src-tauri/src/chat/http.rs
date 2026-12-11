@@ -1,4 +1,5 @@
-//! Text-only backend HTTP adapter selected by native desktop startup.
+//! Bounded backend HTTP adapter selected by native desktop startup.
+//! Supported provider protocols may use the single host-defined read_file tool.
 //! Tests alone can inject a loopback endpoint with a hard-coded synthetic key.
 use super::{
     credentials::CredentialLease,
@@ -17,6 +18,7 @@ use worker::{Frame, Frames, JobControl, Pool, Sender};
 const MAX_WIRE: usize = 1_048_576;
 const MAX_EVENT: usize = 65_536;
 const MAX_EVENTS: usize = 4096;
+const MAX_TOOL_ARGUMENTS: usize = 8192;
 const POLL: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -161,7 +163,9 @@ where
                         }
                     });
                 }
-                Err(_) => continue,
+                Err(_) => {
+                    continue;
+                }
             }
         }
     })
@@ -193,16 +197,118 @@ impl Provider for HttpTextProvider {
             messages.push(serde_json::json!({"role":"assistant","content":assistant}));
         }
         messages.push(serde_json::json!({"role":"user","content":context.user_text}));
-        // Locale is not converted into untrusted system authority. No tools,
-        // filesystem text,headers or caller-supplied URLs enter this request.
-        let mut body = serde_json::json!({"model":self.model,"stream":true,"messages":messages});
-        if self.protocol == Protocol::Anthropic {
-            body["max_tokens"] = serde_json::json!(4096);
+        if let Some(result) = &context.native_tool_result {
+            if !matches!(
+                self.protocol,
+                Protocol::OpenAi | Protocol::Anthropic | Protocol::Gemini
+            ) || (result.call_id.is_empty() && self.protocol != Protocol::Gemini)
+                || (!result.call_id.is_empty() && !valid_tool_call_id(&result.call_id))
+                || result.name != "read_file"
+                || result.arguments.len() > MAX_TOOL_ARGUMENTS
+                || result.content.len() > 40 * 1024
+            {
+                return Err(Failure::Protocol);
+            }
+            bytes = bytes
+                .checked_add(result.arguments.len())
+                .and_then(|size| size.checked_add(result.content.len()))
+                .ok_or(Failure::OutputLimit)?;
+            if bytes > MAX_CONTEXT_BYTES {
+                return Err(Failure::OutputLimit);
+            }
+            let arguments: serde_json::Value =
+                serde_json::from_str(&result.arguments).map_err(|_| Failure::Protocol)?;
+            if !arguments.is_object() {
+                return Err(Failure::Protocol);
+            }
+            let content: serde_json::Value =
+                serde_json::from_str(&result.content).map_err(|_| Failure::Protocol)?;
+            match self.protocol {
+                Protocol::OpenAi => {
+                    messages.push(
+                        serde_json::json!({"role":"assistant","content":null,"tool_calls":[{"id":result.call_id,"type":"function","function":{"name":result.name,"arguments":serde_json::to_string(&arguments).map_err(|_|Failure::Protocol)?}}]})
+                    );
+                    messages.push(
+                        serde_json::json!({"role":"tool","tool_call_id":result.call_id,"content":result.content})
+                    );
+                }
+                Protocol::Anthropic => {
+                    messages.push(
+                        serde_json::json!({"role":"assistant","content":[{"type":"tool_use","id":result.call_id,"name":result.name,"input":arguments}]})
+                    );
+                    messages.push(
+                        serde_json::json!({"role":"user","content":[{"type":"tool_result","tool_use_id":result.call_id,"content":result.content}]})
+                    );
+                }
+                Protocol::Gemini => {
+                    let mut function_call = serde_json::json!({
+                        "name": result.name,
+                        "args": arguments
+                    });
+                    let mut function_response = serde_json::json!({
+                        "name": result.name,
+                        "response": {"files": content}
+                    });
+                    if !result.call_id.is_empty() {
+                        function_call["id"] = serde_json::json!(result.call_id);
+                        function_response["id"] = serde_json::json!(result.call_id);
+                    }
+                    messages.push(serde_json::json!({
+                        "role": "model",
+                        "parts": [{"functionCall": function_call}]
+                    }));
+                    messages.push(serde_json::json!({
+                        "role": "user",
+                        "parts": [{"functionResponse": function_response}]
+                    }));
+                }
+            }
         }
-        if self.protocol == Protocol::Gemini {
-            let contents:Vec<_>=messages.iter().map(|m|serde_json::json!({"role":if m["role"]=="assistant" {"model"}else{"user"},"parts":[{"text":m["content"]}]})).collect();
-            body = serde_json::json!({"contents":contents,"generationConfig":{"maxOutputTokens":4096}});
-        }
+        // Locale is not converted into untrusted system authority. Filesystem
+        // content enters only as a host-approved, bounded native tool result.
+        let allow_native_tools = context.native_read_tool;
+        let tool_description =
+            "Read 1 to 4 relative project text files. The host will ask the user for approval before reading.";
+        let body = match self.protocol {
+            Protocol::OpenAi => {
+                let mut body =
+                    serde_json::json!({"model":self.model,"stream":true,"messages":messages});
+                if allow_native_tools {
+                    body["tools"] = serde_json::json!([{"type":"function","function":{"name":"read_file","description":tool_description,"parameters":{"type":"object","properties":{"paths":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"string"}}},"required":["paths"],"additionalProperties":false}}}]);
+                    body["tool_choice"] = serde_json::json!("auto");
+                }
+                body
+            }
+            Protocol::Anthropic => {
+                let mut body = serde_json::json!({"model":self.model,"stream":true,"max_tokens":4096,"messages":messages});
+                if allow_native_tools {
+                    body["tools"] = serde_json::json!([{"name":"read_file","description":tool_description,"input_schema":{"type":"object","properties":{"paths":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"string"}}},"required":["paths"],"additionalProperties":false}}]);
+                    body["tool_choice"] = serde_json::json!({"type":"auto"});
+                }
+                body
+            }
+            Protocol::Gemini => {
+                let contents = messages
+                    .iter()
+                    .map(|message| {
+                        if message.get("parts").is_some() {
+                            message.clone()
+                        } else {
+                            serde_json::json!({
+                            "role": if message["role"] == "assistant" { "model" } else { "user" },
+                            "parts": [{"text":message["content"]}]
+                        })
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let mut body = serde_json::json!({"contents":contents,"generationConfig":{"maxOutputTokens":4096}});
+                if allow_native_tools {
+                    body["tools"] = serde_json::json!([{"functionDeclarations":[{"name":"read_file","description":tool_description,"parameters":{"type":"OBJECT","properties":{"paths":{"type":"ARRAY","items":{"type":"STRING"},"minItems":1,"maxItems":4}},"required":["paths"]}}]}]);
+                    body["toolConfig"] = serde_json::json!({"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":["read_file"]}});
+                }
+                body
+            }
+        };
         let body = serde_json::to_vec(&body).map_err(|_| Failure::Protocol)?;
         control.check()?;
         let (mut frames, sender) = Frames::pipe(control.clone());
@@ -217,9 +323,18 @@ impl Provider for HttpTextProvider {
         let authorization = self.authorization.clone();
         let protocol = self.protocol;
         let custom = self.custom;
+        let allow_native_tools = allow_native_tools;
         pool.submit(Box::new(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                produce(endpoint, authorization, body, &sender, protocol, custom)
+                produce(
+                    endpoint,
+                    authorization,
+                    body,
+                    &sender,
+                    protocol,
+                    custom,
+                    allow_native_tools,
+                )
             }))
             .unwrap_or(Err(Failure::Io));
             if let Err(error) = result {
@@ -240,6 +355,7 @@ fn produce(
     sender: &Sender,
     protocol: Protocol,
     custom: bool,
+    allow_native_tools: bool,
 ) -> Result<(), Failure> {
     let control = &sender.control;
     control.check()?;
@@ -277,10 +393,18 @@ fn produce(
     let mut response: Response = wait(&rt, control, || request.send())?;
     match response.status().as_u16() {
         200 => {}
-        401 | 403 => return Err(Failure::Auth),
-        429 => return Err(Failure::RateLimit),
-        300..=399 => return Err(Failure::Protocol),
-        _ => return Err(Failure::Io),
+        401 | 403 => {
+            return Err(Failure::Auth);
+        }
+        429 => {
+            return Err(Failure::RateLimit);
+        }
+        300..=399 => {
+            return Err(Failure::Protocol);
+        }
+        _ => {
+            return Err(Failure::Io);
+        }
     }
     let mime = response
         .headers()
@@ -299,13 +423,14 @@ fn produce(
     if response.headers().contains_key("content-encoding")
         || response
             .content_length()
-            .is_some_and(|n| n > MAX_WIRE as u64)
+            .is_some_and(|n| n > (MAX_WIRE as u64))
     {
         return Err(Failure::OutputLimit);
     }
     sender.send(Frame::Ready)?;
     let mut parser = Sse {
         protocol,
+        allow_native_tools,
         ..Sse::default()
     };
     loop {
@@ -322,9 +447,24 @@ fn produce(
         }
     }
 }
+fn valid_tool_call_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|byte| (byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+}
+#[derive(Default)]
+struct PartialToolCall {
+    id: Option<String>,
+    name: Option<String>,
+    arguments: String,
+}
 #[derive(Default)]
 struct Sse {
     protocol: Protocol,
+    allow_native_tools: bool,
+    tool_call: Option<PartialToolCall>,
     pending_done: bool,
     buffer: Vec<u8>,
     data: Vec<u8>,
@@ -346,6 +486,9 @@ impl Sse {
                 }
                 "content_block_start" => match v["content_block"]["type"].as_str() {
                     Some("text") => {
+                        if self.tool_call.is_some() {
+                            return Err(Failure::Protocol);
+                        }
                         if let Some(text) = v["content_block"]["text"]
                             .as_str()
                             .filter(|s| !s.is_empty())
@@ -354,21 +497,79 @@ impl Sse {
                         }
                     }
                     Some("thinking") => (),
-                    _ => return Err(Failure::Protocol),
+                    Some("tool_use") if self.allow_native_tools && self.tool_call.is_none() => {
+                        let id = v["content_block"]["id"]
+                            .as_str()
+                            .filter(|id| valid_tool_call_id(id))
+                            .ok_or(Failure::Protocol)?;
+                        let name = v["content_block"]["name"]
+                            .as_str()
+                            .filter(|name| !name.is_empty() && name.len() <= 64)
+                            .ok_or(Failure::Protocol)?;
+                        let input = &v["content_block"]["input"];
+                        if !input.is_object()
+                            || input.as_object().is_some_and(|map| !map.is_empty())
+                        {
+                            return Err(Failure::Protocol);
+                        }
+                        self.tool_call = Some(PartialToolCall {
+                            id: Some(id.to_owned()),
+                            name: Some(name.to_owned()),
+                            arguments: String::new(),
+                        });
+                    }
+                    _ => {
+                        return Err(Failure::Protocol);
+                    }
                 },
                 "content_block_delta" => match v["delta"]["type"].as_str() {
                     Some("text_delta") => {
+                        if self.tool_call.is_some() {
+                            return Err(Failure::Protocol);
+                        }
                         return Ok(Some(Chunk::Text(
                             v["delta"]["text"].as_str().ok_or(Failure::Protocol)?.into(),
-                        )))
+                        )));
+                    }
+                    Some("input_json_delta") if self.allow_native_tools => {
+                        let partial = self.tool_call.as_mut().ok_or(Failure::Protocol)?;
+                        let json = v["delta"]["partial_json"]
+                            .as_str()
+                            .ok_or(Failure::Protocol)?;
+                        if partial.arguments.len().saturating_add(json.len()) > MAX_TOOL_ARGUMENTS {
+                            return Err(Failure::OutputLimit);
+                        }
+                        partial.arguments.push_str(json);
                     }
                     Some("thinking_delta" | "signature_delta") => (),
-                    _ => return Err(Failure::Protocol),
+                    _ => {
+                        return Err(Failure::Protocol);
+                    }
                 },
                 "message_delta" => match v["delta"]["stop_reason"].as_str() {
-                    Some("end_turn" | "stop_sequence") => self.finished = true,
-                    Some("max_tokens") => return Err(Failure::OutputLimit),
-                    _ => return Err(Failure::Protocol),
+                    Some("end_turn" | "stop_sequence") if self.tool_call.is_none() => {
+                        self.finished = true;
+                    }
+                    Some("tool_use") if self.allow_native_tools => {
+                        let call = self.tool_call.take().ok_or(Failure::Protocol)?;
+                        let arguments: serde_json::Value =
+                            serde_json::from_str(&call.arguments).map_err(|_| Failure::Protocol)?;
+                        if !arguments.is_object() {
+                            return Err(Failure::Protocol);
+                        }
+                        self.finished = true;
+                        return Ok(Some(Chunk::ToolCall {
+                            id: call.id.ok_or(Failure::Protocol)?,
+                            name: call.name.ok_or(Failure::Protocol)?,
+                            arguments: call.arguments,
+                        }));
+                    }
+                    Some("max_tokens") => {
+                        return Err(Failure::OutputLimit);
+                    }
+                    _ => {
+                        return Err(Failure::Protocol);
+                    }
                 },
                 "message_stop" => {
                     if !self.finished {
@@ -377,7 +578,9 @@ impl Sse {
                     return Ok(Some(Chunk::Done));
                 }
                 "content_block_stop" | "ping" => (),
-                _ => return Err(Failure::Protocol),
+                _ => {
+                    return Err(Failure::Protocol);
+                }
             }
             return Ok(None);
         }
@@ -389,20 +592,69 @@ impl Sse {
             return Err(Failure::Protocol);
         }
         let candidate = &candidates[0];
-        if let Some(reason) = candidate["finishReason"].as_str() {
-            match reason {
-                "STOP" => self.pending_done = true,
-                "MAX_TOKENS" => return Err(Failure::OutputLimit),
-                _ => return Err(Failure::Protocol),
-            }
-        }
         let mut text = String::new();
         if let Some(parts) = candidate["content"]["parts"].as_array() {
             for part in parts {
                 if part["thought"] == true {
                     continue;
                 }
-                text.push_str(part["text"].as_str().ok_or(Failure::Protocol)?);
+                if let Some(function) = part.get("functionCall") {
+                    if !self.allow_native_tools || self.tool_call.is_some() || !text.is_empty() {
+                        return Err(Failure::Protocol);
+                    }
+                    let name = function["name"]
+                        .as_str()
+                        .filter(|name| !name.is_empty() && name.len() <= 64)
+                        .ok_or(Failure::Protocol)?;
+                    let args = function
+                        .get("args")
+                        .filter(|args| args.is_object())
+                        .ok_or(Failure::Protocol)?;
+                    let id = match function.get("id") {
+                        Some(value) => value
+                            .as_str()
+                            .filter(|id| valid_tool_call_id(id))
+                            .ok_or(Failure::Protocol)?,
+                        None => "",
+                    };
+                    let arguments = serde_json::to_string(args).map_err(|_| Failure::Protocol)?;
+                    if arguments.len() > MAX_TOOL_ARGUMENTS {
+                        return Err(Failure::OutputLimit);
+                    }
+                    self.tool_call = Some(PartialToolCall {
+                        id: Some(id.to_owned()),
+                        name: Some(name.to_owned()),
+                        arguments,
+                    });
+                } else if let Some(value) = part.get("text") {
+                    text.push_str(value.as_str().ok_or(Failure::Protocol)?);
+                } else {
+                    return Err(Failure::Protocol);
+                }
+            }
+        }
+        if !text.is_empty() && self.tool_call.is_some() {
+            return Err(Failure::Protocol);
+        }
+        if let Some(reason) = candidate["finishReason"].as_str() {
+            match reason {
+                "STOP" | "FUNCTION_CALL" => {
+                    if let Some(call) = self.tool_call.take() {
+                        self.pending_done = true;
+                        return Ok(Some(Chunk::ToolCall {
+                            id: call.id.ok_or(Failure::Protocol)?,
+                            name: call.name.ok_or(Failure::Protocol)?,
+                            arguments: call.arguments,
+                        }));
+                    }
+                    self.pending_done = true;
+                }
+                "MAX_TOKENS" => {
+                    return Err(Failure::OutputLimit);
+                }
+                _ => {
+                    return Err(Failure::Protocol);
+                }
             }
         }
         if !text.is_empty() {
@@ -469,7 +721,7 @@ impl Sse {
                 self.data.pop();
                 let data = std::mem::take(&mut self.data);
                 if data == b"[DONE]" {
-                    if self.protocol != Protocol::OpenAi {
+                    if self.protocol != Protocol::OpenAi || self.tool_call.is_some() {
                         return Err(Failure::Protocol);
                     }
                     return Ok(Some(Chunk::Done));
@@ -514,11 +766,69 @@ impl Sse {
                     .get("delta")
                     .and_then(|v| v.as_object())
                     .ok_or(Failure::Protocol)?;
-                if delta.contains_key("tool_calls")
-                    || delta.contains_key("function_call")
+                if delta.contains_key("function_call")
                     || delta.get("refusal").is_some_and(|v| !v.is_null())
                 {
                     return Err(Failure::Protocol);
+                }
+                if let Some(calls) = delta.get("tool_calls") {
+                    if !self.allow_native_tools
+                        || !calls.is_array()
+                        || calls.as_array().is_none_or(|calls| calls.len() != 1)
+                    {
+                        return Err(Failure::Protocol);
+                    }
+                    let call = &calls[0];
+                    if call
+                        .get("index")
+                        .is_some_and(|index| index.as_u64() != Some(0))
+                        || call
+                            .get("type")
+                            .is_some_and(|kind| kind.as_str() != Some("function"))
+                    {
+                        return Err(Failure::Protocol);
+                    }
+                    let function = call.get("function").ok_or(Failure::Protocol)?;
+                    let partial = self.tool_call.get_or_insert_with(PartialToolCall::default);
+                    if let Some(id) = call.get("id") {
+                        let id = id
+                            .as_str()
+                            .filter(|id| valid_tool_call_id(id))
+                            .ok_or(Failure::Protocol)?;
+                        if partial.id.as_deref().is_some_and(|previous| previous != id) {
+                            return Err(Failure::Protocol);
+                        }
+                        partial.id = Some(id.to_owned());
+                    }
+                    if let Some(name) = function.get("name") {
+                        let name = name
+                            .as_str()
+                            .filter(|name| !name.is_empty() && name.len() <= 64)
+                            .ok_or(Failure::Protocol)?;
+                        if partial
+                            .name
+                            .as_deref()
+                            .is_some_and(|previous| previous != name)
+                        {
+                            return Err(Failure::Protocol);
+                        }
+                        partial.name = Some(name.to_owned());
+                    }
+                    if let Some(arguments) = function.get("arguments") {
+                        let arguments = arguments.as_str().ok_or(Failure::Protocol)?;
+                        if partial.arguments.len().saturating_add(arguments.len())
+                            > MAX_TOOL_ARGUMENTS
+                        {
+                            return Err(Failure::OutputLimit);
+                        }
+                        partial.arguments.push_str(arguments);
+                    }
+                    if delta
+                        .get("content")
+                        .is_some_and(|content| !content.is_null())
+                    {
+                        return Err(Failure::Protocol);
+                    }
                 }
                 if let Some(role) = delta.get("role") {
                     if role.as_str() != Some("assistant") {
@@ -527,9 +837,35 @@ impl Sse {
                 }
                 if let Some(reason) = choice.get("finish_reason").filter(|v| !v.is_null()) {
                     match reason.as_str() {
-                        Some("stop") => self.finished = true,
-                        Some("length") => return Err(Failure::OutputLimit),
-                        _ => return Err(Failure::Protocol),
+                        Some("stop") if self.tool_call.is_none() => {
+                            self.finished = true;
+                        }
+                        Some("tool_calls") if self.allow_native_tools => {
+                            let call = self.tool_call.take().ok_or(Failure::Protocol)?;
+                            let id = call.id.ok_or(Failure::Protocol)?;
+                            let name = call.name.ok_or(Failure::Protocol)?;
+                            if call.arguments.is_empty() {
+                                return Err(Failure::Protocol);
+                            }
+                            let arguments: serde_json::Value =
+                                serde_json::from_str(&call.arguments)
+                                    .map_err(|_| Failure::Protocol)?;
+                            if !arguments.is_object() {
+                                return Err(Failure::Protocol);
+                            }
+                            self.finished = true;
+                            return Ok(Some(Chunk::ToolCall {
+                                id,
+                                name,
+                                arguments: call.arguments,
+                            }));
+                        }
+                        Some("length") => {
+                            return Err(Failure::OutputLimit);
+                        }
+                        _ => {
+                            return Err(Failure::Protocol);
+                        }
                     }
                 }
                 if let Some(content) = delta.get("content").filter(|v| !v.is_null()) {
@@ -584,7 +920,7 @@ impl Sse {
 // retain both their pool slot and coordinator admission until actual exit.
 pub(crate) fn fetch_models(
     control: Control,
-    load: impl FnOnce() -> crate::error::Result<CredentialLease> + Send + 'static,
+    load: impl (FnOnce() -> crate::error::Result<CredentialLease>) + Send + 'static,
     keep_alive: impl Send + 'static,
 ) -> crate::error::Result<Vec<String>> {
     use crate::error::AppError;
@@ -616,7 +952,9 @@ pub(crate) fn fetch_models(
                 return result;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
-            Err(_) => return Err(AppError::new("provider_io")),
+            Err(_) => {
+                return Err(AppError::new("provider_io"));
+            }
         }
     }
 }
@@ -741,10 +1079,18 @@ fn read_models(
         let mut response = wait(&rt, control, || request.send())?;
         match response.status().as_u16() {
             200 => (),
-            401 | 403 => return Err(Failure::Auth),
-            429 => return Err(Failure::RateLimit),
-            300..=399 => return Err(Failure::Protocol),
-            _ => return Err(Failure::Io),
+            401 | 403 => {
+                return Err(Failure::Auth);
+            }
+            429 => {
+                return Err(Failure::RateLimit);
+            }
+            300..=399 => {
+                return Err(Failure::Protocol);
+            }
+            _ => {
+                return Err(Failure::Io);
+            }
         }
         let mime = response
             .headers()
@@ -763,7 +1109,7 @@ fn read_models(
         if response.headers().contains_key("content-encoding")
             || response
                 .content_length()
-                .is_some_and(|n| n > MAX_CATALOG_WIRE.saturating_sub(bytes_seen) as u64)
+                .is_some_and(|n| n > (MAX_CATALOG_WIRE.saturating_sub(bytes_seen) as u64))
         {
             return Err(Failure::OutputLimit);
         }
@@ -867,7 +1213,9 @@ fn parse_model_page(
                     .ok_or(Failure::Protocol)?
                     .into(),
             ),
-            _ => return Err(Failure::Protocol),
+            _ => {
+                return Err(Failure::Protocol);
+            }
         }
     } else {
         if value.get("has_more").and_then(|v| v.as_bool()) == Some(true) {
@@ -877,7 +1225,7 @@ fn parse_model_page(
     };
     if next
         .as_ref()
-        .is_some_and(|v| v.len() > 2048 || v.chars().any(char::is_control))
+        .is_some_and(|v| (v.len() > 2048 || v.chars().any(char::is_control)))
     {
         return Err(Failure::Protocol);
     }
@@ -977,12 +1325,14 @@ mod tests {
                     let started = Instant::now();
                     let mut socket = loop {
                         match listener.accept() {
-                            Ok((socket, _)) => break socket,
+                            Ok((socket, _)) => {
+                                break socket;
+                            }
                             Err(e)
                                 if e.kind() == std::io::ErrorKind::WouldBlock
                                     && started.elapsed() < Duration::from_secs(5) =>
                             {
-                                thread::sleep(Duration::from_millis(5))
+                                thread::sleep(Duration::from_millis(5));
                             }
                             Err(_) => panic!("missing paginated request"),
                         }
@@ -1157,7 +1507,8 @@ mod tests {
             w.join().unwrap();
         }
         for extra in ["Content-Encoding: gzip\r\n", "Content-Length: 8388609\r\n"] {
-            let raw = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Connection: close\r\n\r\n");
+            let raw =
+                format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{extra}Connection: close\r\n\r\n");
             let (p, w) = serve_raw(raw.into_bytes(), Duration::ZERO);
             let (_frames, sender) = Frames::pipe(control());
             assert_eq!(
@@ -1203,6 +1554,8 @@ mod tests {
             locale: "id".into(),
             history: vec![("prior-user".into(), "prior-answer".into())],
             user_text: "hello 世界".into(),
+            native_read_tool: false,
+            native_tool_result: None,
         }
     }
     pub(super) fn control() -> Control {
@@ -1224,8 +1577,15 @@ mod tests {
         loop {
             match p.next()? {
                 Some(Chunk::Text(t)) => out.push(t),
-                Some(Chunk::Done) => return Ok(out),
-                None => return Err(Failure::Protocol),
+                Some(Chunk::ToolCall { .. }) => {
+                    return Err(Failure::Protocol);
+                }
+                Some(Chunk::Done) => {
+                    return Ok(out);
+                }
+                None => {
+                    return Err(Failure::Protocol);
+                }
             }
         }
     }
@@ -1240,12 +1600,14 @@ mod tests {
             let started = Instant::now();
             let mut socket = loop {
                 match listener.accept() {
-                    Ok((s, _)) => break s,
+                    Ok((s, _)) => {
+                        break s;
+                    }
                     Err(e)
                         if e.kind() == std::io::ErrorKind::WouldBlock
                             && started.elapsed() < Duration::from_secs(3) =>
                     {
-                        thread::sleep(Duration::from_millis(5))
+                        thread::sleep(Duration::from_millis(5));
                     }
                     Err(_) => panic!("test listener did not receive connection"),
                 }
@@ -1291,7 +1653,10 @@ mod tests {
         status: u16,
         mime: &str,
     ) -> (HttpTextProvider, thread::JoinHandle<Vec<u8>>) {
-        serve_raw(format!("HTTP/1.1 {status} Test\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes(), Duration::ZERO)
+        serve_raw(
+            format!("HTTP/1.1 {status} Test\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes(),
+            Duration::ZERO
+        )
     }
     #[test]
     fn split_utf8_and_every_byte_boundary_yield_same_sse_result() {
@@ -1305,6 +1670,7 @@ mod tests {
                 while let Some(chunk) = parser.next().unwrap() {
                     match chunk {
                         Chunk::Text(t) => out.push(t),
+                        Chunk::ToolCall { .. } => panic!("unexpected native tool call"),
                         Chunk::Done => {
                             completed = true;
                             break;
@@ -1319,7 +1685,11 @@ mod tests {
     #[test]
     fn sse_bom_comments_crlf_cr_and_multiline_data() {
         for ending in ["\n", "\r\n", "\r"] {
-            let body = format!("\u{feff}:comment\nid: one\nretry: 5\nevent: message\ndata: {{\ndata: \"choices\":[{{\"delta\":{{\"content\":\"x\"}}}}]}}\n\n{}", done()).replace('\n', ending);
+            let body =
+                format!("\u{feff}:comment\nid: one\nretry: 5\nevent: message\ndata: {{\ndata: \"choices\":[{{\"delta\":{{\"content\":\"x\"}}}}]}}\n\n{}", done()).replace(
+                    '\n',
+                    ending
+                );
             assert_eq!(parse(body.as_bytes()).unwrap(), vec!["x"]);
         }
     }
@@ -1340,6 +1710,7 @@ mod tests {
             serde_json::json!({"choices":[]}),
             serde_json::json!({"choices":[{},{}]}),
             serde_json::json!({"choices":[{"delta":{"tool_calls":[]}}]}),
+            serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_x","type":"function","function":{"name":"read_file","arguments":"{\"paths\":[\"README.md\"]}"}}]},"finish_reason":"tool_calls"}]}),
             serde_json::json!({"choices":[{"delta":{"refusal":"no"}}]}),
             serde_json::json!({"choices":[{"delta":{"role":"system"}}]}),
             serde_json::json!({"choices":[{"index":1,"delta":{}}]}),
@@ -1351,6 +1722,79 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn openai_native_read_tool_round_trips_call_and_host_result_messages() {
+        let response = format!(
+            "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_read_1","type":"function","function":{"name":"read_file","arguments":"{\"paths\":["}}]},"finish_reason":null}]}),
+            serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"README.md\"]}"}}]},"finish_reason":null}]}),
+            serde_json::json!({"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]})
+        );
+        let (provider, worker) = serve(&response, 200, "text/event-stream");
+        let mut request_context = context();
+        request_context.native_read_tool = true;
+        let control = control();
+        let mut stream = provider.open(&request_context, &control).unwrap();
+        match stream.next(&control).unwrap() {
+            Chunk::ToolCall {
+                id,
+                name,
+                arguments,
+            } => {
+                assert_eq!(id, "call_read_1");
+                assert_eq!(name, "read_file");
+                assert_eq!(
+                    serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["paths"][0],
+                    "README.md"
+                );
+            }
+            _ => panic!("expected native function call"),
+        }
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Done));
+        let request = worker.join().unwrap();
+        let split = request
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+        assert_eq!(body["tool_choice"], "auto");
+        assert_eq!(body["tools"][0]["function"]["name"], "read_file");
+        assert_eq!(
+            body["tools"][0]["function"]["parameters"]["properties"]["paths"]["maxItems"],
+            4
+        );
+
+        let (provider, worker) = serve(
+            &format!("{}{}", text("Answer"), done()),
+            200,
+            "text/event-stream",
+        );
+        let mut followup = context();
+        followup.native_tool_result = Some(crate::chat::provider::NativeToolResult {
+            call_id: "call_read_1".into(),
+            name: "read_file".into(),
+            arguments: r#"{"paths":["README.md"]}"#.into(),
+            content: r#"[{"path":"README.md","content":"approved bytes"}]"#.into(),
+        });
+        let mut stream = provider.open(&followup, &control).unwrap();
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Text(text) if text == "Answer"));
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Done));
+        let request = worker.join().unwrap();
+        let split = request
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+        assert_eq!(body["messages"][3]["role"], "assistant");
+        assert_eq!(body["messages"][3]["tool_calls"][0]["id"], "call_read_1");
+        assert_eq!(body["messages"][4]["role"], "tool");
+        assert_eq!(body["messages"][4]["tool_call_id"], "call_read_1");
+        assert!(body["messages"][4]["content"]
+            .as_str()
+            .unwrap()
+            .contains("approved bytes"));
+    }
+
     #[test]
     fn finish_reason_does_not_replace_done_sentinel() {
         let stop = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n";
@@ -1505,7 +1949,9 @@ mod tests {
                     return false;
                 }
                 match listener.accept() {
-                    Ok((s, _)) => break s,
+                    Ok((s, _)) => {
+                        break s;
+                    }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         assert!(
                             start.elapsed() < Duration::from_secs(5),
@@ -1524,7 +1970,9 @@ mod tests {
             let mut request = Vec::new();
             loop {
                 let n = match socket.read(&mut bytes) {
-                    Ok(0) | Err(_) => return false,
+                    Ok(0) | Err(_) => {
+                        return false;
+                    }
                     Ok(n) => n,
                 };
                 request.extend_from_slice(&bytes[..n]);
@@ -1619,7 +2067,9 @@ mod tests {
             s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
             let mut b = [0; 8192];
             let _ = s.read(&mut b);
-            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 100\r\n\r\n").unwrap();
+            s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 100\r\n\r\n"
+            ).unwrap();
             thread::sleep(Duration::from_secs(1));
         });
         // Start the body deadline only after headers are ready, not during
@@ -1780,6 +2230,8 @@ mod additional_tests {
             locale: "id".into(),
             history: vec![],
             user_text: "no request".into(),
+            native_read_tool: false,
+            native_tool_result: None,
         };
         assert_eq!(
             provider.open(&context, &c).err().unwrap(),
@@ -1804,7 +2256,16 @@ mod additional_tests {
     }
     fn native_fixture(protocol: Protocol) -> String {
         if protocol == Protocol::Anthropic {
-            [serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),serde_json::json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"native 世界"}}),serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),serde_json::json!({"type":"message_stop"})].iter().map(|v|format!("event: {}\ndata: {v}\n\n",v["type"].as_str().unwrap())).collect()
+            [
+                serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),
+                serde_json::json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),
+                serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"native 世界"}}),
+                serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+                serde_json::json!({"type":"message_stop"}),
+            ]
+                .iter()
+                .map(|v| format!("event: {}\ndata: {v}\n\n",v["type"].as_str().unwrap()))
+                .collect()
         } else {
             format!(
                 "data: {}\n\n",
@@ -1828,7 +2289,10 @@ mod additional_tests {
                     while let Some(chunk) = parser.next().unwrap() {
                         match chunk {
                             Chunk::Text(t) => text.push_str(&t),
-                            Chunk::Done => completed += 1,
+                            Chunk::ToolCall { .. } => panic!("unexpected native tool call"),
+                            Chunk::Done => {
+                                completed += 1;
+                            }
                         }
                     }
                 }
@@ -1848,7 +2312,7 @@ mod additional_tests {
         for (protocol, value, expected) in [
             (
                 Protocol::Anthropic,
-                serde_json::json!({"type":"content_block_start","content_block":{"type":"tool_use"}}),
+                serde_json::json!({"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_read_1","name":"read_file","input":{}}}),
                 Failure::Protocol,
             ),
             (
@@ -1863,7 +2327,20 @@ mod additional_tests {
             ),
             (
                 Protocol::Gemini,
-                serde_json::json!({"candidates":[{"content":{"parts":[{"functionCall":{"name":"shell"}}]}}]}),
+                serde_json::json!({
+                    "candidates": [{
+                        "content": {
+                            "parts": [{
+                                "functionCall": {
+                                    "id": "call_read_1",
+                                    "name": "read_file",
+                                    "args": {"paths": ["README.md"]}
+                                }
+                            }]
+                        },
+                        "finishReason": "STOP"
+                    }]
+                }),
                 Failure::Protocol,
             ),
             (
@@ -1923,6 +2400,208 @@ mod additional_tests {
             }
         }
     }
+    #[test]
+    fn anthropic_and_gemini_native_read_tools_round_trip_approved_results() {
+        let anthropic_call = [
+            (
+                "message_start",
+                serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),
+            ),
+            (
+                "content_block_start",
+                serde_json::json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_read_1","name":"read_file","input":{}}}),
+            ),
+            (
+                "content_block_delta",
+                serde_json::json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"paths\":[\"README.md\"]}"}}),
+            ),
+            (
+                "message_delta",
+                serde_json::json!({"type":"message_delta","delta":{"stop_reason":"tool_use"}}),
+            ),
+            ("message_stop", serde_json::json!({"type":"message_stop"})),
+        ]
+            .iter()
+            .map(|(event, value)| format!("event: {event}\ndata: {value}\n\n"))
+            .collect::<String>();
+        let gemini_call_value = serde_json::json!({
+            "candidates": [{
+                "content": {
+                    "parts": [{
+                        "functionCall": {
+                            "id": "gemini_read_1",
+                            "name": "read_file",
+                            "args": {"paths": ["README.md"]}
+                        }
+                    }]
+                },
+                "finishReason": "STOP"
+            }]
+        });
+        let gemini_call = format!("data: {gemini_call_value}\n\n");
+        for (protocol, response, expected_id) in [
+            (Protocol::Anthropic, anthropic_call, "toolu_read_1"),
+            (Protocol::Gemini, gemini_call, "gemini_read_1"),
+        ] {
+            let (mut provider, worker) = serve(&response, 200, "text/event-stream");
+            provider.protocol = protocol;
+            provider.authorization = HeaderValue::from_static("synthetic-native-key");
+            provider
+                .endpoint
+                .set_path(if protocol == Protocol::Anthropic {
+                    "/v1/messages"
+                } else {
+                    "/v1beta/models/test-model:streamGenerateContent"
+                });
+            let mut planning = context();
+            planning.native_read_tool = true;
+            let c = control();
+            let mut stream = provider.open(&planning, &c).unwrap();
+            match stream.next(&c).unwrap() {
+                Chunk::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } => {
+                    assert_eq!(id, expected_id);
+                    assert_eq!(name, "read_file");
+                    assert_eq!(
+                        serde_json::from_str::<serde_json::Value>(&arguments).unwrap()["paths"][0],
+                        "README.md"
+                    );
+                }
+                _ => panic!("expected native read_file call"),
+            }
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+            let request = worker.join().unwrap();
+            let split = request.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+            assert!(body["tools"].is_array());
+            if protocol == Protocol::Anthropic {
+                assert_eq!(body["tools"][0]["name"], "read_file");
+                assert_eq!(body["tool_choice"]["type"], "auto");
+            } else {
+                assert_eq!(
+                    body["tools"][0]["functionDeclarations"][0]["name"],
+                    "read_file"
+                );
+                assert_eq!(
+                    body["toolConfig"]["functionCallingConfig"]["allowedFunctionNames"][0],
+                    "read_file"
+                );
+            }
+
+            let (mut provider, worker) = serve(&native_fixture(protocol), 200, "text/event-stream");
+            provider.protocol = protocol;
+            provider.authorization = HeaderValue::from_static("synthetic-native-key");
+            provider
+                .endpoint
+                .set_path(if protocol == Protocol::Anthropic {
+                    "/v1/messages"
+                } else {
+                    "/v1beta/models/test-model:streamGenerateContent"
+                });
+            let mut followup = context();
+            followup.native_tool_result = Some(crate::chat::provider::NativeToolResult {
+                call_id: expected_id.into(),
+                name: "read_file".into(),
+                arguments: r#"{"paths":["README.md"]}"#.into(),
+                content: r#"[{"path":"README.md","content":"approved snapshot"}]"#.into(),
+            });
+            let mut stream = provider.open(&followup, &c).unwrap();
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Text(_)));
+            assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+            let request = worker.join().unwrap();
+            let split = request.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+            if protocol == Protocol::Anthropic {
+                assert_eq!(body["messages"][3]["content"][0]["type"], "tool_use");
+                assert_eq!(body["messages"][3]["content"][0]["id"], expected_id);
+                assert_eq!(body["messages"][4]["content"][0]["type"], "tool_result");
+                assert!(body["messages"][4]["content"][0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("approved snapshot"));
+            } else {
+                assert_eq!(
+                    body["contents"][3]["parts"][0]["functionCall"]["id"],
+                    expected_id
+                );
+                assert_eq!(
+                    body["contents"][4]["parts"][0]["functionResponse"]["id"],
+                    expected_id
+                );
+                assert!(
+                    body["contents"][4]["parts"][0]["functionResponse"]["response"]["files"][0]
+                        ["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("approved snapshot")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn gemini_optional_call_id_is_not_fabricated_in_followup() {
+        let response_value = serde_json::json!({
+            "candidates": [{
+                "content": {"parts": [{
+                    "functionCall": {
+                        "name": "read_file",
+                        "args": {"paths": ["README.md"]}
+                    }
+                }]},
+                "finishReason": "STOP"
+            }]
+        });
+        let response = format!("data: {response_value}\n\n");
+        let (mut provider, worker) = serve(&response, 200, "text/event-stream");
+        provider.protocol = Protocol::Gemini;
+        provider.authorization = HeaderValue::from_static("synthetic-native-key");
+        provider
+            .endpoint
+            .set_path("/v1beta/models/test-model:streamGenerateContent");
+        let mut planning = context();
+        planning.native_read_tool = true;
+        let c = control();
+        let mut stream = provider.open(&planning, &c).unwrap();
+        match stream.next(&c).unwrap() {
+            Chunk::ToolCall { id, name, .. } => {
+                assert!(id.is_empty());
+                assert_eq!(name, "read_file");
+            }
+            _ => panic!("expected Gemini function call"),
+        }
+        assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+        worker.join().unwrap();
+
+        let (mut provider, worker) =
+            serve(&native_fixture(Protocol::Gemini), 200, "text/event-stream");
+        provider.protocol = Protocol::Gemini;
+        provider.authorization = HeaderValue::from_static("synthetic-native-key");
+        provider
+            .endpoint
+            .set_path("/v1beta/models/test-model:streamGenerateContent");
+        let mut followup = context();
+        followup.native_tool_result = Some(crate::chat::provider::NativeToolResult {
+            call_id: String::new(),
+            name: "read_file".into(),
+            arguments: r#"{"paths":["README.md"]}"#.into(),
+            content: r#"[{"path":"README.md","content":"approved snapshot"}]"#.into(),
+        });
+        let mut stream = provider.open(&followup, &c).unwrap();
+        assert!(matches!(stream.next(&c).unwrap(), Chunk::Text(_)));
+        assert!(matches!(stream.next(&c).unwrap(), Chunk::Done));
+        let request = worker.join().unwrap();
+        let split = request.windows(4).position(|b| b == b"\r\n\r\n").unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&request[split + 4..]).unwrap();
+        let function_call = &body["contents"][3]["parts"][0]["functionCall"];
+        let function_response = &body["contents"][4]["parts"][0]["functionResponse"];
+        assert!(function_call.get("id").is_none());
+        assert!(function_response.get("id").is_none());
+    }
+
     #[test]
     fn native_production_endpoints_are_fixed_and_contain_no_key() {
         for (preset, path) in [
