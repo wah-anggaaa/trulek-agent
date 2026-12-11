@@ -235,10 +235,11 @@ impl CustomProvider {
             || url.port() == Some(0)
             || !host
                 .bytes()
-                .all(|b| (b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')))
-            || !url.path().bytes().all(|b| {
-                (b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
-            })
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            || !url
+                .path()
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~'))
         {
             return Err(bad());
         }
@@ -284,9 +285,9 @@ impl ProviderConfig {
         if model.is_empty()
             || model.len() > 128
             || !model.as_bytes()[0].is_ascii_alphanumeric()
-            || !model.bytes().all(|b| {
-                (b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
-            })
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
             || model.contains("://")
         {
             return Err(bad());

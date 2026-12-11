@@ -323,7 +323,6 @@ impl Provider for HttpTextProvider {
         let authorization = self.authorization.clone();
         let protocol = self.protocol;
         let custom = self.custom;
-        let allow_native_tools = allow_native_tools;
         pool.submit(Box::new(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 produce(
@@ -452,7 +451,7 @@ fn valid_tool_call_id(value: &str) -> bool {
         && value.len() <= 256
         && value
             .bytes()
-            .all(|byte| (byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 #[derive(Default)]
 struct PartialToolCall {
@@ -1225,7 +1224,7 @@ fn parse_model_page(
     };
     if next
         .as_ref()
-        .is_some_and(|v| (v.len() > 2048 || v.chars().any(char::is_control)))
+        .is_some_and(|v| v.len() > 2048 || v.chars().any(char::is_control))
     {
         return Err(Failure::Protocol);
     }
