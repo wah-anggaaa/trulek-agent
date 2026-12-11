@@ -119,7 +119,7 @@ jobs:
             printf '::error title=Backend check detail::%s\n' "$details"
           fi
           exit "$result"
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
+      - run: python scripts/ci-command.py --title "Rust Clippy failure" -- cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
       - name: Verify the committed lockfile was not changed
         run: git diff --exit-code -- src-tauri/Cargo.lock
       - name: Save successful headless Cargo registry and build cache
@@ -273,7 +273,7 @@ jobs:
             cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
             cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::locked_test::native_locked_fails_closed -- --ignored --exact
           '
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - run: python scripts/ci-command.py --title "Rust Clippy failure" -- cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Install pinned cargo-deny on exact cache miss (with diagnostics)
         if: steps.audit-tool-cache.outputs.cache-hit != 'true'
         shell: bash
