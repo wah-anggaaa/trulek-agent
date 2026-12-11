@@ -100,7 +100,10 @@ fn accepts_the_exact_aggregate_read_limit() {
     let request = br#"{"name":"read_file","arguments":{"paths":["max-a.txt","max-b.txt"]}}"#;
     let files = tool.call(request, |paths| paths.len() == 2).unwrap();
     assert_eq!(files.len(), 2);
-    assert_eq!(files.iter().map(|file| file.bytes).sum::<usize>(), 32 * 1024);
+    assert_eq!(
+        files.iter().map(|file| file.bytes).sum::<usize>(),
+        32 * 1024
+    );
 }
 
 #[test]
@@ -115,7 +118,9 @@ fn read_set_limits_duplicates_and_aggregate_bytes_fail_closed_before_consent() {
         &br#"{"name":"read_file","arguments":{"paths":["max-a.txt","max-b.txt","small.txt"]}}"#[..],
     ] {
         let mut tool = ReadTool::new(&state, &roots, &control).unwrap();
-        assert!(tool.call(request, |_| panic!("invalid read set must not prompt")).is_err());
+        assert!(tool
+            .call(request, |_| panic!("invalid read set must not prompt"))
+            .is_err());
     }
 }
 

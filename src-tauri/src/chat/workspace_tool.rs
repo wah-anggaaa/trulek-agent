@@ -195,7 +195,9 @@ pub fn prepare_reviewed_prompt(
     // The user already reviewed this exact file and pressed Send. A model
     // request must never use this consent path.
     let mut files = tool
-        .call(&request, |paths| paths.len() == 1 && paths[0] == reviewed.path)
+        .call(&request, |paths| {
+            paths.len() == 1 && paths[0] == reviewed.path
+        })
         .map_err(|error| {
             if error.code == "too_large" {
                 AppError::new("project_file_too_large")

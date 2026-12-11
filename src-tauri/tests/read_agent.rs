@@ -128,8 +128,7 @@ fn approval(access: &ReadAccess) -> trulek_core::chat::read_agent::ReadApproval 
     }
 }
 const READ: &str = r#"{"name":"read_file","arguments":{"paths":["README.md"]}}"#;
-const READ_MANY: &str =
-    r#"{"name":"read_file","arguments":{"paths":["README.md","src/lib.rs"]}}"#;
+const READ_MANY: &str = r#"{"name":"read_file","arguments":{"paths":["README.md","src/lib.rs"]}}"#;
 
 #[test]
 fn explicit_approval_reads_once_and_feeds_real_workspace_bytes_to_followup() {
@@ -181,7 +180,9 @@ fn native_tool_call_uses_the_same_explicit_approval_and_returns_structured_tool_
     let control = Control::new(Duration::from_secs(10)).unwrap();
     let worker = std::thread::spawn(move || {
         let mut stream = provider.open(&context(), &control).unwrap();
-        assert!(matches!(stream.next(&control).unwrap(), Chunk::Text(text) if text == "Native tool result used"));
+        assert!(
+            matches!(stream.next(&control).unwrap(), Chunk::Text(text) if text == "Native tool result used")
+        );
         assert!(matches!(stream.next(&control).unwrap(), Chunk::Done));
     });
     let request = approval(&access);

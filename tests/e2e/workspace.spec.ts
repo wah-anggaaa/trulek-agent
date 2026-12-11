@@ -1978,7 +1978,7 @@ for (const [approve, review] of [
                     readApproval: {
                       requestId: 'read-request',
                       projectId: project.id,
-                      path: 'README.md',
+                      paths: ['README.md'],
                       reviewOnly: state.starts[0]?.requestChangeReview === true,
                     },
                   }
@@ -2018,7 +2018,7 @@ for (const [approve, review] of [
     await page.getByRole('button', { name: 'Open navigation' }).click()
     await page.getByRole('button', { name: 'Read consent session', exact: true }).click()
     const optIn = page.getByRole('checkbox', {
-      name: 'Allow AI to request one project file for this task',
+      name: 'Allow AI to request up to four project files for this task',
     })
     await expect(optIn).not.toBeChecked()
     await optIn.check()
