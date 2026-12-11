@@ -4,6 +4,10 @@ Tanggal: 10 Desember 2026
 
 Status: implementasi bertahap telah dimulai atas persetujuan pengguna. Lihat status aktual di bawah; tanda ✅ berlaku hanya untuk lingkup yang disebutkan, bukan klaim lulus desktop/native.
 
+## Backlog coding agent produksi
+
+✅ Permintaan pencatatan fitur yang belum terhubung/berfungsi penuh ditindaklanjuti di [rencana coding agent produksi](rencana-coding-agent-produksi.md). Dokumen tersebut memisahkan verifikasi koneksi native, read/approval AI, review/apply, check/command, lifecycle dev server/preview dan gerbang end-to-end. Tahap 1 kini dimulai dengan generator fixture dan laporan smoke sintetis (`npm run smoke:prepare`); belum merupakan hasil uji aplikasi terpasang.
+
 ## Tujuan dan batasan
 
 Memprioritaskan keandalan riwayat percakapan, keamanan input terminal, dan integrasi desktop; kemudian memperbaiki skalabilitas workspace, dokumentasi, dan pengalaman pengembang.

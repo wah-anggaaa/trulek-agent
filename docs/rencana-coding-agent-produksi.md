@@ -1,0 +1,81 @@
+# Rencana pengerjaan coding agent produksi
+
+Status: **tahap 1 dimulai — persiapan pengujian native tersedia; pengujian aplikasi terpasang belum dijalankan**.
+
+Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
+
+## Sasaran
+
+Alur produksi yang dituju: pilih proyek → kirim tugas ke provider → AI meminta membaca file → pengguna menyetujui → backend membaca file yang diizinkan → AI mengusulkan perubahan → pengguna meninjau diff dan menyetujui Apply → backend menerapkan perubahan dengan aman → pengguna menyetujui Check/command → hasil nyata ditampilkan → preview dijalankan melalui proses yang dimiliki aplikasi.
+
+Demo/fixture tidak boleh dianggap implementasi alur tersebut. Flag demo tidak boleh dijadikan izin operasi proyek nyata.
+
+## Kemajuan tahap 1
+
+- ✅ CI baseline commit `ead1fe5`, run `48712931222`, seluruh enam job lulus. Ini bukti test/build CI, bukan bukti alur aplikasi terpasang.
+- ✅ `npm run smoke:prepare` membuat workspace sintetis dan template bukti per eksekusi tanpa menyentuh profil pengguna, menjalankan installer, script proyek atau provider.
+- ✅ Fixture mencakup Unicode, file kosong, binary/UTF-8 invalid, canary luar workspace dan link bila OS mengizinkan; semua status bukti awal `not_run`.
+- ✅ Tiga regression test generator ditambahkan ke runner Node lokal dan job Windows portable. Dokumentasi integrasi diperbarui agar hasil CI Rust tidak lagi disebut belum dieksekusi.
+- ⏳ Sandbox ini tidak menyediakan Cargo maupun lingkungan desktop Windows/Linux terpasang. Uji UI native, provider nyata dan credential store tetap membutuhkan akun OS/VM sementara; tidak ditandai lulus berdasarkan generator.
+- ⏳ Belum ada izin tool model baru yang diaktifkan; read/approval produksi adalah tahap berikutnya setelah gerbang terkait diperiksa.
+
+## Daftar pekerjaan dan urutan
+
+### 1. Verifikasi koneksi yang sudah tersedia
+
+- [ ] Uji aplikasi terpasang Windows dan Linux pada profil/proyek sementara: buka workspace, daftar/baca file, sesi/riwayat/bahasa, Activity dan persistence setelah restart.
+- [ ] Verifikasi provider dan credential store OS: simpan/hapus key, kirim chat nyata, streaming, Stop, error dan pemulihan tanpa replay. Jangan menyimpan key dalam log atau bukti.
+- [ ] Verifikasi PTY/ConPTY melalui UI, termasuk resize, output, kegagalan input parsial, tutup/buka tab dan penutupan proses. Terminal bukan sandbox keamanan.
+- [ ] Verifikasi Git Changes read-only dan isolasi preview dari IPC jendela utama.
+
+**Selesai bila:** tersedia bukti native per OS sesuai `desktop-smoke.md`, bukan hanya hasil stub browser atau paket berhasil dibangun. Perbaiki kegagalan nyata yang ditemukan sebelum memperluas otomatisasi.
+
+### 2. Tool AI membaca proyek dengan persetujuan
+
+- [ ] Hubungkan protokol tool provider ke coordinator backend dan UI approval produksi; jangan mempercayai instruksi dalam isi file.
+- [ ] Ikat permintaan ke turn, sesi, capability proyek, path tervalidasi dan batas ukuran. Model/renderer tidak boleh menentukan root ambient.
+- [ ] Persetujuan sekali pakai, spesifik terhadap file/aksi yang ditampilkan, dengan penolakan dan pembatalan yang eksplisit.
+- [ ] Tangani perpindahan proyek, Stop, restart, request usang dan error tanpa menjalankan ulang tindakan otomatis.
+
+**Selesai bila:** proyek sementara benar-benar dibaca hanya setelah persetujuan yang cocok; penolakan, traversal/symlink, file sensitif, proyek berubah dan pembatalan diuji.
+
+### 3. Proposal perubahan, review diff dan Apply produksi
+
+- [ ] Buat proposal di backend, terikat snapshot file, proyek, sesi dan turn; tampilkan diff nyata sebelum persetujuan.
+- [ ] Implementasikan apply sekali pakai dengan revalidasi snapshot dan penulisan aman terhadap symlink/race, batas ukuran serta perlindungan file sensitif.
+- [ ] Tolak apply bila isi/path/proyek berubah setelah review; tangani kegagalan parsial tanpa klaim sukses palsu atau replay.
+- [ ] Ganti alur demo dengan IPC produksi yang terbatas, tanpa mengizinkan renderer menulis path sewenang-wenang.
+
+**Selesai bila:** file proyek sementara berubah tepat sesuai diff yang disetujui; penolakan, persetujuan berulang/usang, drift, race dan kegagalan tulis diuji di Windows/Linux.
+
+### 4. Check dan command produksi
+
+- [ ] Tampilkan executable, argumen, direktori kerja dan risiko hak host sebelum persetujuan pengguna.
+- [ ] Validasi executable/dialect dan ikat izin sekali pakai ke tindakan yang disetujui. Jangan mengeksekusi teks model atau script proyek secara otomatis.
+- [ ] Batasi output, durasi dan jumlah proses; sediakan Stop/cancellation serta ownership proses dan turunannya.
+- [ ] Tampilkan stdout/stderr, exit code dan hasil tidak pasti secara jujur; jangan mengulang command setelah timeout/error yang tidak membuktikan proses belum berjalan.
+
+**Selesai bila:** pemeriksaan nyata berjalan hanya setelah persetujuan; output/exit code akurat dan skenario gagal, timeout, Stop serta cleanup proses diuji lintas OS. Pembatasan ini bukan klaim sandbox OS.
+
+### 5. Lifecycle dev server dan preview
+
+- [ ] Pengguna memilih/menyetujui perintah server dan direktori proyek; jangan otomatis menjalankan package scripts dari proyek tidak tepercaya.
+- [ ] Kelola proses, status startup, alamat/port, kegagalan dan Stop; tentukan cleanup saat proyek/jendela/aplikasi ditutup.
+- [ ] Hubungkan preview ke server yang benar tanpa memberi konten preview akses main IPC.
+- [ ] Putuskan dan dokumentasikan dukungan aset relatif preview HTML statis melalui mekanisme lokal terbatas ke capability proyek; jangan membuka akses filesystem ambient.
+
+**Selesai bila:** start → ready/error → preview → stop bekerja dengan server nyata, tidak meninggalkan proses yatim dan tetap mengisolasi konten proyek.
+
+### 6. Gerbang end-to-end dan pelaporan status
+
+- [ ] Uji alur lengkap baca → review → apply → check → preview pada proyek sementara di Windows/Linux.
+- [ ] Pertahankan regression test frontend, Rust, SQL/ACL dan browser; bedakan fixture, test native dan uji provider nyata dalam laporan.
+- [ ] Perbarui matriks integrasi dan checklist dengan hasil aktual, batas verifikasi serta bukti per OS. Jangan menandai seluruh fitur selesai berdasarkan CI saja.
+
+## Batas pekerjaan dan status berikutnya
+
+✅ Daftar pekerjaan, urutan, batas keamanan dan kriteria selesai telah dicatat.
+
+⏳ Seluruh checkbox native di atas tetap terbuka. Persiapan fixture bukan eksekusi smoke. Berikutnya jalankan checklist pada paket terpasang, perbaiki kegagalan nyata yang ditemukan, lalu integrasikan read/approval sebelum edit dan command.
+
+Referensi: [matriks integrasi](frontend-backend-integration.md), [rencana peningkatan fondasi](rencana-peningkatan.md), [gerbang smoke desktop](desktop-smoke.md).

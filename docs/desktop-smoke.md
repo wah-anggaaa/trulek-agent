@@ -4,6 +4,14 @@
 
 Gunakan VM/profil OS sementara, workspace dan riwayat sintetis, tanpa API key produksi. Jalankan terpisah di Windows dan Linux. Jika perlu key, gunakan key uji khusus dengan kuota minimum; jangan masukkan ke screenshot/log.
 
+## Persiapan fixture sintetis ✅
+
+Jalankan `npm run smoke:prepare` (Node >=22.12, tanpa dependency npm tambahan). Script membuat **direktori sementara baru** berisi workspace UTF-8/Unicode, file kosong, binary/UTF-8 invalid, canary di luar workspace, link untuk uji batas bila OS mengizinkan, `PETUNJUK.md` dan `evidence.json`. Lokasi dicetak setelah persiapan. Tidak ada file profil aplikasi yang dibaca/diubah, aplikasi yang dibuka, atau command proyek/provider yang dijalankan. Script tidak menerima argumen path/launch agar tidak menimpa direktori pengguna.
+
+Semua langkah laporan dimulai `not_run`. Isi metadata paket dan `testedCommit` dari paket yang benar-benar dipasang; `sourceCommit` hanya commit checkout saat persiapan. Link gagal dibuat berarti uji link masih terblokir, bukan lulus. Fixture tidak membuat Git repo; inisialisasi repository sintetis dilakukan eksplisit saat menguji Changes.
+
+**Tetap gunakan akun OS/VM sementara.** Workspace sementara tidak mengisolasi database aplikasi atau credential store OS. Gunakan laporan terpisah per OS/paket. Jangan unggah bukti mentah yang memuat data privat. Persiapan ini bukan hasil smoke, bukan sandbox, dan bukan implementasi AI tools.
+
 ## Rekaman hasil per OS
 
 Isi untuk setiap eksekusi: commit SHA, OS/versi, versi WebView2/WebKitGTK, versi/nama paket dan hash SHA-256, waktu UTC, penguji, hasil tiap langkah, lokasi artefak privat yang sudah disunting, serta langkah yang terblokir. Hasil awal: Windows **belum dijalankan**, Linux **belum dijalankan**.

@@ -23,7 +23,8 @@
     "check": "node scripts/check.mjs all",
     "check:frontend": "node scripts/check.mjs frontend",
     "check:backend": "node scripts/check.mjs backend",
-    "test:checks": "node --test scripts/check.test.mjs"
+    "test:checks": "node --test scripts/check.test.mjs scripts/prepare-desktop-smoke.test.mjs",
+    "smoke:prepare": "node scripts/prepare-desktop-smoke.mjs"
   },
   "dependencies": {
     "@fontsource-variable/azeret-mono": "5.3.1",

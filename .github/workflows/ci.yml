@@ -53,7 +53,7 @@ jobs:
         with:
           node-version: '22.22.3'
       # Standard-library tests only: no Cargo, desktop, npm install or real app data.
-      - run: node --test scripts/check.test.mjs
+      - run: node --test scripts/check.test.mjs scripts/prepare-desktop-smoke.test.mjs
       - run: python -B -m unittest discover -s tests/backend -v
   backend-headless:
     name: Rust backend (no desktop libraries)
