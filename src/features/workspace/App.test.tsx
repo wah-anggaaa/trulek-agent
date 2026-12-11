@@ -295,7 +295,12 @@ describe('workspace flow', () => {
           ? {
               events: [],
               outcome: null,
-              readApproval: { requestId: 'read-request', projectId: 'p1', path: 'src/halo.txt' },
+              readApproval: {
+                requestId: 'read-request',
+                projectId: 'p1',
+                paths: review ? ['src/halo.txt'] : ['src/halo.txt', 'src/helper.ts'],
+                reviewOnly: review,
+              },
             }
           : {
               events: [],
@@ -319,7 +324,7 @@ describe('workspace flow', () => {
       await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
       await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
       const optIn = screen.getByRole('checkbox', {
-        name: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+        name: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
       })
       expect(optIn).not.toBeChecked()
       await user.click(optIn)
@@ -332,7 +337,8 @@ describe('workspace flow', () => {
       await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
       const approval = await screen.findByRole('group', { name: 'Persetujuan baca file proyek' })
       expect(approval).toHaveTextContent('src/halo.txt')
-      expect(approval).toHaveTextContent('mengirim isinya ke provider')
+      if (!review) expect(approval).toHaveTextContent('src/helper.ts')
+      expect(approval).toHaveTextContent('provider')
       expect(api.decideProjectRead).not.toHaveBeenCalled()
       expect(api.readText).not.toHaveBeenCalled()
       expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
@@ -344,7 +350,7 @@ describe('workspace flow', () => {
       )
       await user.click(
         within(approval).getByRole('button', {
-          name: approve ? 'Baca dan kirim ke provider' : 'Tolak baca',
+          name: approve ? 'Baca daftar file dan kirim ke provider' : 'Tolak baca',
         }),
       )
       expect(api.decideProjectRead).toHaveBeenCalledExactlyOnceWith(ticket, 'read-request', approve)

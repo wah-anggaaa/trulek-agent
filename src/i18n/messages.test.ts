@@ -12,6 +12,7 @@ describe('localization and error boundary', () => {
     expect(errorCode('secret')).toBe('io')
     expect(errorCode(null)).toBe('io')
     expect(errorCode({ code: 'outside_workspace' })).toBe('outside_workspace')
+    expect(errorCode({ code: 'unsupported_metadata' })).toBe('unsupported_metadata')
   })
   it('matches backend model and session-title boundaries', () => {
     for (const value of ['id', 'org/model:version', 'A'.repeat(128)])

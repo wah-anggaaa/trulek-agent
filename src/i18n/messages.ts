@@ -52,11 +52,12 @@ const id = {
   applyUncertain:
     'Hasil Apply tidak diketahui. Jangan ulangi otomatis; periksa file dan panel Git sebelum mencoba lagi.',
   projectReviewOptIn: 'Minta usulan perubahan untuk review saja — tidak menulis file',
-  projectReadOptIn: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+  projectReadOptIn: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
   projectReadWaiting: 'Persetujuan baca file proyek',
+  projectReadFiles: 'Daftar file yang diminta AI',
   projectReadDisclosure:
-    'Belum dibaca. Setujui untuk membaca maksimal 16 KiB dari file ini dan mengirim isinya ke provider yang dikonfigurasi. File biasa pun dapat memuat rahasia. Tidak mengizinkan tulis atau command.',
-  projectReadAllow: 'Baca dan kirim ke provider',
+    'Belum dibaca. Persetujuan ini hanya untuk daftar di atas: maksimal empat file, 16 KiB per file dan 32 KiB total. Isinya akan dikirim ke provider; file biasa pun dapat memuat rahasia. Tidak mengizinkan tulis atau command.',
+  projectReadAllow: 'Baca daftar file dan kirim ke provider',
   projectReadDeny: 'Tolak baca',
   previewPort: 'Port dev server lokal',
   previewOpen: 'Buka preview aplikasi',
@@ -253,6 +254,8 @@ const id = {
   error_invalid_request: 'Permintaan tidak valid. Periksa isian dan coba lagi.',
   error_project_file_too_large: 'Untuk dikirim ke chat, file proyek maksimal 16 KiB.',
   error_file_changed: 'Isi file sudah berubah. Buka file lagi dan pilih ulang sebelum mengirim.',
+  error_unsupported_metadata:
+    'Apply dibatalkan karena file memiliki metadata tambahan yang belum dapat dipertahankan dengan aman.',
   error_invalid_state: 'Status data berubah. Muat ulang sebelum mencoba lagi.',
   error_backend_closed: 'Backend sudah ditutup. Buka ulang aplikasi untuk melanjutkan.',
   error_backend_failed: 'Operasi backend gagal. Muat ulang status dan coba lagi.',
@@ -431,11 +434,12 @@ const en: Record<MessageKey, string> = {
   applyUncertain:
     'Apply outcome is unknown. Do not retry automatically; inspect the file and Git panel first.',
   projectReviewOptIn: 'Request a change proposal for review only — no file writes',
-  projectReadOptIn: 'Allow AI to request one project file for this task',
+  projectReadOptIn: 'Allow AI to request up to four project files for this task',
   projectReadWaiting: 'Project file read approval',
+  projectReadFiles: 'Files requested by AI',
   projectReadDisclosure:
-    'Not read yet. Approve to read up to 16 KiB from this file and send its contents to the configured provider. Ordinary files can contain secrets too. Does not authorize writes or commands.',
-  projectReadAllow: 'Read and send to provider',
+    'Not read yet. Approval covers only the list above: at most four files, 16 KiB per file and 32 KiB total. Their contents will be sent to the provider; ordinary files can contain secrets too. Does not authorize writes or commands.',
+  projectReadAllow: 'Read listed files and send to provider',
   projectReadDeny: 'Deny read',
   previewPort: 'Local dev server port',
   previewOpen: 'Open app preview',
@@ -630,6 +634,8 @@ const en: Record<MessageKey, string> = {
   error_invalid_request: 'Invalid request. Check the fields and try again.',
   error_project_file_too_large: 'Project files sent to chat are limited to 16 KiB.',
   error_file_changed: 'This file changed. Reopen and reattach it before sending.',
+  error_unsupported_metadata:
+    'Apply was refused because this file has extended metadata that cannot yet be preserved safely.',
   error_invalid_state: 'Data state changed. Refresh before trying again.',
   error_backend_closed: 'The backend is closed. Reopen the app to continue.',
   error_backend_failed: 'The backend operation failed. Refresh the status and try again.',

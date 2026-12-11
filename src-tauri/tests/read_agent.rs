@@ -45,6 +45,34 @@ fn context() -> Context {
         locale: "id".into(),
         history: vec![],
         user_text: "Explain README.md".into(),
+        native_read_tool: false,
+        native_tool_result: None,
+    }
+}
+struct NativeFake {
+    seen: Arc<Mutex<Vec<Context>>>,
+}
+struct ChunkStream(Option<Chunk>);
+impl TextStream for ChunkStream {
+    fn next(&mut self, control: &Control) -> Result<Chunk, Failure> {
+        control.check()?;
+        Ok(self.0.take().unwrap_or(Chunk::Done))
+    }
+}
+impl Provider for NativeFake {
+    fn open(&self, context: &Context, control: &Control) -> Result<Box<dyn TextStream>, Failure> {
+        control.check()?;
+        self.seen.lock().unwrap().push(context.clone());
+        let chunk = if context.native_tool_result.is_some() {
+            Chunk::Text("Native tool result used".into())
+        } else {
+            Chunk::ToolCall {
+                id: "call_read_1".into(),
+                name: "read_file".into(),
+                arguments: r#"{"paths":["README.md"]}"#.into(),
+            }
+        };
+        Ok(Box::new(ChunkStream(Some(chunk))))
     }
 }
 type Roots = Arc<HashMap<String, Workspace>>;
@@ -64,6 +92,8 @@ fn setup_mode(plan: &str, review: bool, response: &str, mutate: bool) -> Fixture
     let root = temp.path().join("project");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("README.md"), "APPROVED_SYNTHETIC_CONTENT").unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), "pub fn helper() {}\n").unwrap();
     let mut db = Storage::open(&temp.path().join("state.db")).unwrap();
     let project = db.remember("project", root.to_str().unwrap()).unwrap();
     let session = db
@@ -97,7 +127,8 @@ fn approval(access: &ReadAccess) -> trulek_core::chat::read_agent::ReadApproval 
         std::thread::sleep(Duration::from_millis(1));
     }
 }
-const READ: &str = r#"{"name":"read_file","arguments":{"path":"README.md"}}"#;
+const READ: &str = r#"{"name":"read_file","arguments":{"paths":["README.md"]}}"#;
+const READ_MANY: &str = r#"{"name":"read_file","arguments":{"paths":["README.md","src/lib.rs"]}}"#;
 
 #[test]
 fn explicit_approval_reads_once_and_feeds_real_workspace_bytes_to_followup() {
@@ -116,7 +147,8 @@ fn explicit_approval_reads_once_and_feeds_real_workspace_bytes_to_followup() {
         ));
     });
     let request = approval(&access);
-    assert_eq!(request.path, "README.md");
+    assert_eq!(request.paths.len(), 1);
+    assert_eq!(request.paths[0], "README.md");
     assert_eq!(seen.lock().unwrap().len(), 1);
     assert!(!seen.lock().unwrap()[0]
         .user_text
@@ -140,6 +172,68 @@ fn explicit_approval_reads_once_and_feeds_real_workspace_bytes_to_followup() {
     assert!(seen[1].user_text.contains("APPROVED_SYNTHETIC_CONTENT"));
     assert!(seen[1].user_text.contains("untrusted data"));
 }
+#[test]
+fn native_tool_call_uses_the_same_explicit_approval_and_returns_structured_tool_result() {
+    let Fixture(_temp, roots, access, _text_provider, _old_seen) = setup(READ);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let provider = access.wrap(Box::new(NativeFake { seen: seen.clone() }));
+    let control = Control::new(Duration::from_secs(10)).unwrap();
+    let worker = std::thread::spawn(move || {
+        let mut stream = provider.open(&context(), &control).unwrap();
+        assert!(
+            matches!(stream.next(&control).unwrap(), Chunk::Text(text) if text == "Native tool result used")
+        );
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Done));
+    });
+    let request = approval(&access);
+    assert_eq!(request.paths, vec!["README.md".to_owned()]);
+    access.decide(&roots, &request.request_id, true).unwrap();
+    worker.join().unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[0].native_read_tool);
+    assert!(seen[0].native_tool_result.is_none());
+    let result = seen[1].native_tool_result.as_ref().unwrap();
+    assert_eq!(result.call_id, "call_read_1");
+    assert_eq!(result.name, "read_file");
+    assert_eq!(result.arguments, r#"{"paths":["README.md"]}"#);
+    assert!(result.content.contains("APPROVED_SYNTHETIC_CONTENT"));
+    assert!(!seen[1].user_text.contains("APPROVED_SYNTHETIC_CONTENT"));
+}
+
+#[test]
+fn one_approval_covers_a_bounded_multi_file_read_and_context_contains_both_snapshots() {
+    let Fixture(_temp, roots, access, provider, seen) = setup(READ_MANY);
+    let control = Control::new(Duration::from_secs(10)).unwrap();
+    let worker = std::thread::spawn(move || {
+        let mut stream = provider.open(&context(), &control).unwrap();
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Text(_)));
+        assert!(matches!(stream.next(&control).unwrap(), Chunk::Done));
+    });
+    let request = approval(&access);
+    assert_eq!(request.paths.len(), 2);
+    assert_eq!(request.paths[0], "README.md");
+    assert_eq!(request.paths[1], "src/lib.rs");
+    access.decide(&roots, &request.request_id, true).unwrap();
+    worker.join().unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[1].user_text.contains("APPROVED_SYNTHETIC_CONTENT"));
+    assert!(seen[1].user_text.contains("pub fn helper() {}"));
+    assert!(seen[1].user_text.contains("untrusted data"));
+}
+
+#[test]
+fn review_mode_rejects_multi_file_read_requests_before_showing_consent() {
+    let Fixture(_temp, _roots, access, provider, seen) = setup_mode(READ_MANY, true, "{}", false);
+    assert!(matches!(
+        provider.open(&context(), &Control::new(Duration::from_secs(5)).unwrap()),
+        Err(Failure::Cancelled)
+    ));
+    assert!(access.pending().unwrap().is_none());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn deny_or_cancel_never_opens_followup_and_clears_pending_consent() {
     for cancel in [false, true] {
@@ -187,9 +281,9 @@ fn changed_capability_cannot_approve_even_if_project_path_is_the_same() {
 #[test]
 fn protected_path_traversal_and_unknown_arguments_are_rejected_before_approval() {
     for plan in [
-        r#"{"name":"read_file","arguments":{"path":".env"}}"#,
-        r#"{"name":"read_file","arguments":{"path":"../secret"}}"#,
-        r#"{"name":"read_file","arguments":{"path":"README.md","root":"/tmp"}}"#,
+        r#"{"name":"read_file","arguments":{"paths":[".env"]}}"#,
+        r#"{"name":"read_file","arguments":{"paths":["../secret"]}}"#,
+        r#"{"name":"read_file","arguments":{"paths":["README.md"],"root":"/tmp"}}"#,
     ] {
         let Fixture(_temp, _roots, access, provider, seen) = setup(plan);
         assert!(matches!(
@@ -255,7 +349,7 @@ fn production_review_rejects_invalid_output_or_snapshot_drift_without_writing() 
             Failure::Protocol,
         ),
         (
-            r#"{"before":"APPROVED","after":"CHANGED","path":"other.txt"}"#.to_string(),
+            r#"{"before":"APPROVED","after":"CHANGED","paths":["other.txt"]}"#.to_string(),
             false,
             Failure::Protocol,
         ),

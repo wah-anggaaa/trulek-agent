@@ -2547,7 +2547,7 @@ mod coordinator_boundary {
                 let text = if context.user_text.contains("For this review-only task") {
                     r#"{"before":"original","after":"proposed"}"#
                 } else {
-                    r#"{"name":"read_file","arguments":{"path":"README.md"}}"#
+                    r#"{"name":"read_file","arguments":{"paths":["README.md"]}}"#
                 };
                 provider(vec![Ok(Chunk::Text(text.into())), Ok(Chunk::Done)]).open(context, control)
             }
@@ -2668,7 +2668,7 @@ mod coordinator_boundary {
     }
     #[test]
     fn production_read_consent_is_ticket_scoped_and_denial_persists_cancellation() {
-        let plan = r#"{"name":"read_file","arguments":{"path":"README.md"}}"#;
+        let plan = r#"{"name":"read_file","arguments":{"paths":["README.md"]}}"#;
         let (temp, mut db, c, _, _) = setup(Some(Box::new(provider(vec![
             Ok(Chunk::Text(plan.into())),
             Ok(Chunk::Done),

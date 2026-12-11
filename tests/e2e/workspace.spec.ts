@@ -1978,7 +1978,7 @@ for (const [approve, review] of [
                     readApproval: {
                       requestId: 'read-request',
                       projectId: project.id,
-                      path: 'README.md',
+                      paths: ['README.md'],
                       reviewOnly: state.starts[0]?.requestChangeReview === true,
                     },
                   }
@@ -2018,7 +2018,7 @@ for (const [approve, review] of [
     await page.getByRole('button', { name: 'Open navigation' }).click()
     await page.getByRole('button', { name: 'Read consent session', exact: true }).click()
     const optIn = page.getByRole('checkbox', {
-      name: 'Allow AI to request one project file for this task',
+      name: 'Allow AI to request up to four project files for this task',
     })
     await expect(optIn).not.toBeChecked()
     await optIn.check()
@@ -2032,13 +2032,15 @@ for (const [approve, review] of [
     const approval = page.getByRole('group', { name: 'Project file read approval' })
     await expect(approval).toContainText('README.md')
     await expect(approval).toContainText('Not read yet')
-    await expect(approval).toContainText('configured provider')
+    await expect(approval).toContainText('sent to the provider')
     if (review) await expect(approval).toContainText('stored as text in local chat history')
     expect(await page.evaluate(() => Reflect.get(window, 'readConsentContract').decisions)).toEqual(
       [],
     )
     await approval
-      .getByRole('button', { name: approve ? 'Read and send to provider' : 'Deny read' })
+      .getByRole('button', {
+        name: approve ? 'Read listed files and send to provider' : 'Deny read',
+      })
       .click()
     await expect(approval).toHaveCount(0)
     await expect
