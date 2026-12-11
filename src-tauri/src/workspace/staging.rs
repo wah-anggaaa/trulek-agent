@@ -31,10 +31,6 @@ pub struct StagedReplacement {
     original_uid: u32,
     #[cfg(unix)]
     original_gid: u32,
-    #[cfg(unix)]
-    candidate_uid: u32,
-    #[cfg(unix)]
-    candidate_gid: u32,
     file: Option<File>,
     removed: bool,
 }
@@ -57,7 +53,7 @@ impl StagedReplacement {
         #[cfg(not(unix))]
         {
             let _ = &mut self;
-            return Err(AppError::new("invalid_state"));
+            Err(AppError::new("invalid_state"))
         }
         #[cfg(unix)]
         {
@@ -191,12 +187,6 @@ impl Workspace {
             options.mode(0o600);
         }
         let file = parent.open_with(&name, &options)?;
-        #[cfg(unix)]
-        let (candidate_uid, candidate_gid) = {
-            use cap_std::fs::MetadataExt;
-            let metadata = file.metadata()?;
-            (metadata.uid(), metadata.gid())
-        };
         let mut staged = StagedReplacement {
             parent,
             name,
@@ -216,10 +206,6 @@ impl Workspace {
             original_uid,
             #[cfg(unix)]
             original_gid,
-            #[cfg(unix)]
-            candidate_uid,
-            #[cfg(unix)]
-            candidate_gid,
             file: Some(file),
             removed: false,
         };
@@ -332,6 +318,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn publish_detects_modified_candidate_bytes() {
+        use std::os::unix::fs::PermissionsExt;
         let (temp, workspace, snapshot) = fixture();
         fs::set_permissions(
             temp.path().join("src/a.txt"),
