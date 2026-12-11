@@ -10,17 +10,18 @@ import {
   type TextFile,
   type WorkspaceBridge,
 } from '../../lib/contracts'
-export function ChangesPanel({
-  bridge,
-  project,
-  locale,
-  active,
-}: {
+type ChangesPanelProps = {
   bridge: WorkspaceBridge
   project: Project | null
   locale: Locale
   active: boolean
-}) {
+}
+export function ChangesPanel(props: ChangesPanelProps) {
+  // Retire cached output AND pending requests at every project boundary,
+  // including transitions while the panel is hidden or has no project.
+  return <ProjectChangesPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectChangesPanel({ bridge, project, locale, active }: ChangesPanelProps) {
   const t = messages[locale],
     [value, setValue] = useState<ProjectChanges | null>(null),
     [error, setError] = useState<ErrorCode | null>(null),
