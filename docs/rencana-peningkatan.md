@@ -327,3 +327,12 @@ Untuk implementasi berikutnya, jalankan pemeriksaan sesuai area yang berubah dan
 4. Otomasi native E2E dan pagination penuh direktori tetap pengembangan lanjutan, bukan fitur yang diam-diam diklaim selesai.
 
 Tidak ada estimasi waktu atau klaim seluruh rencana selesai. Checklist besar baru boleh ditandai selesai setelah gerbang terkait benar-benar terpenuhi. Tidak ada commit, push, PR, merge, atau rilis pada batch ini.
+
+### Tindak lanjut PR #7 — 10 Desember 2026
+
+- ✅ Format Rust pada `workspace_tool` diperbaiki; seluruh job Rust pada CI run `48708096140` berhasil melewati `cargo fmt` toolchain terkunci.
+- ✅ Diagnostik kegagalan CI dibatasi dan dipecah menjadi anotasi kecil agar detail akhir tidak terpotong; 32 test Python lokal lulus.
+- ✅ Job Windows portable lulus. Test headless pada job backend Windows/Linux lulus; ini bukan smoke aplikasi terpasang.
+- ⏳ CI belum hijau: Clippy gagal pada kedua job backend dan native Linux; job native Windows gagal pada langkah test headless. Penyebab rinci masih perlu ditindaklanjuti.
+- ⏳ Browser Chromium 159: 41/43 test lulus. Dua test panel/composer gagal pada 900/1100px, `.left-toggle` pada 40 ms, delta piksel 66 (batas 5). Assertion tidak dilonggarkan; perlu investigasi rendering sebelum mengklaim selesai.
+- PR tetap draft, tidak di-merge. Hasil historis lokal di atas tidak menggantikan hasil CI terbaru ini.
