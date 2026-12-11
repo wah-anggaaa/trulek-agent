@@ -15,7 +15,7 @@ pub struct WorkspacePermit(Arc<AtomicUsize>);
 impl WorkspaceJobs {
     pub fn acquire(&self) -> Result<WorkspacePermit> {
         self.active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < LIMIT).then_some(count + 1)
             })
             .map_err(|_| AppError::new("busy"))?;

@@ -8,6 +8,7 @@ permissions:
 # Cache only build inputs/outputs, never credentials, Cargo config or advisory DBs.
 env:
   CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
 concurrency:
   group: validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

@@ -44,7 +44,7 @@ async function waitForFiniteMotion(page: Page) {
 }
 async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
   if (first.equals(second)) return 0
-  return page.evaluate(
+  const comparison = await page.evaluate(
     async ([left, right]) => {
       async function decode(base64: string) {
         const image = new Image()
@@ -58,13 +58,28 @@ async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
         return ctx.getImageData(0, 0, image.width, image.height)
       }
       const [a, b] = await Promise.all([decode(left), decode(right)])
-      if (a.width !== b.width || a.height !== b.height) return 255
+      if (a.width !== b.width || a.height !== b.height) return { max: 255, sizeMismatch: true }
       let max = 0
-      for (let i = 0; i < a.data.length; i++) max = Math.max(max, Math.abs(a.data[i] - b.data[i]))
-      return max
+      const bounds = { left: a.width, top: a.height, right: -1, bottom: -1, pixels: 0 }
+      for (let i = 0; i < a.data.length; i += 4) {
+        const delta = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a.data[i + c] - b.data[i + c])))
+        max = Math.max(max, delta)
+        if (delta > 5) {
+          const x = (i / 4) % a.width
+          const y = Math.floor(i / 4 / a.width)
+          bounds.left = Math.min(bounds.left, x)
+          bounds.top = Math.min(bounds.top, y)
+          bounds.right = Math.max(bounds.right, x)
+          bounds.bottom = Math.max(bounds.bottom, y)
+          bounds.pixels++
+        }
+      }
+      return { max, bounds, width: a.width, height: a.height }
     },
     [first.toString('base64'), second.toString('base64')],
   )
+  if (comparison.max > 5) console.log('Composer pixel comparison:', JSON.stringify(comparison))
+  return comparison.max
 }
 async function selectLocale(page: Page, locale: 'id' | 'en') {
   await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
