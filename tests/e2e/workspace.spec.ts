@@ -2038,7 +2038,9 @@ for (const [approve, review] of [
       [],
     )
     await approval
-      .getByRole('button', { name: approve ? 'Read and send to provider' : 'Deny read' })
+      .getByRole('button', {
+        name: approve ? 'Read listed files and send to provider' : 'Deny read',
+      })
       .click()
     await expect(approval).toHaveCount(0)
     await expect

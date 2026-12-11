@@ -107,7 +107,7 @@ fn accepts_the_exact_aggregate_read_limit() {
 }
 
 #[test]
-fn read_set_limits_duplicates_and_aggregate_bytes_fail_closed_before_consent() {
+fn read_set_limits_and_duplicates_fail_closed_before_consent() {
     let (_temp, roots) = fixture();
     let control = Control::new(Duration::from_secs(5)).unwrap();
     let state = session(Some("a"));
@@ -115,13 +115,30 @@ fn read_set_limits_duplicates_and_aggregate_bytes_fail_closed_before_consent() {
         &br#"{"name":"read_file","arguments":{"paths":[]}}"#[..],
         &br#"{"name":"read_file","arguments":{"paths":["README.md","README.md"]}}"#[..],
         &br#"{"name":"read_file","arguments":{"paths":["a","b","c","d","e"]}}"#[..],
-        &br#"{"name":"read_file","arguments":{"paths":["max-a.txt","max-b.txt","small.txt"]}}"#[..],
     ] {
         let mut tool = ReadTool::new(&state, &roots, &control).unwrap();
         assert!(tool
             .call(request, |_| panic!("invalid read set must not prompt"))
             .is_err());
     }
+
+    // Aggregate content size cannot be known without opening files. Present the
+    // exact path set for approval first, then enforce the byte cap on read.
+    let mut tool = ReadTool::new(&state, &roots, &control).unwrap();
+    let prompted = std::cell::Cell::new(false);
+    assert!(tool
+        .call(
+            br#"{"name":"read_file","arguments":{"paths":["max-a.txt","max-b.txt","small.txt"]}}"#,
+            |_| {
+                prompted.set(true);
+                true
+            },
+        )
+        .is_err());
+    assert!(
+        prompted.get(),
+        "valid path set requires consent before reading"
+    );
 }
 
 #[test]
