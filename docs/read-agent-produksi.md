@@ -153,13 +153,15 @@ lain masih dapat berlomba antara pemeriksaan dan rename. Pada Unix, identitas de
 target diperiksa untuk mendeteksi penggantian inode yang terjadi lebih awal; ini tidak menutup
 race terakhir. Byte kandidat juga diperiksa ulang sebelum rename. `publish` berarti rename
 berhasil terlihat, bukan bukti directory-entry crash durability; error sekitar operasi
-filesystem belum dipetakan ke recovery journal/hasil tidak pasti. Publish juga mensyaratkan UID/GID kandidat dan target sama. ACL POSIX/xattr, timestamps
-dan metadata lain belum dipertahankan. Pada Windows `publish` fail-closed (`invalid_state`) sampai tersedia API
-replace yang mempertahankan security descriptor target; ACL hasil kandidat tidak boleh
-menggantikan ACL eksplisit target. Hardlink target akan terputus dari inode lama setelah
-rename, bukan dimutasi in-place. Unix `publish` saat ini hanya mengizinkan target dengan
-mode `0600`; mode lain fail-closed agar kandidat privat tidak tiba-tiba mengubah izin target.
-Owner/ACL tetap belum dipertahankan. Primitive ini **tidak boleh dihubungkan ke Apply
+filesystem belum dipetakan ke recovery journal/hasil tidak pasti. Pada Unix publish juga
+mensyaratkan UID/GID kandidat dan target sama; ACL POSIX/xattr, timestamps dan metadata lain
+belum dipertahankan. Windows memakai `ReplaceFileW` untuk meminta OS mempertahankan ACL/
+security descriptor target; CI memeriksa konten dan attributes dasar, bukan ACL custom atau
+race terhadap penggantian parent path. Target/kandidat dibaca ulang lewat directory
+capability, tetapi publikasi Windows tetap memakai absolute path canonical yang dapat
+berlomba dengan mutasi parent oleh proses eksternal. Hardlink target terputus dari inode
+lama setelah rename, bukan dimutasi in-place. Unix `publish` saat ini hanya mengizinkan target
+dengan mode `0600`; mode lain fail-closed agar kandidat privat tidak mengubah izin target. Primitive ini **tidak boleh dihubungkan ke Apply
 produksi** sebelum kontrak konkurensi lintas proses, metadata, hasil tidak pasti, recovery
 dan uji power-loss memenuhi persyaratan.
 

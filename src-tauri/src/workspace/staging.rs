@@ -17,10 +17,12 @@ pub struct StagedReplacement {
     name: String,
     #[cfg(unix)]
     target: String,
-    #[cfg(unix)]
     before: String,
-    #[cfg(unix)]
     after: String,
+    #[cfg(windows)]
+    target_path: std::path::PathBuf,
+    #[cfg(windows)]
+    candidate_path: std::path::PathBuf,
     #[cfg(unix)]
     original_dev: u64,
     #[cfg(unix)]
@@ -47,10 +49,72 @@ impl StagedReplacement {
     /// must not expose this until it has a documented concurrency/recovery
     /// contract. A successful return means visible, not crash-durable.
     pub fn publish(mut self) -> Result<()> {
-        // Windows replacement must use a dedicated ACL-preserving API; ordinary
-        // sibling rename would inherit parent ACLs rather than preserve the
-        // target's explicit security descriptor. Fail closed until implemented.
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            let pinned = Workspace {
+                dir: self.parent.try_clone()?,
+                root: self.target_path.parent().unwrap().to_path_buf(),
+            };
+            if pinned
+                .read_bounded(
+                    self.target_path
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .ok_or_else(|| AppError::new("invalid_path"))?,
+                    LIMIT as u64,
+                )?
+                .content
+                != self.before
+            {
+                return Err(AppError::new("file_changed"));
+            }
+            if pinned
+                .read_bounded(
+                    self.candidate_path
+                        .file_name()
+                        .unwrap()
+                        .to_str()
+                        .ok_or_else(|| AppError::new("invalid_path"))?,
+                    LIMIT as u64,
+                )?
+                .content
+                != self.after
+            {
+                return Err(AppError::new("file_changed"));
+            }
+            self.file.take();
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+            let target: Vec<u16> = self
+                .target_path
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let candidate: Vec<u16> = self
+                .candidate_path
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let replaced = unsafe {
+                ReplaceFileW(
+                    target.as_ptr(),
+                    candidate.as_ptr(),
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if replaced == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            self.removed = true;
+            Ok(())
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = &mut self;
             Err(AppError::new("invalid_state"))
@@ -59,6 +123,7 @@ impl StagedReplacement {
         {
             let pinned = Workspace {
                 dir: self.parent.try_clone()?,
+                root: std::path::PathBuf::new(),
             };
             let metadata = pinned.dir.symlink_metadata(&self.target)?;
             if blocked(&metadata) || !metadata.is_file() {
@@ -155,6 +220,7 @@ impl Workspace {
         let leaf = components[components.len() - 1];
         let pinned = Workspace {
             dir: parent.try_clone()?,
+            root: self.root.clone(),
         };
         let current = pinned.read_bounded(leaf, LIMIT as u64)?;
         #[cfg(unix)]
@@ -176,6 +242,15 @@ impl Workspace {
             return Err(AppError::new("file_changed"));
         }
         let name = format!(".trulek-candidate-{}.tmp", uuid::Uuid::new_v4());
+        #[cfg(windows)]
+        let (target_path, candidate_path) = {
+            let target_path = self.root.join(&snapshot.path);
+            let candidate_path = target_path
+                .parent()
+                .ok_or_else(|| AppError::new("invalid_path"))?
+                .join(&name);
+            (target_path, candidate_path)
+        };
         let mut options = OpenOptions::new();
         options
             .write(true)
@@ -192,10 +267,12 @@ impl Workspace {
             name,
             #[cfg(unix)]
             target: leaf.to_owned(),
-            #[cfg(unix)]
             before: snapshot.content.clone(),
-            #[cfg(unix)]
             after: proposed.to_owned(),
+            #[cfg(windows)]
+            target_path,
+            #[cfg(windows)]
+            candidate_path,
             #[cfg(unix)]
             original_dev,
             #[cfg(unix)]
@@ -344,12 +421,32 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn publish_fails_closed_until_windows_acl_preserving_replace_exists() {
+    fn publish_uses_replace_file_and_rechecks_drift() {
         let (temp, workspace, snapshot) = fixture();
-        let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
-        assert_eq!(staged.publish().err().unwrap().code, "invalid_state");
+        let target = temp.path().join("src/a.txt");
+        let attributes_before = {
+            use std::os::windows::fs::MetadataExt;
+            fs::metadata(&target).unwrap().file_attributes()
+        };
+        workspace
+            .stage_replacement(&snapshot, "new\n")
+            .unwrap()
+            .publish()
+            .unwrap();
         assert_eq!(entries(&temp), 1);
-        assert_eq!(workspace.read("src/a.txt").unwrap().content, "old\n");
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "new\n");
+        let attributes_after = {
+            use std::os::windows::fs::MetadataExt;
+            fs::metadata(&target).unwrap().file_attributes()
+        };
+        assert_eq!(attributes_after, attributes_before);
+
+        let snapshot = workspace.read("src/a.txt").unwrap();
+        let staged = workspace.stage_replacement(&snapshot, "later\n").unwrap();
+        fs::write(&target, "external\n").unwrap();
+        assert_eq!(staged.publish().err().unwrap().code, "file_changed");
+        assert_eq!(entries(&temp), 1);
+        assert_eq!(workspace.read("src/a.txt").unwrap().content, "external\n");
     }
 
     #[test]
