@@ -271,6 +271,21 @@ impl ReviewProposal {
         })
     }
 
+    /// Candidate-only backend primitive, deliberately not exposed to desktop IPC.
+    /// No publication/rename, no Apply authority. Dropping it discards the candidate.
+    pub fn stage_candidate(
+        &self,
+        workspace: &Workspace,
+    ) -> Result<crate::workspace::staging::StagedReplacement> {
+        validate_relative_path(&self.path)?;
+        if self.path.split('/').any(protected_name) {
+            return Err(AppError::new("permission_denied"));
+        }
+        let current = workspace.read_bounded(&self.path, MAX_READ_BYTES)?;
+        let proposed = self.proposed_content(&current)?;
+        workspace.stage_replacement(&current, proposed)
+    }
+
     /// Bounded re-read for an explicit preflight. No bytes are written and the
     /// result confers no authority: another writer may change the file next.
     pub(crate) fn preflight(&self, workspace: &Workspace) -> Result<(usize, usize)> {

@@ -311,3 +311,63 @@ fn proposal_is_preview_only_and_rejects_drift_and_target_injection() {
         "file_changed"
     );
 }
+
+#[test]
+fn backend_proposal_can_stage_and_discard_without_replacing_the_original() {
+    use trulek_core::chat::workspace_tool::ReviewProposal;
+    let (temp, roots) = fixture();
+    let file = roots["a"].read("README.md").unwrap();
+    let proposal = ReviewProposal::from_approved_read(
+        file,
+        br#"{"before":"Hello from A","after":"Candidate only"}"#,
+    )
+    .unwrap();
+    let before = fs::read_dir(temp.path().join("a")).unwrap().count();
+    let staged = proposal.stage_candidate(&roots["a"]).unwrap();
+    assert_eq!(
+        fs::read_dir(temp.path().join("a")).unwrap().count(),
+        before + 1
+    );
+    assert_eq!(
+        roots["a"].read("README.md").unwrap().content,
+        "Hello from A\n"
+    );
+    staged.discard().unwrap();
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    fs::write(temp.path().join("a/README.md"), "External edit\n").unwrap();
+    assert_eq!(
+        proposal.stage_candidate(&roots["a"]).err().unwrap().code,
+        "file_changed"
+    );
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    assert_eq!(
+        roots["a"].read("README.md").unwrap().content,
+        "External edit\n"
+    );
+}
+
+#[test]
+fn staging_rechecks_protected_names_even_for_a_backend_constructed_proposal() {
+    use trulek_core::{chat::workspace_tool::ReviewProposal, workspace::TextFile};
+    let (temp, roots) = fixture();
+    fs::write(temp.path().join("a/.env"), "old").unwrap();
+    let proposal = ReviewProposal::from_approved_read(
+        TextFile {
+            path: ".env".into(),
+            content: "old".into(),
+            bytes: 3,
+        },
+        br#"{"before":"old","after":"new"}"#,
+    )
+    .unwrap();
+    let before = fs::read_dir(temp.path().join("a")).unwrap().count();
+    assert_eq!(
+        proposal.stage_candidate(&roots["a"]).err().unwrap().code,
+        "permission_denied"
+    );
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("a/.env")).unwrap(),
+        "old"
+    );
+}
