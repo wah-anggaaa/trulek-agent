@@ -125,9 +125,11 @@ Linux/Windows, serta paket DEB/AppImage/NSIS. Ini bukan installed/provider smoke
 ## Fondasi penulisan — staging kandidat tanpa commit/IPC
 
 ✅ `ReviewProposal::stage_candidate` menyediakan primitive backend untuk membuat kandidat
-sibling dari snapshot/usulan backend tervalidasi. **Tidak dipanggil desktop, coordinator,
-provider, atau renderer** dan tidak mengubah perilaku tombol review/preflight. Tidak ada
-IPC baru, grant Apply, rename, atau penggantian file asli.
+sibling dari snapshot/usulan backend tervalidasi. `StagedReplacement::publish` kini juga
+menyediakan primitive rename sibling internal yang memakan handle dan mengecek snapshot
+sebelum publish. Keduanya **tidak dipanggil desktop, coordinator, provider, atau renderer**
+dan tidak mengubah perilaku tombol review/preflight. Tidak ada IPC baru, grant Apply di UI,
+atau executor commit produksi.
 
 Primitive ini:
 
@@ -135,8 +137,8 @@ Primitive ini:
 - Memegang capability direktori induk yang dibuka komponen-per-komponen tanpa mengikuti
   symlink; menolak symlink/reparse yang terdeteksi sebelum membuka komponen.
 - Membuat `.trulek-candidate-<UUID>.tmp` sibling dengan `create_new`/no-follow, tanpa
-  menimpa file yang sudah ada. Unix meminta mode `0600`; Windows mewarisi ACL parent.
-  Ini bukan jaminan kerahasiaan pada parent dengan ACL yang terlalu luas.
+  menimpa file yang sudah ada. File kandidat tetap bermode `0600` di Unix; Windows mewarisi
+  ACL parent. Ini bukan jaminan kerahasiaan pada parent dengan ACL yang terlalu luas.
 - Menulis seluruh kandidat dan `sync_all` sebelum mengembalikan handle non-serializable,
   kemudian membaca ulang snapshot untuk mendeteksi edit biasa selama staging.
 - Menghapus kandidat pada discard eksplisit (error cleanup dilaporkan), Drop, partial write,
@@ -146,11 +148,20 @@ Primitive ini:
 Batas yang belum diselesaikan: file kandidat dapat tertinggal bila proses crash/abort atau
 cleanup gagal. Belum ada auto-scan/delete startup (jangan menghapus file berdasarkan pola
 nama saja). Nama acak dan handle parent bukan isolasi terhadap proses lain yang dapat
-memutasi direktori induk; snapshot check terakhir tetap bukan CAS. Metadata file asli
-belum disalin ke kandidat karena belum ada commit. Hardlink asli tetap tidak dimutasi
-oleh staging, tetapi kebijakan hardlink untuk commit belum tersedia. Flush kandidat bukan
-bukti durability penggantian target/direktori. Primitive ini **tidak boleh dihubungkan ke
-Apply produksi** sebelum izin, commit concurrency, metadata dan recovery memenuhi kontrak.
+memutasi direktori induk; pemeriksaan ulang snapshot sebelum `publish` bukan CAS dan penulis
+lain masih dapat berlomba antara pemeriksaan dan rename. Pada Unix, identitas device/inode
+target diperiksa untuk mendeteksi penggantian inode yang terjadi lebih awal; ini tidak menutup
+race terakhir. Byte kandidat juga diperiksa ulang sebelum rename. `publish` berarti rename
+berhasil terlihat, bukan bukti directory-entry crash durability; error sekitar operasi
+filesystem belum dipetakan ke recovery journal/hasil tidak pasti. Publish juga mensyaratkan UID/GID kandidat dan target sama. ACL POSIX/xattr, timestamps
+dan metadata lain belum dipertahankan. Pada Windows `publish` fail-closed (`invalid_state`) sampai tersedia API
+replace yang mempertahankan security descriptor target; ACL hasil kandidat tidak boleh
+menggantikan ACL eksplisit target. Hardlink target akan terputus dari inode lama setelah
+rename, bukan dimutasi in-place. Unix `publish` saat ini hanya mengizinkan target dengan
+mode `0600`; mode lain fail-closed agar kandidat privat tidak tiba-tiba mengubah izin target.
+Owner/ACL tetap belum dipertahankan. Primitive ini **tidak boleh dihubungkan ke Apply
+produksi** sebelum kontrak konkurensi lintas proses, metadata, hasil tidak pasti, recovery
+dan uji power-loss memenuhi persyaratan.
 
 ✅ Pengujian ditambahkan untuk kandidat valid, discard/Drop, mode Unix, partial write dan
 error injeksi, unwind, error cleanup eksplisit, drift sebelum/selama staging, input invalid/
@@ -186,11 +197,11 @@ drop ReviewStore mencabut capability yang sudah dilepas dari cache. Bila izin ha
 staging, kandidat di-Drop (cleanup best-effort), bukan diteruskan sebagai sukses.
 
 **Belum terhubung** ke coordinator, IPC, UI, provider atau penulisan target. Tidak ada
-perubahan izin desktop, tombol Apply atau metode commit/rename baru. API ini adalah
-fondasi host internal; caller backend tepercaya memasok `Instant` pada operasi store dan
-root capability, bukan renderer. Executor mendatang harus melakukan revalidasi aktivasi/
-shutdown/residensi setelah I/O serta sebelum commit; jangan menganggap parameter root
-lama sebagai bukti root masih aktif. Tidak ada janji CAS/atomic replacement atau recovery.
+perubahan izin desktop atau tombol Apply. API ini adalah fondasi host internal; caller backend
+tepercaya memasok `Instant` pada operasi store dan root capability, bukan renderer. Executor
+mendatang harus melakukan revalidasi aktivasi/shutdown/residensi setelah I/O serta sebelum
+commit; jangan menganggap parameter root lama sebagai bukti root masih aktif. Primitive
+`publish` bukan CAS, jaminan durability, preservasi metadata, atau recovery.
 
 ✅ Tes ditambahkan untuk request hanya setelah accepted, ID scoping, approval terpisah,
 replay/denial, TTL pendek/tidak diperpanjang, TTL proposal, root-generation change, drift

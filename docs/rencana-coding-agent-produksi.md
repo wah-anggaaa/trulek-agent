@@ -162,13 +162,14 @@ termasuk native tests/Clippy dan bundles. Installed/provider nyata belum diverif
 
 ✅ Primitive backend staging kandidat ditambahkan tanpa pemanggil runtime/IPC: snapshot
 bounded, rooted parent handle, kandidat `create_new`, write+sync, pemeriksaan drift kedua,
-dan discard/Drop cleanup best-effort. File asli tidak diganti. Tes unit/integrasi memakai
+dan discard/Drop cleanup best-effort. Primitive `publish` internal menutup handle lalu rename
+sibling setelah re-read snapshot; belum digunakan runtime. Tes unit/integrasi memakai
 workspace sementara dan error injection; rincian/batas ada di `read-agent-produksi.md`.
 
-Pekerjaan selanjutnya sebelum menghubungkan Apply: izin sekali pakai yang terpisah,
-kontrak commit concurrency per OS (rename biasa bukan CAS), metadata, hasil commit tidak
-pasti, recovery/crash dan cleanup yang tidak merusak file pihak lain. Tidak mengklaim
-staging sebagai atomic replacement atau sandbox terhadap concurrent directory mutator.
+Pekerjaan selanjutnya sebelum menghubungkan Apply: kontrak concurrency lintas proses
+(rename biasa bukan CAS), preservasi metadata/ACL, hasil commit tidak pasti, journal/recovery
+crash dan cleanup yang tidak merusak file pihak lain. Jangan mengklaim primitive publish
+sebagai safe Apply atau crash-durable transaction.
 
 ✅ Bukti slice staging: kode **35c9151**, CI **48727660066** seluruh enam job sukses
 (termasuk Rust/native Windows/Linux, Clippy dan bundles). Lokal check:frontend lulus:
@@ -182,6 +183,7 @@ per proposal, TTL maksimal 60 detik dibatasi TTL proposal, keputusan sekali, roo
 binding, dan capability non-Clone/non-Serialize yang dikonsumsi sebelum staging. Eviction/
 drop cache mencabut capability detached; error/drift/expiry tidak mengizinkan reissue.
 
-Belum ada IPC/UI/executor yang memakainya, belum ada commit/rename target. Integrasi
-shutdown/aktivasi dan hasil tidak pasti masih wajib diselesaikan bersama executor commit.
+Belum ada IPC/UI/executor yang memakainya. Primitive rename internal belum menjadi commit
+executor produksi. Integrasi shutdown/aktivasi, metadata/ACL, hasil tidak pasti dan recovery
+masih wajib diselesaikan sebelum executor commit.
 Safe Apply tetap belum selesai dan slice ini tidak mengubah status tersebut.

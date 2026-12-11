@@ -95,10 +95,11 @@ sebagai token Apply dan tidak mengaktifkan penulisan. Tes UI/IPC injeksi bukan i
 ### Kandidat tulis backend — sengaja belum terhubung
 
 ✅ Primitive `ReviewProposal::stage_candidate` / `workspace::staging::StagedReplacement`
-tersedia dan diuji untuk staging+discard saja. Tidak ada command/permission/bridge UI baru;
-review accepted dan preflight sukses tetap tidak memanggil primitive ini. Tidak ada metode
-commit/rename; file asli tidak diganti. Menyambungkan primitive ke UI produksi ditunda sampai
-izin Apply, commit concurrency, metadata dan recovery memenuhi kontrak keselamatan.
+tersedia untuk stage/discard dan sibling rename internal `publish`. Tidak ada command/
+permission/bridge UI baru; review accepted, preflight, dan AuthorizedCandidate tetap tidak
+memanggil publish. File target hanya dapat diganti lewat API backend ini, yang belum punya
+kontrak CAS lintas proses, crash durability, hasil tidak pasti, preservasi metadata/ACL atau
+recovery. Menyambungkan ke UI produksi tetap dilarang sampai kontrak tersebut terpenuhi.
 
 ### Izin Apply internal — belum menjadi kontrak frontend
 
