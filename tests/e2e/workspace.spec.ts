@@ -2032,7 +2032,7 @@ for (const [approve, review] of [
     const approval = page.getByRole('group', { name: 'Project file read approval' })
     await expect(approval).toContainText('README.md')
     await expect(approval).toContainText('Not read yet')
-    await expect(approval).toContainText('configured provider')
+    await expect(approval).toContainText('sent to the provider')
     if (review) await expect(approval).toContainText('stored as text in local chat history')
     expect(await page.evaluate(() => Reflect.get(window, 'readConsentContract').decisions)).toEqual(
       [],

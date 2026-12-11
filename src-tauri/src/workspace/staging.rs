@@ -355,6 +355,16 @@ mod tests {
         fs::read_dir(temp.path().join("src")).unwrap().count()
     }
     #[cfg(target_os = "linux")]
+    fn open_test_file(path: &std::path::Path) -> File {
+        let parent =
+            Dir::open_ambient_dir(path.parent().unwrap(), cap_std::ambient_authority()).unwrap();
+        let mut options = OpenOptions::new();
+        options.read(true).write(true);
+        parent
+            .open_with(path.file_name().unwrap(), &options)
+            .unwrap()
+    }
+    #[cfg(target_os = "linux")]
     fn set_test_xattr(file: &File) {
         use std::{ffi::CString, os::fd::AsRawFd};
         let name = CString::new("user.trulek-agent-test").unwrap();
@@ -375,11 +385,7 @@ mod tests {
     fn refuses_apply_when_target_or_candidate_has_extended_attributes() {
         let (temp, workspace, snapshot) = fixture();
         let target_path = temp.path().join("src/a.txt");
-        let target = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&target_path)
-            .unwrap();
+        let target = open_test_file(&target_path);
         set_test_xattr(&target);
         assert_eq!(
             workspace
@@ -395,11 +401,7 @@ mod tests {
 
         let (temp, workspace, snapshot) = fixture();
         let staged = workspace.stage_replacement(&snapshot, "new\n").unwrap();
-        let target = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(temp.path().join("src/a.txt"))
-            .unwrap();
+        let target = open_test_file(&temp.path().join("src/a.txt"));
         set_test_xattr(&target);
         assert_eq!(
             staged.publish_guarded(|| Ok(())).err().unwrap().code,
