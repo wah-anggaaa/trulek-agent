@@ -44,7 +44,7 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
   portable-windows:
-    name: Windows check runner and offline data recovery (not desktop smoke)
+    name: Windows Server 2022 CI runner — scripts/recovery checks only (not client OS validation)
     runs-on: windows-2022
     timeout-minutes: 5
     steps:
@@ -56,7 +56,7 @@ jobs:
       - run: node --test scripts/check.test.mjs scripts/prepare-desktop-smoke.test.mjs
       - run: python -B -m unittest discover -s tests/backend -v
   backend-headless:
-    name: Rust backend (no desktop libraries)
+    name: "Rust backend on ${{ matrix.os == 'windows-2022' && 'Windows Server 2022 runner' || 'Ubuntu 24.04 runner' }} (runner image, not client OS support)"
     strategy:
       fail-fast: false
       matrix:
@@ -152,6 +152,7 @@ jobs:
             bundles: deb,appimage
           - os: windows-2022
             bundles: nsis
+    name: "Package build on ${{ matrix.os == 'windows-2022' && 'Windows Server 2022 runner → Windows NSIS' || 'Ubuntu 24.04 runner → Linux DEB/AppImage' }} (build host, not support-matrix test)"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
