@@ -33,7 +33,15 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - name: Browser E2E with API-visible failure details
+        run: python scripts/ci-command.py --title "Browser E2E failure" -- node node_modules/@playwright/test/cli.js test
+      - name: Preserve browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-failure-evidence
+          path: test-results/
+          if-no-files-found: ignore
   portable-windows:
     name: Windows check runner and offline data recovery (not desktop smoke)
     runs-on: windows-2022
@@ -93,7 +101,8 @@ jobs:
           echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust format with API-visible failure details
+        run: python scripts/ci-command.py --title "Rust format failure" -- cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Headless tests with failure annotations
         shell: bash
         run: |
@@ -213,7 +222,8 @@ jobs:
           echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored; audit tool exact=${TOOL_HIT:-false}"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust format with API-visible failure details
+        run: python scripts/ci-command.py --title "Rust format failure" -- cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Headless tests with failure annotations
         shell: bash
         run: |
