@@ -200,8 +200,10 @@ pub fn prepare_reviewed_prompt(
 // Defense in depth only; ordinary source files can still contain secrets.
 fn protected_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    matches!(name.as_str(), ".git" | ".ssh" | ".env" | ".npmrc" | ".netrc")
-        || name.starts_with(".env.")
+    matches!(
+        name.as_str(),
+        ".git" | ".ssh" | ".env" | ".npmrc" | ".netrc"
+    ) || name.starts_with(".env.")
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
         || name.contains("credential")

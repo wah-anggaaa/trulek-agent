@@ -16,7 +16,14 @@ def annotate(title, message):
     # Bound by UTF-8 bytes, not characters; leave room for workflow framing.
     tail = message.encode("utf-8")[-28000:].decode("utf-8", errors="replace")
     safe_title = escape(title).replace(",", "%2C").replace(":", "%3A")
-    print(f"::error title={safe_title}::{escape(tail)}", flush=True)
+    # Hosted annotations may truncate each message around 4 KiB. Split the
+    # bounded tail so that the final failure detail is not silently lost.
+    data = tail.encode("utf-8")
+    chunks = [data[i:i + 2600].decode("utf-8", errors="replace")
+              for i in range(0, len(data), 2600)] or [""]
+    for index, chunk in enumerate(chunks):
+        suffix = f" [{index + 1}/{len(chunks)}]" if len(chunks) > 1 else ""
+        print(f"::error title={safe_title}{suffix}::{escape(chunk)}", flush=True)
 
 
 def main():

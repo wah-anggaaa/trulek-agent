@@ -27,8 +27,10 @@ class CiCommandTests(unittest.TestCase):
     def test_failure_annotation_is_bounded(self):
         result = self.run_child("import sys; print('x' * 50000); sys.exit(1)")
         self.assertEqual(result.returncode, 1)
-        annotation = result.stdout.split("::error title=Synthetic check::", 1)[1]
-        self.assertLessEqual(len(annotation.encode("utf-8")), 28010)
+        annotations = [line for line in result.stdout.splitlines() if line.startswith("::error")]
+        self.assertGreater(len(annotations), 1)
+        self.assertLessEqual(sum(len(line.encode("utf-8")) for line in annotations), 30000)
+        self.assertTrue(all(len(line.encode("utf-8")) < 4000 for line in annotations))
 
     def test_missing_command_fails_instead_of_silently_skipping(self):
         result = subprocess.run([sys.executable, str(SCRIPT), "--title", "Synthetic", "--",
