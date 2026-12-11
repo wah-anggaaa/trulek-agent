@@ -28,6 +28,12 @@ Alur produksi sekarang:
 - ✅ Test Rust untuk batas 100, persistence/reopen, clear yang menjaga preferensi lain, serta data rusak telah melewati CI Windows/Linux. Formatting/parsing WASM sendiri tetap bukan typecheck.
 - ⏳ Aplikasi desktop terpasang Windows/Linux, credential store dan provider nyata belum diuji pada batch ini.
 
+## Penguatan frontend saat verifikasi tahap 1 ✅
+
+Pemulihan proyek terakhir mempertahankan konteks hasil aktivasi native meskipun listing awal gagal, sehingga tersedia retry direktori tanpa aktivasi ulang. UI tidak melanjutkan listing setelah unmount ketika aktivasi baru selesai. Preview mereset status/port per proyek dan tidak memublikasikan respons lama ke proyek baru; command native yang telah dikirim tidak diklaim dibatalkan dan tidak diulang otomatis.
+
+Tujuh regression test baru lulus; total lokal **102 Vitest, 32 Python, enam test runner**, format/lint/typecheck/build dan **43 browser E2E**. Test renderer ini menggunakan bridge sintetis, bukan bukti jendela native. Detail status bertahap ada di [rencana produksi](rencana-coding-agent-produksi.md).
+
 ## Matriks koneksi lainnya
 
 | Area                                    | Koneksi kode                           | Verifikasi/batas                                                  |

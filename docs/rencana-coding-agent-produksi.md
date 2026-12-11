@@ -19,6 +19,16 @@ Demo/fixture tidak boleh dianggap implementasi alur tersebut. Flag demo tidak bo
 - ⏳ Sandbox ini tidak menyediakan Cargo maupun lingkungan desktop Windows/Linux terpasang. Uji UI native, provider nyata dan credential store tetap membutuhkan akun OS/VM sementara; tidak ditandai lulus berdasarkan generator.
 - ⏳ Belum ada izin tool model baru yang diaktifkan; read/approval produksi adalah tahap berikutnya setelah gerbang terkait diperiksa.
 
+### Perbaikan alur workspace dan preview — selesai dalam lingkup frontend ✅
+
+- ✅ Startup: setelah `activateRecent` berhasil, proyek aktif dan scope sesi dipasang sebelum listing. Jika listing gagal, error tetap ditampilkan dan pengguna dapat memuat ulang direktori tanpa memilih folder lagi. Aktivasi yang gagal tidak diperlakukan sebagai proyek aktif.
+- ✅ Startup yang dibatalkan karena komponen ditutup tidak melanjutkan permintaan baca direktori setelah aktivasi yang terlambat selesai.
+- ✅ UI preview dipisahkan per identitas proyek: status sukses/error/busy dan port direset saat proyek berubah, termasuk A → B → A. Respons lama tidak menimpa status request proyek baru atau memicu replay.
+- Batas preview: request native lama mungkin tetap membuka jendela untuk proyek asal. Pergantian state UI **bukan pembatalan command native**, tidak menutup jendela/proses lama, dan tidak menambahkan lifecycle server otomatis.
+- ✅ Tujuh regression test ditambahkan (tiga startup, empat preview). Bug listing dan status preview direproduksi gagal sebelum perbaikan; test lulus setelah perbaikan.
+- ✅ `check:frontend` lokal: **102 Vitest, 32 Python, enam test runner**, format/lint/typecheck/build. Seluruh **43 browser E2E** lulus di Chromium 158.
+- ⏳ Test memakai bridge sintetis; belum merupakan bukti installed-app/IPC native atau provider nyata. Gerbang tahap 1 di bawah tetap terbuka. Tidak ada tool edit/command produksi yang diaktifkan.
+
 ## Daftar pekerjaan dan urutan
 
 ### 1. Verifikasi koneksi yang sudah tersedia

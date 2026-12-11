@@ -131,6 +131,62 @@ describe('workspace flow', () => {
     expect(document.querySelector('pre script')).toBeNull()
     expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
   })
+  it('keeps a restored project usable when the initial directory listing fails', async () => {
+    const api = bridge()
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.listDirectory).mockRejectedValueOnce({ code: 'io' })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Operasi tidak dapat diselesaikan')
+    // Native activation already succeeded; retry must use that capability,
+    // without making the user pick/activate the folder again.
+    await user.click(screen.getByRole('button', { name: 'Buka panel berkas' }))
+    const refresh = screen.getByRole('button', { name: 'Muat ulang direktori' })
+    expect(refresh).toBeEnabled()
+    await user.click(refresh)
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+    expect(api.listSessions).toHaveBeenCalledWith('p1', 0)
+    expect(api.activateRecent).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(api.pickWorkspace).not.toHaveBeenCalled()
+  })
+  it('does not select a recent project when native activation itself fails', async () => {
+    const api = bridge()
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.activateRecent).mockRejectedValue({ code: 'outside_workspace' })
+    render(<App bridge={api} />)
+    await screen.findByRole('alert')
+    expect(api.listDirectory).not.toHaveBeenCalled()
+    expect(api.listSessions).not.toHaveBeenCalledWith('p1', 0)
+    expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled()
+  })
+  it('does not issue a directory read after unmount during recent-project activation', async () => {
+    const api = bridge()
+    let resolve!: (value: Project) => void
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.activateRecent).mockReturnValue(
+      new Promise((done) => {
+        resolve = done
+      }),
+    )
+    const view = render(<App bridge={api} />)
+    await waitFor(() => expect(api.activateRecent).toHaveBeenCalledWith('p1'))
+    view.unmount()
+    await act(async () => resolve(project))
+    expect(api.listDirectory).not.toHaveBeenCalled()
+  })
   it('shows bounded-listing warnings without hiding readable siblings and clears them on refresh', async () => {
     const api = bridge()
     vi.mocked(api.listDirectory).mockResolvedValueOnce({

@@ -299,11 +299,16 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         setProjects(snapshot.projects)
         if (snapshot.lastProjectId) {
           const active = await bridge.activateRecent(snapshot.lastProjectId)
+          if (!alive) return
+          // Activation has already changed the native capability. Keep the
+          // selected project/session scope even if listing fails afterwards,
+          // so the user can retry without picking the folder a second time.
+          setProject(active)
+          setDirectory('')
+          setFile(null)
+          setListing({ entries: [], truncated: false, skippedEntries: 0 })
           const rows = await bridge.listDirectory(active.id, '')
-          if (alive) {
-            setProject(active)
-            setListing(rows)
-          }
+          if (alive) setListing(rows)
         }
       } catch (cause) {
         if (alive) setError(errorCode(cause))

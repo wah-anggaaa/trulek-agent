@@ -72,19 +72,20 @@ export function ChangesPanel({
     </section>
   )
 }
-export function PreviewPanel({
-  bridge,
-  project,
-  file,
-  locale,
-  active,
-}: {
+type PreviewPanelProps = {
   bridge: WorkspaceBridge
   project: Project | null
   file: TextFile | null
   locale: Locale
   active: boolean
-}) {
+}
+export function PreviewPanel(props: PreviewPanelProps) {
+  // A project change must retire the old UI request, including A → B → A.
+  // The native window request is not replayed or assumed cancelled: it may
+  // still finish for the old project, but cannot report success for this one.
+  return <ProjectPreviewPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectPreviewPanel({ bridge, project, file, locale, active }: PreviewPanelProps) {
   const t = messages[locale],
     [port, setPort] = useState('5173'),
     [busy, setBusy] = useState(false),
