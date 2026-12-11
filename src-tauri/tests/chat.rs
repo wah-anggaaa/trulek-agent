@@ -2502,7 +2502,10 @@ mod coordinator_boundary {
                 std::time::Instant::now() < until,
                 "coordinator did not acknowledge"
             );
-            std::thread::yield_now();
+            // Do not busy-spin across parallel tests: yield_now may immediately
+            // reschedule this thread on Windows and starve the worker we await.
+            // This is bounded polling, not a sleep used to order worker events.
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     fn turn(outcome: Completion) -> trulek_core::chat::Turn {

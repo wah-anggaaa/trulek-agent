@@ -393,10 +393,17 @@ for (const width of [900, 1100]) {
         await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
         // Chromium can round gradient/AA colors differently when the adjacent
         // layers are hidden. Compare decoded pixels, allowing only 5/255 per channel.
-        expect(
-          await maxPixelDelta(page, actual, unobstructed),
-          `${selector} at ${ms}ms paints over the composer`,
-        ).toBeLessThanOrEqual(5)
+        const delta = await maxPixelDelta(page, actual, unobstructed)
+        if (delta > 5) {
+          await test
+            .info()
+            .attach('composer-with-panels', { body: actual, contentType: 'image/png' })
+          await test.info().attach('composer-without-panels', {
+            body: unobstructed,
+            contentType: 'image/png',
+          })
+        }
+        expect(delta, `${selector} at ${ms}ms paints over the composer`).toBeLessThanOrEqual(5)
         const current = await page.locator('.corner-toggle').evaluateAll((elements) =>
           elements.map((el) => {
             const r = el.getBoundingClientRect()
