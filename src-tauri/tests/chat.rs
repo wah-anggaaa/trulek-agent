@@ -2641,6 +2641,22 @@ mod coordinator_boundary {
                 std::fs::read_to_string(root.join("README.md")).unwrap(),
                 "original\n"
             );
+            let checked = c
+                .preflight_change_review(&session.id, &ticket.turn_id, &view.proposal_id, &roots)
+                .unwrap();
+            assert_eq!(checked.current_bytes, 9);
+            assert_eq!(checked.proposed_bytes, 9);
+            std::fs::write(root.join("README.md"), "original\nexternal").unwrap();
+            assert_eq!(
+                c.preflight_change_review(&session.id, &ticket.turn_id, &view.proposal_id, &roots)
+                    .unwrap_err()
+                    .code,
+                "file_changed"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("README.md")).unwrap(),
+                "original\nexternal"
+            );
             c.shutdown().unwrap();
             assert_eq!(
                 c.change_review(&session.id, &ticket.turn_id)

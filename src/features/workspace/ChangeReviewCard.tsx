@@ -3,6 +3,7 @@ import { messages } from '../../i18n/messages'
 import {
   errorCode,
   validChangeReview,
+  validChangePreflight,
   type ChangeReview,
   type ErrorCode,
   type Locale,
@@ -28,6 +29,7 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
   const [loaded, setLoaded] = useState(!!initial)
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
+  const [checked, setChecked] = useState(false)
   const [error, setError] = useState<ErrorCode | null>(null)
   const lock = useRef(false)
   const alive = useRef(false)
@@ -45,6 +47,7 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
     lock.current = true
     setBusy(true)
     setError(null)
+    setChecked(false)
     try {
       const result = await bridge.getChangeReview!(ticket)
       if (result !== null && !validChangeReview(result, ticket)) throw { code: 'invalid_state' }
@@ -65,6 +68,7 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
     lock.current = true
     setBusy(true)
     setError(null)
+    setChecked(false)
     try {
       const result = await bridge.decideChangeReview!(ticket, value.proposalId, accept)
       if (
@@ -81,6 +85,30 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
         setUncertain(true)
         setError(errorCode(cause))
       }
+    } finally {
+      lock.current = false
+      if (alive.current) setBusy(false)
+    }
+  }
+  async function preflight() {
+    if (
+      !value ||
+      value.status !== 'accepted' ||
+      lock.current ||
+      !ready ||
+      !bridge.preflightChangeReview
+    )
+      return
+    lock.current = true
+    setBusy(true)
+    setError(null)
+    setChecked(false)
+    try {
+      const result = await bridge.preflightChangeReview(ticket, value.proposalId)
+      if (!validChangePreflight(result, value)) throw { code: 'invalid_state' }
+      if (alive.current) setChecked(true)
+    } catch (cause) {
+      if (alive.current) setError(errorCode(cause))
     } finally {
       lock.current = false
       if (alive.current) setBusy(false)
@@ -120,6 +148,19 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
               {value.status === 'accepted' ? t.changeReviewAccepted : t.changeReviewRejected}
             </p>
           )}
+        </>
+      )}
+      {value?.status === 'accepted' && bridge.preflightChangeReview && (
+        <>
+          <p>{t.changePreflightDisclosure}</p>
+          <button
+            className="secondary-button"
+            disabled={busy || !ready}
+            onClick={() => void preflight()}
+          >
+            {t.changePreflightCheck}
+          </button>
+          {checked && <p role="status">{t.changePreflightMatched}</p>}
         </>
       )}
       {uncertain && <p role="status">{t.changeReviewUncertain}</p>}

@@ -642,6 +642,34 @@ async fn get_change_review(
     chat_task(app, move |chat| chat.change_review(&session_id, &turn_id)).await
 }
 #[tauri::command]
+async fn preflight_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    proposal_id: String,
+) -> Result<crate::chat::review_store::ChangePreflight> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    let roots = task(app.clone(), |s| Ok(s.roots.clone())).await?;
+    let captured = roots.clone();
+    let result = filesystem_task(app.clone(), move || {
+        chat.preflight_change_review(&session_id, &turn_id, &proposal_id, &captured)
+    })
+    .await?;
+    // Activation may run while filesystem work is in progress. Fail closed
+    // before returning; even success remains only a point-in-time observation.
+    task(app, move |s| {
+        if !Arc::ptr_eq(&s.roots, &roots) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        Ok(result)
+    })
+    .await
+}
+#[tauri::command]
 async fn decide_change_review(
     app: tauri::AppHandle,
     session_id: String,
@@ -792,6 +820,7 @@ pub fn run() {
             start_turn,
             decide_project_read,
             get_change_review,
+            preflight_change_review,
             decide_change_review,
             stop_turn,
             poll_turn,

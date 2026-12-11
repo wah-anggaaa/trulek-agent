@@ -46,3 +46,8 @@ commands.allow = ["decide_project_read"]
 identifier = "change-review"
 description = "Read a bounded backend-owned proposal and accept/reject its review once. Acceptance does not authorize file writes or commands. No renderer paths or replacement bytes."
 commands.allow = ["get_change_review", "decide_change_review"]
+
+[[permission]]
+identifier = "change-preflight"
+description = "Explicit bounded re-read of an accepted backend proposal to detect snapshot drift. Not Apply or write authorization."
+commands.allow = ["preflight_change_review"]

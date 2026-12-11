@@ -25,6 +25,11 @@ const id = {
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
   projectReviewDisclosure:
     'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
+  changePreflightCheck: 'Periksa ulang snapshot (baca saja)',
+  changePreflightDisclosure:
+    'Membaca ulang file proposal yang diterima untuk mendeteksi perubahan sejak snapshot. Tidak mengirim data ke provider dan tidak menulis file.',
+  changePreflightMatched:
+    'Snapshot cocok saat diperiksa. File bisa berubah setelah pemeriksaan ini. Ini bukan izin Apply; tidak ada file yang ditulis.',
   changeReviewTitle: 'Proposal tersimpan di backend',
   changeReviewLoad: 'Periksa proposal tersimpan',
   changeReviewAccept: 'Terima proposal (belum Apply)',
@@ -391,6 +396,11 @@ const en: Record<MessageKey, string> = {
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
   projectReviewDisclosure:
     'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
+  changePreflightCheck: 'Recheck snapshot (read-only)',
+  changePreflightDisclosure:
+    'Re-reads the accepted proposal file to detect changes since the snapshot. No data is sent to a provider and no file is written.',
+  changePreflightMatched:
+    'Snapshot matched at check time. The file may change after this check. This is not Apply permission; no file was written.',
   changeReviewTitle: 'Backend-stored proposal',
   changeReviewLoad: 'Check stored proposal',
   changeReviewAccept: 'Accept proposal (not Apply)',

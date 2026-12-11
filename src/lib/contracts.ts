@@ -194,6 +194,30 @@ export function validChangeReview(value: unknown, ticket: TurnTicket): value is 
     ['pending', 'accepted', 'rejected'].includes(row.status as string)
   )
 }
+/** Point-in-time read-only observation. Never an Apply token. */
+export type ChangePreflight = Pick<
+  ChangeReview,
+  'proposalId' | 'sessionId' | 'turnId' | 'projectId' | 'path'
+> & {
+  currentBytes: number
+  proposedBytes: number
+}
+export function validChangePreflight(
+  value: unknown,
+  review: ChangeReview,
+): value is ChangePreflight {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['proposalId', 'sessionId', 'turnId', 'projectId', 'path'].every(
+      (key) => row[key] === review[key as keyof ChangeReview],
+    ) &&
+    ['currentBytes', 'proposedBytes'].every(
+      (key) =>
+        Number.isInteger(row[key]) && (row[key] as number) >= 0 && (row[key] as number) <= 16384,
+    )
+  )
+}
 export type TurnPoll = {
   changeReview?: ChangeReview
   readApproval?: ReadApproval
@@ -313,6 +337,7 @@ export interface WorkspaceBridge {
     requestChangeReview?: boolean,
   ): Promise<TurnTicket>
   decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
+  preflightChangeReview?(ticket: TurnTicket, proposalId: string): Promise<ChangePreflight>
   getChangeReview?(ticket: TurnTicket): Promise<ChangeReview | null>
   decideChangeReview?(
     ticket: TurnTicket,

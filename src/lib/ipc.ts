@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
   DirectoryListing,
   ChangeReview,
+  ChangePreflight,
   ActivityEntry,
   ShellSettings,
   TerminalInfo,
@@ -68,6 +69,8 @@ const nativeBridge: WorkspaceBridge = {
     }),
   decideProjectRead: (ticket, requestId, approve) =>
     invoke<void>('decide_project_read', { ...ticket, requestId, approve }),
+  preflightChangeReview: (ticket, proposalId) =>
+    invoke<ChangePreflight>('preflight_change_review', { ...ticket, proposalId }),
   getChangeReview: (ticket) => invoke<ChangeReview | null>('get_change_review', ticket),
   decideChangeReview: (ticket, proposalId, accept) =>
     invoke<ChangeReview>('decide_change_review', { ...ticket, proposalId, accept }),

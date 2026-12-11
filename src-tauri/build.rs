@@ -35,6 +35,7 @@ fn main() {
             "start_turn",
             "decide_project_read",
             "get_change_review",
+            "preflight_change_review",
             "decide_change_review",
             "stop_turn",
             "poll_turn",

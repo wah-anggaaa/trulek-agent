@@ -88,6 +88,14 @@ describe('IPC adapter contract (not native integration)', () => {
       ],
     ])
   })
+  it('preflights a stored proposal with IDs only and no renderer file bytes', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    await api.preflightChangeReview!({ sessionId: 's1', turnId: 't1' }, 'r1')
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['preflight_change_review', { sessionId: 's1', turnId: 't1', proposalId: 'r1' }],
+    ])
+  })
   it('fetches and decides stored reviews using IDs only, never replacement bytes or paths', async () => {
     mocked.native = true
     const api = await createBridge()

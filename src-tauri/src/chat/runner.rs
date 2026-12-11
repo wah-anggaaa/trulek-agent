@@ -1023,6 +1023,48 @@ pub mod service {
                 .map_err(|_| AppError::new("busy"))?
                 .get(session_id, turn_id, std::time::Instant::now()))
         }
+        /// Called on a bounded filesystem worker, never under the Service lock.
+        /// Re-check cache residency/TTL after I/O; no authority survives this call.
+        pub fn preflight_change_review(
+            &self,
+            session_id: &str,
+            turn_id: &str,
+            proposal_id: &str,
+            roots: &super::super::review_store::Roots,
+        ) -> Result<super::super::review_store::ChangePreflight> {
+            valid_id(session_id)?;
+            valid_id(turn_id)?;
+            valid_id(proposal_id)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            let job = self
+                .reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .preflight_job(
+                    session_id,
+                    turn_id,
+                    proposal_id,
+                    roots,
+                    std::time::Instant::now(),
+                )?;
+            let result = job.run()?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(AppError::new("backend_closed"));
+            }
+            self.reviews
+                .try_lock()
+                .map_err(|_| AppError::new("busy"))?
+                .preflight_job(
+                    session_id,
+                    turn_id,
+                    proposal_id,
+                    roots,
+                    std::time::Instant::now(),
+                )?;
+            Ok(result)
+        }
         pub fn decide_change_review(
             &self,
             session_id: &str,

@@ -271,6 +271,18 @@ impl ReviewProposal {
         })
     }
 
+    /// Bounded re-read for an explicit preflight. No bytes are written and the
+    /// result confers no authority: another writer may change the file next.
+    pub(crate) fn preflight(&self, workspace: &Workspace) -> Result<(usize, usize)> {
+        validate_relative_path(&self.path)?;
+        if self.path.split('/').any(protected_name) {
+            return Err(AppError::new("permission_denied"));
+        }
+        let current = workspace.read_bounded(&self.path, MAX_READ_BYTES)?;
+        let proposed = self.proposed_content(&current)?;
+        Ok((current.bytes, proposed.len()))
+    }
+
     /// Return planned bytes only if the reviewed snapshot still matches.
     /// Not a compare-and-swap API; must not be treated as atomic write approval.
     pub fn proposed_content(&self, current: &TextFile) -> Result<&str> {

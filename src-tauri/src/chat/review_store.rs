@@ -38,11 +38,47 @@ pub(crate) struct PreparedReview {
     pub roots: Roots,
     pub proposal: ReviewProposal,
 }
+/// A point-in-time observation, never a write permit or compare-and-swap token.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePreflight {
+    pub proposal_id: String,
+    pub session_id: String,
+    pub turn_id: String,
+    pub project_id: String,
+    pub path: String,
+    pub current_bytes: usize,
+    pub proposed_bytes: usize,
+}
+/// Detached from the cache lock so filesystem work cannot block review/Stop.
+pub(crate) struct PreflightJob {
+    view: ChangeReview,
+    roots: Roots,
+    proposal: Arc<ReviewProposal>,
+}
+impl PreflightJob {
+    pub(crate) fn run(&self) -> Result<ChangePreflight> {
+        let workspace = self
+            .roots
+            .get(&self.view.project_id)
+            .ok_or_else(|| AppError::new("outside_workspace"))?;
+        let (current_bytes, proposed_bytes) = self.proposal.preflight(workspace)?;
+        Ok(ChangePreflight {
+            proposal_id: self.view.proposal_id.clone(),
+            session_id: self.view.session_id.clone(),
+            turn_id: self.view.turn_id.clone(),
+            project_id: self.view.project_id.clone(),
+            path: self.view.path.clone(),
+            current_bytes,
+            proposed_bytes,
+        })
+    }
+}
 struct Entry {
     view: ChangeReview,
     roots: Roots,
     // Never serialized or reconstructed from renderer/history text.
-    proposal: Option<ReviewProposal>,
+    proposal: Option<Arc<ReviewProposal>>,
     expires: Instant,
 }
 #[derive(Default)]
@@ -87,7 +123,7 @@ impl ReviewStore {
         self.entries.push_back(Entry {
             view: view.clone(),
             roots,
-            proposal: Some(proposal),
+            proposal: Some(Arc::new(proposal)),
             expires: now + TTL,
         });
         view
@@ -98,6 +134,39 @@ impl ReviewStore {
             .iter()
             .find(|e| e.view.session_id == session_id && e.view.turn_id == turn_id)
             .map(|e| e.view.clone())
+    }
+    pub(crate) fn preflight_job(
+        &mut self,
+        session_id: &str,
+        turn_id: &str,
+        proposal_id: &str,
+        roots: &Roots,
+        now: Instant,
+    ) -> Result<PreflightJob> {
+        self.prune(now);
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.view.session_id == session_id
+                    && entry.view.turn_id == turn_id
+                    && entry.view.proposal_id == proposal_id
+            })
+            .ok_or_else(|| AppError::new("not_found"))?;
+        if entry.view.status != ReviewStatus::Accepted {
+            return Err(AppError::new("invalid_state"));
+        }
+        if !Arc::ptr_eq(&entry.roots, roots) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        Ok(PreflightJob {
+            view: entry.view.clone(),
+            roots: roots.clone(),
+            proposal: entry
+                .proposal
+                .clone()
+                .ok_or_else(|| AppError::new("invalid_state"))?,
+        })
     }
     pub fn decide(
         &mut self,
@@ -267,5 +336,151 @@ mod tests {
         assert!(store
             .decide("s", "t", &view.proposal_id, true, &changed, now)
             .is_err());
+    }
+    #[test]
+    fn preflight_requires_accepted_scoped_live_proposal_and_never_renews_ttl() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("a.txt"), "before\n").unwrap();
+        let roots = Arc::new(HashMap::from([(
+            "p".into(),
+            Workspace::open(temp.path()).unwrap(),
+        )]));
+        let now = Instant::now();
+        let mut store = ReviewStore::default();
+        let view = store.insert("s", "t", "p", roots.clone(), proposal(), now);
+        assert!(store
+            .preflight_job("s", "t", &view.proposal_id, &roots, now)
+            .is_err());
+        store
+            .decide("s", "t", &view.proposal_id, true, &roots, now)
+            .unwrap();
+        assert!(store
+            .preflight_job("wrong", "t", &view.proposal_id, &roots, now)
+            .is_err());
+        assert!(store
+            .preflight_job("s", "wrong", &view.proposal_id, &roots, now)
+            .is_err());
+        assert!(store.preflight_job("s", "t", "wrong", &roots, now).is_err());
+        let changed = Arc::new(HashMap::from([(
+            "p".into(),
+            Workspace::open(temp.path()).unwrap(),
+        )]));
+        assert!(store
+            .preflight_job("s", "t", &view.proposal_id, &changed, now)
+            .is_err());
+        let result = store
+            .preflight_job(
+                "s",
+                "t",
+                &view.proposal_id,
+                &roots,
+                now + TTL - Duration::from_secs(1),
+            )
+            .unwrap()
+            .run()
+            .unwrap();
+        assert_eq!(result.current_bytes, 7);
+        assert_eq!(result.proposed_bytes, 6);
+        assert_eq!(result.proposal_id, view.proposal_id);
+        assert_eq!(
+            store.get("s", "t", now).unwrap().status,
+            ReviewStatus::Accepted
+        );
+        assert!(store
+            .preflight_job("s", "t", &view.proposal_id, &roots, now + TTL)
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("a.txt")).unwrap(),
+            "before\n"
+        );
+    }
+    #[test]
+    fn preflight_detects_full_snapshot_drift_missing_binary_oversize_and_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let roots = Arc::new(HashMap::from([(
+            "p".into(),
+            Workspace::open(temp.path()).unwrap(),
+        )]));
+        let now = Instant::now();
+        let mut store = ReviewStore::default();
+        let view = store.insert("s", "t", "p", roots.clone(), proposal(), now);
+        store
+            .decide("s", "t", &view.proposal_id, true, &roots, now)
+            .unwrap();
+        let job = store
+            .preflight_job("s", "t", &view.proposal_id, &roots, now)
+            .unwrap();
+        // The literal replacement still matches: the ENTIRE snapshot must match.
+        std::fs::write(&path, "before\nexternal change").unwrap();
+        assert_eq!(job.run().unwrap_err().code, "file_changed");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "before\nexternal change"
+        );
+        std::fs::write(&path, [0_u8]).unwrap();
+        assert_eq!(job.run().unwrap_err().code, "binary_file");
+        std::fs::write(&path, vec![b'a'; 16 * 1024 + 1]).unwrap();
+        assert_eq!(job.run().unwrap_err().code, "too_large");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(job.run().unwrap_err().code, "not_found");
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(job.run().unwrap_err().code, "not_file");
+    }
+    #[test]
+    fn rejected_and_evicted_proposals_cannot_preflight() {
+        let roots = Arc::new(HashMap::new());
+        let now = Instant::now();
+        let mut store = ReviewStore::default();
+        let view = store.insert("s", "t", "p", roots.clone(), proposal(), now);
+        store
+            .decide("s", "t", &view.proposal_id, false, &roots, now)
+            .unwrap();
+        assert!(store
+            .preflight_job("s", "t", &view.proposal_id, &roots, now)
+            .is_err());
+        for i in 0..CAP {
+            store.insert("s", &format!("t{i}"), "p", roots.clone(), proposal(), now);
+        }
+        assert!(store
+            .preflight_job("s", "t", &view.proposal_id, &roots, now)
+            .is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn preflight_rejects_symlink_swap_without_modifying_either_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let path = temp.path().join("a.txt");
+        let target = outside.path().join("secret.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        std::fs::write(&target, "before\n").unwrap();
+        let roots = Arc::new(HashMap::from([(
+            "p".into(),
+            Workspace::open(temp.path()).unwrap(),
+        )]));
+        let now = Instant::now();
+        let mut store = ReviewStore::default();
+        let view = store.insert("s", "t", "p", roots.clone(), proposal(), now);
+        store
+            .decide("s", "t", &view.proposal_id, true, &roots, now)
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert_eq!(
+            store
+                .preflight_job("s", "t", &view.proposal_id, &roots, now)
+                .unwrap()
+                .run()
+                .unwrap_err()
+                .code,
+            "outside_workspace"
+        );
+        assert_eq!(std::fs::read_to_string(target).unwrap(), "before\n");
+        assert!(std::fs::symlink_metadata(path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 }

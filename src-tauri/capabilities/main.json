@@ -12,6 +12,7 @@
     "frontpage-native",
     "activity-history",
     "project-read-approval",
-    "change-review"
+    "change-review",
+    "change-preflight"
   ]
 }

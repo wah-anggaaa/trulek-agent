@@ -143,4 +143,66 @@ describe('backend-owned review decisions (injected IPC, no file writes)', () => 
       screen.queryByText('Proposal accepted for review. No file was written.'),
     ).not.toBeInTheDocument()
   })
+  it('preflights only an accepted proposal after explicit re-read, without implying Apply', async () => {
+    const api = {
+      ...bridge(),
+      preflightChangeReview: vi
+        .fn()
+        .mockResolvedValue({ ...review, currentBytes: 7, proposedBytes: 6 }),
+    }
+    const view = render(
+      <ChangeReviewCard bridge={api} ticket={ticket} locale="en" initial={review} />,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Recheck snapshot (read-only)' }),
+    ).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Accept proposal (not Apply)' }))
+    expect(api.preflightChangeReview).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    expect(await screen.findByText(/Snapshot matched at check time/)).toBeVisible()
+    expect(api.preflightChangeReview).toHaveBeenCalledExactlyOnceWith(ticket, review.proposalId)
+    expect(screen.queryByRole('button', { name: /^Apply$/ })).not.toBeInTheDocument()
+    view.unmount()
+  })
+  it('clears stale preflight success when a later check detects drift', async () => {
+    const api = {
+      ...bridge(),
+      preflightChangeReview: vi
+        .fn()
+        .mockResolvedValueOnce({ ...review, currentBytes: 7, proposedBytes: 6 })
+        .mockRejectedValueOnce({ code: 'file_changed', message: 'PRIVATE' }),
+    }
+    render(
+      <ChangeReviewCard
+        bridge={api}
+        ticket={ticket}
+        locale="en"
+        initial={{ ...review, status: 'accepted' }}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    expect(await screen.findByText(/Snapshot matched at check time/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByText(/Snapshot matched at check time/)).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('PRIVATE')
+    expect(api.decideChangeReview).not.toHaveBeenCalled()
+  })
+  it.each([
+    { ...review, turnId: 'foreign', currentBytes: 7, proposedBytes: 6 },
+    { ...review, currentBytes: 16385, proposedBytes: 6 },
+  ])('rejects invalid preflight metadata %#', async (result) => {
+    const api = { ...bridge(), preflightChangeReview: vi.fn().mockResolvedValue(result) }
+    render(
+      <ChangeReviewCard
+        bridge={api}
+        ticket={ticket}
+        locale="en"
+        initial={{ ...review, status: 'accepted' }}
+      />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Recheck snapshot (read-only)' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.queryByText(/Snapshot matched at check time/)).not.toBeInTheDocument()
+  })
 })
