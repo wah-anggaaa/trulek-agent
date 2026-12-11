@@ -14,11 +14,23 @@ pub struct WorkspaceJobs {
 pub struct WorkspacePermit(Arc<AtomicUsize>);
 impl WorkspaceJobs {
     pub fn acquire(&self) -> Result<WorkspacePermit> {
-        self.active
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < LIMIT).then_some(count + 1)
-            })
-            .map_err(|_| AppError::new("busy"))?;
+        // Explicit CAS keeps the 1.92 MSRV without the deprecated fetch_update
+        // name or its newer try_update replacement (stable only since 1.95).
+        let mut count = self.active.load(Ordering::Acquire);
+        loop {
+            if count >= LIMIT {
+                return Err(AppError::new("busy"));
+            }
+            match self.active.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(current) => count = current,
+            }
+        }
         Ok(WorkspacePermit(self.active.clone()))
     }
 }

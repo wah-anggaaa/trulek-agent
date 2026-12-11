@@ -402,7 +402,10 @@ for (const width of [900, 1100]) {
         )
         const actual = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         const hidePanels = await page.addStyleTag({
-          content: '.floating-panel, .corner-toggle { visibility: hidden !important; }',
+          // Keep the neighboring compositor layers alive. Removing them with
+          // visibility:hidden changes text rasterization in Chromium 159.
+          // Alpha 0.001 contributes <1/255, below the unchanged 5/255 bound.
+          content: '.floating-panel, .corner-toggle { opacity: 0.001 !important; }',
         })
         const unobstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
