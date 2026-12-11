@@ -200,8 +200,10 @@ pub fn prepare_reviewed_prompt(
 // Defense in depth only; ordinary source files can still contain secrets.
 fn protected_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    matches!(name.as_str(), ".git" | ".ssh" | ".env" | ".npmrc" | ".netrc")
-        || name.starts_with(".env.")
+    matches!(
+        name.as_str(),
+        ".git" | ".ssh" | ".env" | ".npmrc" | ".netrc"
+    ) || name.starts_with(".env.")
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
         || name.contains("credential")
@@ -267,6 +269,33 @@ impl ReviewProposal {
             base: file.content,
             updated,
         })
+    }
+
+    /// Candidate-only backend primitive, deliberately not exposed to desktop IPC.
+    /// No publication/rename, no Apply authority. Dropping it discards the candidate.
+    pub fn stage_candidate(
+        &self,
+        workspace: &Workspace,
+    ) -> Result<crate::workspace::staging::StagedReplacement> {
+        validate_relative_path(&self.path)?;
+        if self.path.split('/').any(protected_name) {
+            return Err(AppError::new("permission_denied"));
+        }
+        let current = workspace.read_bounded(&self.path, MAX_READ_BYTES)?;
+        let proposed = self.proposed_content(&current)?;
+        workspace.stage_replacement(&current, proposed)
+    }
+
+    /// Bounded re-read for an explicit preflight. No bytes are written and the
+    /// result confers no authority: another writer may change the file next.
+    pub(crate) fn preflight(&self, workspace: &Workspace) -> Result<(usize, usize)> {
+        validate_relative_path(&self.path)?;
+        if self.path.split('/').any(protected_name) {
+            return Err(AppError::new("permission_denied"));
+        }
+        let current = workspace.read_bounded(&self.path, MAX_READ_BYTES)?;
+        let proposed = self.proposed_content(&current)?;
+        Ok((current.bytes, proposed.len()))
     }
 
     /// Return planned bytes only if the reviewed snapshot still matches.

@@ -37,12 +37,7 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
-import {
-  ChangesPanel,
-  PreviewPanel,
-  ActivityPanel,
-  type ActivityEntry,
-} from './features/workspace/ProjectPanels'
+import { ChangesPanel, PreviewPanel, ActivityPanel } from './features/workspace/ProjectPanels'
 import {
   readAttachments,
   attachmentPrompt,
@@ -50,7 +45,7 @@ import {
   MAX_PROJECT_ATTACHMENT_BYTES,
   type TextAttachment,
 } from './features/workspace/attachments'
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense } from 'react'
 const TerminalWorkspace = lazy(() =>
   import('./features/workspace/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace })),
 )
@@ -72,66 +67,7 @@ import {
 } from './lib/contracts'
 
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
-  const [activity, setActivity] = useState<ActivityEntry[]>([])
-  const activityId = useRef(0)
-  // Only operation identifiers/outcomes, never arguments, returned data, paths or secrets.
-  const bridge = useMemo(
-    () =>
-      new Proxy(sourceBridge, {
-        get(target, key) {
-          const value = Reflect.get(target, key)
-          if (typeof value !== 'function') return value
-          return async (...args: unknown[]) => {
-            try {
-              const result = await value.apply(target, args)
-              if (
-                ![
-                  'terminalPoll',
-                  'terminalInput',
-                  'terminalResize',
-                  'pollTurn',
-                  'providerStatus',
-                  'bootstrap',
-                  'listSessions',
-                  'sessionHistory',
-                ].includes(String(key))
-              )
-                setActivity((old) =>
-                  [
-                    {
-                      id: ++activityId.current,
-                      time: new Date().toLocaleTimeString(),
-                      operation: String(key),
-                      ok: true,
-                    },
-                    ...old,
-                  ].slice(0, 100),
-                )
-              return result
-            } catch (e) {
-              if (
-                !['terminalPoll', 'terminalInput', 'terminalResize', 'pollTurn'].includes(
-                  String(key),
-                )
-              )
-                setActivity((old) =>
-                  [
-                    {
-                      id: ++activityId.current,
-                      time: new Date().toLocaleTimeString(),
-                      operation: String(key),
-                      ok: false,
-                    },
-                    ...old,
-                  ].slice(0, 100),
-                )
-              throw e
-            }
-          }
-        },
-      }),
-    [sourceBridge],
-  )
+  const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
   const [terminalVisited, setTerminalVisited] = useState(false)
   const [contextTab, setContextTab] = useState<'files' | 'changes' | 'preview' | 'activity'>(
@@ -149,7 +85,12 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [locale, setLocale] = useState<Locale>('id')
   const [projects, setProjects] = useState<Project[]>([])
   const [project, setProject] = useState<Project | null>(null)
-  const [entries, setEntries] = useState<Entry[]>([])
+  const [listing, setListing] = useState({
+    entries: [] as Entry[],
+    truncated: false,
+    skippedEntries: 0,
+  })
+  const entries = listing.entries
   const [directory, setDirectory] = useState('')
   const [file, setFile] = useState<TextFile | null>(null)
   const [error, setError] = useState<ErrorCode | null>(null)
@@ -162,6 +103,8 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     setPanelAnimated((old) => ({ ...old, [side]: true }))
   }
   const [draft, setDraft] = useState('')
+  const [readProject, setReadProject] = useState<string | null>(null)
+  const [reviewProject, setReviewProject] = useState<string | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -202,7 +145,23 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             },
           }
         : undefined
-    if (await chat.start(sessions.selected.id, attachmentPrompt(text, files), reviewed)) {
+    const requestRead =
+      !reviewed &&
+      !!project &&
+      readProject === project.id &&
+      sessions.selected.projectId === project.id
+    const requestReview = requestRead && reviewProject === project?.id
+    setReadProject(null)
+    setReviewProject(null)
+    if (
+      await chat.start(
+        sessions.selected.id,
+        attachmentPrompt(text, files),
+        reviewed,
+        requestRead,
+        requestReview,
+      )
+    ) {
       setDraft((current) => (current === text ? '' : current))
       setProjectContext((current) =>
         current && files.some((sent) => sent.id === current.id) ? null : current,
@@ -358,11 +317,16 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         setProjects(snapshot.projects)
         if (snapshot.lastProjectId) {
           const active = await bridge.activateRecent(snapshot.lastProjectId)
+          if (!alive) return
+          // Activation has already changed the native capability. Keep the
+          // selected project/session scope even if listing fails afterwards,
+          // so the user can retry without picking the folder a second time.
+          setProject(active)
+          setDirectory('')
+          setFile(null)
+          setListing({ entries: [], truncated: false, skippedEntries: 0 })
           const rows = await bridge.listDirectory(active.id, '')
-          if (alive) {
-            setProject(active)
-            setEntries(rows)
-          }
+          if (alive) setListing(rows)
         }
       } catch (cause) {
         if (alive) setError(errorCode(cause))
@@ -413,6 +377,8 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     // if a directory changes between native validation and listing.
     request.current++
     setProjectContext(null)
+    setReadProject(null)
+    setReviewProject(null)
     setProject(next)
     setProjectlessSessions(false)
     markPanelAnimated('right')
@@ -420,9 +386,9 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     setFile(null)
     setDirectory('')
     setFilter('')
-    setEntries([])
+    setListing({ entries: [], truncated: false, skippedEntries: 0 })
     setProjects((old) => [next, ...old.filter((p) => p.id !== next.id)].slice(0, 20))
-    setEntries(await bridge.listDirectory(next.id, ''))
+    setListing(await bridge.listDirectory(next.id, ''))
   }
   function openFolder() {
     if (bridge.environment === 'fixture') {
@@ -444,7 +410,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
       if (entry.kind === 'directory') {
         const rows = await bridge.listDirectory(project.id, entry.path)
         if (token === request.current) {
-          setEntries(rows)
+          setListing(rows)
           setDirectory(entry.path)
           setFilter('')
         }
@@ -661,11 +627,17 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 </div>
               )}
               <SessionHistory
+                bridge={bridge}
                 state={sessions}
                 locale={locale}
                 omitTurnId={chat.job?.ticket.turnId}
               />
-              <TurnActivity chat={chat} locale={locale} sessionId={sessions.selected?.id} />
+              <TurnActivity
+                bridge={bridge}
+                chat={chat}
+                locale={locale}
+                sessionId={sessions.selected?.id}
+              />
             </>
           )}
           {project && file && (
@@ -814,6 +786,39 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 title={t.localDraft}
                 spellCheck={false}
               />
+              {bridge.environment === 'native' &&
+                bridge.decideProjectRead &&
+                project &&
+                sessions.selected?.projectId === project.id &&
+                !projectContext && (
+                  <>
+                    <label className="project-read-opt-in">
+                      <input
+                        type="checkbox"
+                        checked={readProject === project.id}
+                        disabled={chat.locked || busy}
+                        onChange={(event) => {
+                          setReadProject(event.target.checked ? project.id : null)
+                          if (!event.target.checked) setReviewProject(null)
+                        }}
+                      />
+                      {t.projectReadOptIn}
+                    </label>
+                    {readProject === project.id && (
+                      <label className="project-read-opt-in">
+                        <input
+                          type="checkbox"
+                          checked={reviewProject === project.id}
+                          disabled={chat.locked || busy}
+                          onChange={(event) =>
+                            setReviewProject(event.target.checked ? project.id : null)
+                          }
+                        />
+                        {t.projectReviewOptIn}
+                      </label>
+                    )}
+                  </>
+                )}
               {contextFiles.length > 0 && (
                 <ul className="attachment-list" aria-label={t.attachedFiles}>
                   {contextFiles.map((f) => (
@@ -997,7 +1002,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     onClick={() =>
                       void operate(async () => {
                         const parent = directory.split('/').slice(0, -1).join('/')
-                        setEntries(await bridge.listDirectory(project.id, parent))
+                        setListing(await bridge.listDirectory(project.id, parent))
                         setDirectory(parent)
                         setFilter('')
                       })
@@ -1014,7 +1019,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     disabled={busy}
                     onClick={() =>
                       void operate(async () =>
-                        setEntries(await bridge.listDirectory(project.id, directory)),
+                        setListing(await bridge.listDirectory(project.id, directory)),
                       )
                     }
                   >
@@ -1030,6 +1035,12 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                     onChange={(event) => setFilter(event.target.value)}
                   />
                 </label>
+                {listing.truncated && <p role="status">{t.directoryTruncated}</p>}
+                {listing.skippedEntries > 0 && (
+                  <p role="status">
+                    {t.directorySkipped} ({listing.skippedEntries})
+                  </p>
+                )}
                 <div className="file-list">
                   {visible.map((entry) => (
                     <button
@@ -1106,10 +1117,9 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             hidden={contextTab !== 'activity'}
           >
             <ActivityPanel
-              entries={activity}
+              bridge={bridge}
               locale={locale}
               active={filesPanel && contextTab === 'activity'}
-              onClear={() => setActivity([])}
             />
           </div>
         </aside>

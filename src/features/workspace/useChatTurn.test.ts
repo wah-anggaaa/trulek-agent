@@ -325,4 +325,108 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     expect(hook.result.current.stopError).toBeNull()
     expect(hook.result.current.stopping).toBe(false)
   })
+  it('starts native read mode only on explicit opt-in and consumes a displayed request once', async () => {
+    const bridge = api(),
+      decision = deferred<void>()
+    bridge.decideProjectRead = vi.fn().mockReturnValue(decision.promise)
+    vi.mocked(bridge.pollTurn).mockResolvedValue({
+      events: [],
+      outcome: null,
+      readApproval: { requestId: 'r1', projectId: 'p1', path: 'README.md' },
+    })
+    const hook = await ready(bridge)
+    await act(async () =>
+      expect(await hook.result.current.start('s1', 'Explain', undefined, true)).toBe(true),
+    )
+    expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith('s1', 'Explain', undefined, true)
+    await waitFor(() => expect(hook.result.current.job?.readApproval?.path).toBe('README.md'))
+    let consent!: Promise<void>
+    act(() => {
+      consent = hook.result.current.decideRead(true)
+    })
+    await act(async () => hook.result.current.decideRead(true))
+    expect(bridge.decideProjectRead).toHaveBeenCalledExactlyOnceWith(ticket, 'r1', true)
+    await act(async () => {
+      decision.resolve()
+      await consent
+    })
+    await waitFor(() => expect(hook.result.current.job?.readApproval).toBeUndefined())
+    // A racing poll can contain the consumed request; it must not re-enable consent.
+    await waitFor(() => expect(bridge.pollTurn).toHaveBeenCalledTimes(2))
+    await act(async () => hook.result.current.decideRead(true))
+    expect(bridge.decideProjectRead).toHaveBeenCalledTimes(1)
+    expect(bridge.startTurn).toHaveBeenCalledTimes(1)
+  })
+  it('does not approve a read without a pending native request or after completion', async () => {
+    const bridge = api()
+    bridge.decideProjectRead = vi.fn()
+    const hook = await ready(bridge)
+    await act(async () => hook.result.current.decideRead(true))
+    vi.mocked(bridge.pollTurn).mockResolvedValue({
+      events: [],
+      outcome: { status: 'finished', turn },
+      readApproval: { requestId: 'stale', projectId: 'p1', path: 'README.md' },
+    })
+    await act(async () => {
+      await hook.result.current.start('s1', 'Explain')
+    })
+    await waitFor(() => expect(hook.result.current.completion).not.toBeNull())
+    await act(async () => hook.result.current.decideRead(true))
+    expect(bridge.decideProjectRead).not.toHaveBeenCalled()
+  })
+  it('requires explicit read mode for review, then passes both opt-in flags without replay', async () => {
+    const bridge = api()
+    const hook = await ready(bridge)
+    await act(async () =>
+      expect(
+        await hook.result.current.start('s1', 'Propose a change', undefined, false, true),
+      ).toBe(false),
+    )
+    expect(bridge.providerStatus).not.toHaveBeenCalled()
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+    await act(async () =>
+      expect(await hook.result.current.start('s1', 'Propose a change', undefined, true, true)).toBe(
+        true,
+      ),
+    )
+    expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith(
+      's1',
+      'Propose a change',
+      undefined,
+      true,
+      true,
+    )
+  })
+  it('retains a backend-owned proposal through ack, but refuses metadata from another turn', async () => {
+    for (const foreign of [false, true]) {
+      const bridge = api()
+      const review = {
+        proposalId: 'r1',
+        sessionId: 's1',
+        turnId: foreign ? 'other' : 't1',
+        projectId: 'p1',
+        path: 'a.txt',
+        before: 'before',
+        after: 'after',
+        status: 'pending' as const,
+      }
+      vi.mocked(bridge.pollTurn).mockResolvedValue({
+        events: [],
+        outcome: { status: 'finished', turn },
+        changeReview: review,
+      })
+      const hook = await ready(bridge)
+      await act(async () => {
+        await hook.result.current.start('s1', 'Propose')
+      })
+      if (foreign) {
+        await waitFor(() => expect(hook.result.current.job?.error).toBe('invalid_state'))
+        expect(bridge.acknowledgeTurn).not.toHaveBeenCalled()
+      } else {
+        await waitFor(() => expect(hook.result.current.job?.acknowledged).toBe(true))
+        expect(hook.result.current.job?.changeReview).toEqual(review)
+      }
+      hook.unmount()
+    }
+  })
 })

@@ -13,7 +13,7 @@ use crate::{
     },
     error::{AppError, Result},
     storage::{Project, Snapshot, Storage},
-    workspace::{Entry, TextFile, Workspace},
+    workspace::{DirectoryListing, TextFile, Workspace},
 };
 use std::{
     collections::HashMap,
@@ -27,7 +27,15 @@ use tauri::Manager;
 
 struct Service {
     storage: Storage,
-    roots: HashMap<String, Workspace>,
+    roots: Arc<HashMap<String, Workspace>>,
+}
+impl Service {
+    fn workspace_snapshot(&self, project_id: &str) -> Result<Arc<HashMap<String, Workspace>>> {
+        if !self.roots.contains_key(project_id) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        Ok(self.roots.clone())
+    }
 }
 type NativeChat = Coordinator<DesktopCredentialStore, LiveTextTransport>;
 struct AppState {
@@ -37,6 +45,7 @@ struct AppState {
     picking: AtomicBool,
     previewing: AtomicBool,
     terminals: Mutex<crate::terminal::Terminals>,
+    workspace_jobs: crate::workspace_jobs::WorkspaceJobs,
 }
 struct PickerGuard<'a>(&'a AtomicBool);
 impl Drop for PickerGuard<'_> {
@@ -61,22 +70,71 @@ where
     .await
     .map_err(|_| AppError::new("io"))?
 }
-fn activate(service: &mut Service, path: &Path) -> Result<Project> {
-    let canonical = path.canonicalize()?;
-    let root = Workspace::open(&canonical)?;
-    // Fail before changing persistent/active state if the directory cannot be listed.
-    root.list("")?;
-    let path = canonical
-        .to_str()
-        .ok_or_else(|| AppError::new("unsupported_name"))?;
-    let name = canonical
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(path);
-    let project = service.storage.remember(name, path)?;
-    service.roots.clear();
-    service.roots.insert(project.id.clone(), root);
-    Ok(project)
+// History is best-effort. A logging failure must never turn a successful
+// side-effecting operation into a false failure that encourages a replay.
+async fn recorded<T>(
+    app: tauri::AppHandle,
+    operation: crate::activity::Operation,
+    result: Result<T>,
+) -> Result<T> {
+    let ok = result.is_ok();
+    let _ = task(app, move |s| s.storage.record_activity(operation, ok)).await;
+    result
+}
+#[tauri::command]
+async fn get_activity(app: tauri::AppHandle) -> Result<Vec<crate::activity::ActivityEntry>> {
+    task(app, |s| s.storage.activity()).await
+}
+#[tauri::command]
+async fn clear_activity(app: tauri::AppHandle) -> Result<()> {
+    task(app, |s| s.storage.clear_activity()).await
+}
+// The permit moves into the worker: dropping an async caller does not allow
+// unlimited detached filesystem jobs. OS filesystem calls are not cancellable.
+async fn filesystem_task<T: Send + 'static>(
+    app: tauri::AppHandle,
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let permit = app.state::<AppState>().workspace_jobs.acquire()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(|_| AppError::new("io"))?
+}
+
+async fn activate(app: tauri::AppHandle, path: std::path::PathBuf) -> Result<Project> {
+    let (canonical, root) = filesystem_task(app.clone(), move || {
+        let canonical = path.canonicalize()?;
+        let root = Workspace::open(&canonical)?;
+        root.probe()?;
+        Ok((canonical, root))
+    })
+    .await?;
+    task(app, move |service| {
+        let path = canonical
+            .to_str()
+            .ok_or_else(|| AppError::new("unsupported_name"))?;
+        let name = canonical
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(path);
+        let project = service.storage.remember(name, path)?;
+        service.roots = Arc::new(HashMap::from([(project.id.clone(), root)]));
+        Ok(project)
+    })
+    .await
+}
+
+/// A command admitted against the active capability may finish after a project
+/// switch, but can never retarget itself to the new root. New requests must pass
+/// admission again. The UI ignores responses from obsolete selection requests.
+async fn workspace_snapshot(
+    app: tauri::AppHandle,
+    project_id: String,
+) -> Result<Arc<HashMap<String, Workspace>>> {
+    task(app, move |s| s.workspace_snapshot(&project_id)).await
 }
 #[tauri::command]
 async fn snapshot(app: tauri::AppHandle) -> Result<Snapshot> {
@@ -91,30 +149,34 @@ async fn terminal_start(
     rows: u16,
     confirmed: bool,
 ) -> Result<crate::terminal::TerminalInfo> {
-    if !confirmed {
-        return Err(AppError::new("permission_denied"));
-    }
-    let handle = app.clone();
-    task(app, move |s| {
-        if !s.roots.contains_key(&project_id) {
-            return Err(AppError::new("outside_workspace"));
+    recorded(
+        app.clone(),
+        crate::activity::Operation::TerminalStart,
+        async move {
+            if !confirmed {
+                return Err(AppError::new("permission_denied"));
+            }
+            let (project, selection) = task(app.clone(), move |s| {
+                if !s.roots.contains_key(&project_id) {
+                    return Err(AppError::new("outside_workspace"));
+                }
+                let selection = selection.unwrap_or(s.storage.shell_preferences()?.terminal);
+                Ok((s.storage.project(&project_id)?, selection))
+            })
+            .await?;
+            terminal_task(app, move |terminals| {
+                terminals.start_selected(
+                    &project.id,
+                    Path::new(&project.path),
+                    selection,
+                    cols,
+                    rows,
+                )
+            })
+            .await
         }
-        let project = s.storage.project(&project_id)?;
-        let state = handle.state::<AppState>();
-        let result = state
-            .terminals
-            .lock()
-            .map_err(|_| AppError::new("busy"))?
-            .start(
-                &s.storage,
-                &project_id,
-                Path::new(&project.path),
-                selection,
-                cols,
-                rows,
-            );
-        result
-    })
+        .await,
+    )
     .await
 }
 async fn terminal_task<T: Send + 'static>(
@@ -151,69 +213,87 @@ async fn terminal_resize(app: tauri::AppHandle, id: String, cols: u16, rows: u16
 }
 #[tauri::command]
 async fn terminal_close(app: tauri::AppHandle, id: String) -> Result<()> {
-    terminal_task(app, move |t| t.close(&id)).await
+    recorded(
+        app.clone(),
+        crate::activity::Operation::TerminalClose,
+        async move { terminal_task(app, move |t| t.close(&id)).await }.await,
+    )
+    .await
 }
 #[tauri::command]
 async fn project_changes(
     app: tauri::AppHandle,
     project_id: String,
 ) -> Result<crate::changes::Changes> {
-    let root = task(app, move |s| {
-        if !s.roots.contains_key(&project_id) {
-            return Err(AppError::new("outside_workspace"));
+    recorded(
+        app.clone(),
+        crate::activity::Operation::ProjectChanges,
+        async move {
+            let root = task(app.clone(), move |s| {
+                if !s.roots.contains_key(&project_id) {
+                    return Err(AppError::new("outside_workspace"));
+                }
+                Ok(s.storage.project(&project_id)?.path)
+            })
+            .await?;
+            filesystem_task(app, move || crate::changes::inspect(Path::new(&root))).await
         }
-        Ok(s.storage.project(&project_id)?.path)
-    })
-    .await?;
-    tauri::async_runtime::spawn_blocking(move || crate::changes::inspect(Path::new(&root)))
-        .await
-        .map_err(|_| AppError::new("io"))?
+        .await,
+    )
+    .await
 }
 #[tauri::command]
 async fn open_project_preview(app: tauri::AppHandle, project_id: String, port: u16) -> Result<()> {
-    if port < 1024 {
-        return Err(AppError::new("invalid_request"));
-    }
-    task(app.clone(), move |s| {
-        if !s.roots.contains_key(&project_id) {
-            return Err(AppError::new("outside_workspace"));
+    recorded(
+        app.clone(),
+        crate::activity::Operation::OpenProjectPreview,
+        async move {
+            if port < 1024 {
+                return Err(AppError::new("invalid_request"));
+            }
+            task(app.clone(), move |s| {
+                if !s.roots.contains_key(&project_id) {
+                    return Err(AppError::new("outside_workspace"));
+                }
+                s.storage.project(&project_id).map(|_| ())
+            })
+            .await?;
+            let state = app.state::<AppState>();
+            if state.previewing.swap(true, Ordering::SeqCst) {
+                return Err(AppError::new("busy"));
+            }
+            let _guard = PickerGuard(&state.previewing);
+            if app
+                .webview_windows()
+                .keys()
+                .filter(|k| k.starts_with("project-preview-"))
+                .count()
+                >= 4
+            {
+                return Err(AppError::new("busy"));
+            }
+            let url = reqwest::Url::parse(&format!("http://127.0.0.1:{port}"))
+                .map_err(|_| AppError::new("invalid_request"))?;
+            // Remote preview label has NO main-window capabilities. Never render a project app in the privileged main origin.
+            tauri::WebviewWindowBuilder::new(
+                &app,
+                format!("project-preview-{}", uuid::Uuid::new_v4()),
+                tauri::WebviewUrl::External(url),
+            )
+            .title("TRULEK · Project preview (untrusted)")
+            .build()
+            .map_err(|_| AppError::new("io"))?;
+            Ok(())
         }
-        s.storage.project(&project_id).map(|_| ())
-    })
-    .await?;
-    let state = app.state::<AppState>();
-    if state.previewing.swap(true, Ordering::SeqCst) {
-        return Err(AppError::new("busy"));
-    }
-    let _guard = PickerGuard(&state.previewing);
-    if app
-        .webview_windows()
-        .keys()
-        .filter(|k| k.starts_with("project-preview-"))
-        .count()
-        >= 4
-    {
-        return Err(AppError::new("busy"));
-    }
-    let url = reqwest::Url::parse(&format!("http://127.0.0.1:{port}"))
-        .map_err(|_| AppError::new("invalid_request"))?;
-    // Remote preview label has NO main-window capabilities. Never render a project app in the privileged main origin.
-    tauri::WebviewWindowBuilder::new(
-        &app,
-        format!("project-preview-{}", uuid::Uuid::new_v4()),
-        tauri::WebviewUrl::External(url),
+        .await,
     )
-    .title("TRULEK · Project preview (untrusted)")
-    .build()
-    .map_err(|_| AppError::new("io"))?;
-    Ok(())
+    .await
 }
 #[tauri::command]
 async fn shell_settings(app: tauri::AppHandle) -> Result<crate::shell::ShellSettings> {
-    task(app, |s| {
-        Ok(crate::shell::ShellSettings::from_preferences(
-            s.storage.shell_preferences()?,
-        ))
+    let preferences = task(app.clone(), |s| s.storage.shell_preferences()).await?;
+    filesystem_task(app, move || {
+        Ok(crate::shell::ShellSettings::from_preferences(preferences))
     })
     .await
 }
@@ -222,12 +302,22 @@ async fn set_shell_preferences(
     app: tauri::AppHandle,
     preferences: crate::shell::ShellPreferences,
 ) -> Result<crate::shell::ShellSettings> {
-    task(app, move |s| {
-        s.storage.set_shell_preferences(&preferences)?;
-        Ok(crate::shell::ShellSettings::from_preferences(
-            s.storage.shell_preferences()?,
-        ))
-    })
+    recorded(
+        app.clone(),
+        crate::activity::Operation::SetShellPreferences,
+        async move {
+            let (prepared, settings) = filesystem_task(app.clone(), move || {
+                crate::shell::PreparedShellPreferences::prepare(preferences)
+            })
+            .await?;
+            task(app, move |s| {
+                s.storage.set_prepared_shell_preferences(&prepared)?;
+                Ok(settings)
+            })
+            .await
+        }
+        .await,
+    )
     .await
 }
 #[tauri::command]
@@ -248,24 +338,37 @@ async fn pick_shell_executable(app: tauri::AppHandle) -> Result<Option<String>> 
 }
 #[tauri::command]
 async fn pick_workspace(app: tauri::AppHandle) -> Result<Option<Project>> {
-    let state = app.state::<AppState>();
-    if state.picking.swap(true, Ordering::SeqCst) {
-        return Err(AppError::new("busy"));
-    }
-    let _guard = PickerGuard(&state.picking);
-    // Renderer cannot submit a root path; only a native, user-initiated selection grants it.
-    let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
-        return Ok(None);
-    };
-    let path = folder.path().to_path_buf();
-    task(app.clone(), move |s| activate(s, &path).map(Some)).await
+    recorded(
+        app.clone(),
+        crate::activity::Operation::PickWorkspace,
+        async move {
+            let state = app.state::<AppState>();
+            if state.picking.swap(true, Ordering::SeqCst) {
+                return Err(AppError::new("busy"));
+            }
+            let _guard = PickerGuard(&state.picking);
+            // Renderer cannot submit a root path; only a native, user-initiated selection grants it.
+            let Some(folder) = rfd::AsyncFileDialog::new().pick_folder().await else {
+                return Ok(None);
+            };
+            let path = folder.path().to_path_buf();
+            activate(app.clone(), path).await.map(Some)
+        }
+        .await,
+    )
+    .await
 }
 #[tauri::command]
 async fn activate_recent(app: tauri::AppHandle, id: String) -> Result<Project> {
-    task(app, move |s| {
-        let p = s.storage.project(&id)?;
-        activate(s, Path::new(&p.path))
-    })
+    recorded(
+        app.clone(),
+        crate::activity::Operation::ActivateRecent,
+        async move {
+            let path = task(app.clone(), move |s| Ok(s.storage.project(&id)?.path)).await?;
+            activate(app, path.into()).await
+        }
+        .await,
+    )
     .await
 }
 #[tauri::command]
@@ -273,28 +376,51 @@ async fn list_directory(
     app: tauri::AppHandle,
     project_id: String,
     path: String,
-) -> Result<Vec<Entry>> {
-    task(app, move |s| {
-        s.roots
-            .get(&project_id)
-            .ok_or_else(|| AppError::new("outside_workspace"))?
-            .list(&path)
-    })
+) -> Result<DirectoryListing> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::ListDirectory,
+        async move {
+            let roots = workspace_snapshot(app.clone(), project_id.clone()).await?;
+            filesystem_task(app, move || {
+                roots
+                    .get(&project_id)
+                    .ok_or_else(|| AppError::new("outside_workspace"))?
+                    .list(&path)
+            })
+            .await
+        }
+        .await,
+    )
     .await
 }
 #[tauri::command]
 async fn read_text(app: tauri::AppHandle, project_id: String, path: String) -> Result<TextFile> {
-    task(app, move |s| {
-        s.roots
-            .get(&project_id)
-            .ok_or_else(|| AppError::new("outside_workspace"))?
-            .read(&path)
-    })
+    recorded(
+        app.clone(),
+        crate::activity::Operation::ReadText,
+        async move {
+            let roots = workspace_snapshot(app.clone(), project_id.clone()).await?;
+            filesystem_task(app, move || {
+                roots
+                    .get(&project_id)
+                    .ok_or_else(|| AppError::new("outside_workspace"))?
+                    .read(&path)
+            })
+            .await
+        }
+        .await,
+    )
     .await
 }
 #[tauri::command]
 async fn set_locale(app: tauri::AppHandle, locale: String) -> Result<()> {
-    task(app, move |s| s.storage.set_locale(&locale)).await
+    recorded(
+        app.clone(),
+        crate::activity::Operation::SetLocale,
+        async move { task(app, move |s| s.storage.set_locale(&locale)).await }.await,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -305,14 +431,22 @@ async fn create_session(
     locale: String,
     access_mode: Option<AccessMode>,
 ) -> Result<Session> {
-    task(app, move |s| {
-        s.storage.create_session(
-            project_id.as_deref(),
-            &title,
-            &locale,
-            access_mode.unwrap_or(AccessMode::Workspace),
-        )
-    })
+    recorded(
+        app.clone(),
+        crate::activity::Operation::CreateSession,
+        async move {
+            task(app, move |s| {
+                s.storage.create_session(
+                    project_id.as_deref(),
+                    &title,
+                    &locale,
+                    access_mode.unwrap_or(AccessMode::Workspace),
+                )
+            })
+            .await
+        }
+        .await,
+    )
     .await
 }
 #[tauri::command]
@@ -430,28 +564,138 @@ async fn start_turn(
     session_id: String,
     text: String,
     project_file: Option<ReviewedProjectFile>,
+    request_project_read: Option<bool>,
+    request_change_review: Option<bool>,
 ) -> Result<TurnTicket> {
-    let text = if let Some(reviewed) = project_file {
-        if uuid::Uuid::parse_str(&session_id).is_err() {
-            return Err(AppError::new("invalid_request"));
+    recorded(
+        app.clone(),
+        crate::activity::Operation::StartTurn,
+        async move {
+            let request_read = request_project_read.unwrap_or(false);
+            let review_only = request_change_review.unwrap_or(false);
+            if (request_read && project_file.is_some()) || (review_only && !request_read) {
+                return Err(AppError::new("invalid_request"));
+            }
+            let roots = if request_read {
+                Some(task(app.clone(), |s| Ok(s.roots.clone())).await?)
+            } else {
+                None
+            };
+            let text = if let Some(reviewed) = project_file {
+                if uuid::Uuid::parse_str(&session_id).is_err() {
+                    return Err(AppError::new("invalid_request"));
+                }
+                let id = session_id.clone();
+                let (session, roots) = task(app.clone(), move |s| {
+                    Ok((s.storage.session(&id)?, s.roots.clone()))
+                })
+                .await?;
+                filesystem_task(app.clone(), move || {
+                    prepare_reviewed_prompt(&session, &roots, &text, &reviewed)
+                })
+                .await?
+            } else {
+                text
+            };
+            chat_task(app, move |c| match roots {
+                Some(roots) => c.start_read_mode(
+                    &session_id,
+                    &text,
+                    std::time::Duration::from_secs(120),
+                    roots,
+                    review_only,
+                ),
+                None => c.start(&session_id, &text, std::time::Duration::from_secs(120)),
+            })
+            .await
         }
-        let id = session_id.clone();
-        task(app.clone(), move |s| {
-            let session = s.storage.session(&id)?;
-            prepare_reviewed_prompt(&session, &s.roots, &text, &reviewed)
-        })
-        .await?
-    } else {
-        text
-    };
-    chat_task(app, move |c| {
-        c.start(&session_id, &text, std::time::Duration::from_secs(120))
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn decide_project_read(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    request_id: String,
+    approve: bool,
+) -> Result<()> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    // Revalidate the capability and consume consent under the SAME Service
+    // lock as activation. No filesystem/keychain/provider I/O under this lock.
+    task(app, move |s| {
+        chat.decide_read(&session_id, &turn_id, &request_id, approve, &s.roots)
+    })
+    .await
+}
+#[tauri::command]
+async fn get_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+) -> Result<Option<crate::chat::review_store::ChangeReview>> {
+    chat_task(app, move |chat| chat.change_review(&session_id, &turn_id)).await
+}
+#[tauri::command]
+async fn preflight_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    proposal_id: String,
+) -> Result<crate::chat::review_store::ChangePreflight> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    let roots = task(app.clone(), |s| Ok(s.roots.clone())).await?;
+    let captured = roots.clone();
+    let result = filesystem_task(app.clone(), move || {
+        chat.preflight_change_review(&session_id, &turn_id, &proposal_id, &captured)
+    })
+    .await?;
+    // Activation may run while filesystem work is in progress. Fail closed
+    // before returning; even success remains only a point-in-time observation.
+    task(app, move |s| {
+        if !Arc::ptr_eq(&s.roots, &roots) {
+            return Err(AppError::new("outside_workspace"));
+        }
+        Ok(result)
+    })
+    .await
+}
+#[tauri::command]
+async fn decide_change_review(
+    app: tauri::AppHandle,
+    session_id: String,
+    turn_id: String,
+    proposal_id: String,
+    accept: bool,
+) -> Result<crate::chat::review_store::ChangeReview> {
+    let chat = app
+        .state::<AppState>()
+        .chat
+        .clone()
+        .ok_or_else(|| AppError::new("backend_failed"))?;
+    // No disk/provider I/O: activation and capability-generation validation are atomic.
+    task(app, move |s| {
+        chat.decide_change_review(&session_id, &turn_id, &proposal_id, accept, &s.roots)
     })
     .await
 }
 #[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
-    chat_task(app, move |c| c.stop(&session_id, &turn_id)).await
+    recorded(
+        app.clone(),
+        crate::activity::Operation::StopTurn,
+        async move { chat_task(app, move |c| c.stop(&session_id, &turn_id)).await }.await,
+    )
+    .await
 }
 #[tauri::command]
 async fn poll_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<Poll> {
@@ -522,7 +766,7 @@ pub fn run() {
                 Ok((
                     Service {
                         storage,
-                        roots: HashMap::new(),
+                        roots: Arc::new(HashMap::new()),
                     },
                     chat,
                 ))
@@ -538,10 +782,13 @@ pub fn run() {
                 picking: AtomicBool::new(false),
                 previewing: AtomicBool::new(false),
                 terminals: Mutex::new(crate::terminal::Terminals::default()),
+                workspace_jobs: crate::workspace_jobs::WorkspaceJobs::default(),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_activity,
+            clear_activity,
             snapshot,
             shell_settings,
             terminal_start,
@@ -571,6 +818,10 @@ pub fn run() {
             fetch_provider_models,
             pending_turns,
             start_turn,
+            decide_project_read,
+            get_change_review,
+            preflight_change_review,
+            decide_change_review,
             stop_turn,
             poll_turn,
             acknowledge_turn
@@ -597,6 +848,43 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admitted_workspace_job_does_not_hold_service_lock_or_retarget_after_switch() {
+        let temp = tempfile::tempdir().unwrap();
+        let old = temp.path().join("old");
+        let new = temp.path().join("new");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::create_dir(&new).unwrap();
+        std::fs::write(old.join("same.txt"), "old capability").unwrap();
+        std::fs::write(new.join("same.txt"), "new capability").unwrap();
+        let service = Arc::new(Mutex::new(Service {
+            storage: Storage::open(&temp.path().join("state.db")).unwrap(),
+            roots: Arc::new(HashMap::from([(
+                "old".into(),
+                Workspace::open(&old).unwrap(),
+            )])),
+        }));
+        let roots = service.lock().unwrap().workspace_snapshot("old").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            wait.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            roots.get("old").unwrap().read("same.txt").unwrap().content
+        });
+        {
+            // A deliberately stalled I/O job must not block storage or activation.
+            let mut state = service.try_lock().expect("I/O retained global lock");
+            state.storage.set_locale("en").unwrap();
+            state.roots = Arc::new(HashMap::from([(
+                "new".into(),
+                Workspace::open(&new).unwrap(),
+            )]));
+            assert!(state.workspace_snapshot("old").is_err());
+            assert!(state.workspace_snapshot("new").is_ok());
+        }
+        release.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), "old capability");
+    }
     #[test]
     fn startup_app_data_directory_is_private_and_rejects_non_directory() {
         let temp = tempfile::tempdir().unwrap();

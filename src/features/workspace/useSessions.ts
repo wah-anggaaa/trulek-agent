@@ -13,16 +13,16 @@ const MAX_HISTORY_BYTES = 2 * 1024 * 1024
 function boundedHistory(rows: Turn[]) {
   const accepted: Turn[] = []
   let bytes = 0
-  for (const row of rows) {
+  for (const row of [...rows].reverse()) {
     const size =
       new TextEncoder().encode(row.userText).length +
       new TextEncoder().encode(row.assistantText).length
     if (accepted.length === 200 || bytes + size > MAX_HISTORY_BYTES)
-      return { turns: accepted, historyLimited: true }
+      return { turns: accepted.reverse(), historyLimited: true }
     accepted.push(row)
     bytes += size
   }
-  return { turns: accepted, historyLimited: accepted.length === 200 || bytes === MAX_HISTORY_BYTES }
+  return { turns: accepted.reverse(), historyLimited: false }
 }
 
 export function useSessions(bridge: WorkspaceBridge, projectId: string | null, locale: Locale) {
@@ -137,7 +137,7 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
           ? [
               ...old.rows,
               ...rows.filter((s) => !old.rows.some((existing) => existing.id === s.id)),
-            ].slice(0, 250)
+            ].slice(-250)
           : rows,
         hasMore: rows.length === 50,
       }))
@@ -169,13 +169,16 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
         accessMode: 'read_only',
       })
       if (currentScope.current !== scope || token !== listRequest.current) return false
-      sessionOffset.current++
+      // Inserting at the head shifts backend offsets. If the window is full,
+      // its displaced tail must be fetched again rather than skipped.
+      sessionOffset.current += view.rows.length >= 250 ? 0 : 1
       historyRequest.current++
       setHistoryBusy(false)
       setHistoryError(null)
       setData((old) => ({
         ...old,
         rows: [next, ...old.rows].slice(0, 250),
+        hasMore: old.hasMore || old.rows.length >= 250,
         selected: next,
         turns: [],
         hasMoreTurns: false,
@@ -201,23 +204,27 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
       selected: next,
       turns: more ? old.turns : [],
       hasMoreTurns: false,
-      historyLimited: false,
+      historyLimited: more && old.historyLimited,
     }))
     try {
       const after = more ? historyCursor.current : 0
       const rows = await bridge.listTurns(next.id, after)
       if (currentScope.current !== scope || token !== historyRequest.current) return
       historyCursor.current = rows.at(-1)?.ordinal ?? after
-      setData((old) => ({
-        ...old,
-        ...boundedHistory(
+      setData((old) => {
+        const history = boundedHistory(
           [
             ...old.turns,
             ...rows.filter((t) => !old.turns.some((existing) => existing.id === t.id)),
           ].sort((a, b) => a.ordinal - b.ordinal),
-        ),
-        hasMoreTurns: rows.length > 0,
-      }))
+        )
+        return {
+          ...old,
+          ...history,
+          historyLimited: old.historyLimited || history.historyLimited,
+          hasMoreTurns: rows.length > 0,
+        }
+      })
     } catch (cause) {
       if (currentScope.current === scope && token === historyRequest.current)
         setHistoryError(errorCode(cause))
@@ -241,14 +248,16 @@ export function useSessions(bridge: WorkspaceBridge, projectId: string | null, l
     setData((old) => {
       if (old.selected?.id !== turn.sessionId) return old
       const exists = old.turns.some((row) => row.id === turn.id)
+      const history = boundedHistory(
+        (exists
+          ? old.turns.map((row) => (row.id === turn.id ? turn : row))
+          : [...old.turns, turn]
+        ).sort((a, b) => a.ordinal - b.ordinal),
+      )
       return {
         ...old,
-        ...boundedHistory(
-          (exists
-            ? old.turns.map((row) => (row.id === turn.id ? turn : row))
-            : [...old.turns, turn]
-          ).sort((a, b) => a.ordinal - b.ordinal),
-        ),
+        ...history,
+        historyLimited: old.historyLimited || history.historyLimited,
       }
     })
   }, [])

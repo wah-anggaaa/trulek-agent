@@ -48,6 +48,7 @@ export type ErrorCode =
   | 'credential_revoked'
 export type Project = { id: string; name: string; path: string }
 export type Snapshot = { locale: Locale; projects: Project[]; lastProjectId: string | null }
+export type DirectoryListing = { entries: Entry[]; truncated: boolean; skippedEntries: number }
 export type Entry = { name: string; path: string; kind: 'directory' | 'file' | 'blocked' }
 export type TextFile = { path: string; content: string; bytes: number }
 export const PROVIDERS = [
@@ -154,7 +155,72 @@ export type Completion = { status: 'finished'; turn: Turn } | { status: 'failed'
 export type DemoApplyResult = 'applied' | 'stale' | 'unavailable'
 export type DemoCheckResult = 'passed' | 'failed' | 'unavailable'
 export type DemoDiff = { path: string; patch: string }
+export type ReadApproval = {
+  requestId: string
+  projectId: string
+  path: string
+  reviewOnly?: boolean
+}
+export type ChangeReview = {
+  proposalId: string
+  sessionId: string
+  turnId: string
+  projectId: string
+  path: string
+  before: string
+  after: string
+  status: 'pending' | 'accepted' | 'rejected'
+}
+export function validChangeReview(value: unknown, ticket: TurnTicket): value is ChangeReview {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['proposalId', 'sessionId', 'turnId', 'projectId'].every(
+      (key) =>
+        typeof row[key] === 'string' &&
+        (row[key] as string).length > 0 &&
+        (row[key] as string).length <= 64,
+    ) &&
+    row.sessionId === ticket.sessionId &&
+    row.turnId === ticket.turnId &&
+    typeof row.path === 'string' &&
+    row.path.length > 0 &&
+    row.path.length <= 4096 &&
+    typeof row.before === 'string' &&
+    typeof row.after === 'string' &&
+    row.before.length > 0 &&
+    row.before !== row.after &&
+    new TextEncoder().encode(row.before + row.after).length <= 8192 &&
+    ['pending', 'accepted', 'rejected'].includes(row.status as string)
+  )
+}
+/** Point-in-time read-only observation. Never an Apply token. */
+export type ChangePreflight = Pick<
+  ChangeReview,
+  'proposalId' | 'sessionId' | 'turnId' | 'projectId' | 'path'
+> & {
+  currentBytes: number
+  proposedBytes: number
+}
+export function validChangePreflight(
+  value: unknown,
+  review: ChangeReview,
+): value is ChangePreflight {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return (
+    ['proposalId', 'sessionId', 'turnId', 'projectId', 'path'].every(
+      (key) => row[key] === review[key as keyof ChangeReview],
+    ) &&
+    ['currentBytes', 'proposedBytes'].every(
+      (key) =>
+        Number.isInteger(row[key]) && (row[key] as number) >= 0 && (row[key] as number) <= 16384,
+    )
+  )
+}
 export type TurnPoll = {
+  changeReview?: ChangeReview
+  readApproval?: ReadApproval
   events: TurnEvent[]
   outcome: Completion | null
   demoReadPath?: string
@@ -217,7 +283,10 @@ export type TerminalPoll = {
   done: boolean
 }
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
+export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
 export interface WorkspaceBridge {
+  getActivity(): Promise<ActivityEntry[]>
+  clearActivity(): Promise<void>
   readonly fileChatDemo?: boolean
   decideDemoRead?(ticket: TurnTicket, approve: boolean): Promise<boolean>
   applyDemoDiff?(ticket: TurnTicket): Promise<DemoApplyResult>
@@ -243,7 +312,7 @@ export interface WorkspaceBridge {
   snapshot(): Promise<Snapshot>
   pickWorkspace(): Promise<Project | null>
   activateRecent(id: string): Promise<Project>
-  listDirectory(projectId: string, path: string): Promise<Entry[]>
+  listDirectory(projectId: string, path: string): Promise<DirectoryListing>
   readText(projectId: string, path: string): Promise<TextFile>
   setLocale(locale: Locale): Promise<void>
   credentialPolicy(): Promise<CredentialPolicy>
@@ -260,7 +329,21 @@ export interface WorkspaceBridge {
   createSession(input: NewSession): Promise<Session>
   listSessions(projectId: string | null, offset: number): Promise<Session[]>
   listTurns(sessionId: string, afterOrdinal: number): Promise<Turn[]>
-  startTurn(sessionId: string, text: string, projectFile?: ReviewedProjectFile): Promise<TurnTicket>
+  startTurn(
+    sessionId: string,
+    text: string,
+    projectFile?: ReviewedProjectFile,
+    requestProjectRead?: boolean,
+    requestChangeReview?: boolean,
+  ): Promise<TurnTicket>
+  decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
+  preflightChangeReview?(ticket: TurnTicket, proposalId: string): Promise<ChangePreflight>
+  getChangeReview?(ticket: TurnTicket): Promise<ChangeReview | null>
+  decideChangeReview?(
+    ticket: TurnTicket,
+    proposalId: string,
+    accept: boolean,
+  ): Promise<ChangeReview>
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>
   stopTurn(ticket: TurnTicket): Promise<boolean>
   acknowledgeTurn(ticket: TurnTicket): Promise<void>

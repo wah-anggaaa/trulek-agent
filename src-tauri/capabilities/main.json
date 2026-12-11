@@ -9,6 +9,10 @@
     "chat-turn-control",
     "credential-management",
     "shell-settings",
-    "frontpage-native"
+    "frontpage-native",
+    "activity-history",
+    "project-read-approval",
+    "change-review",
+    "change-preflight"
   ]
 }

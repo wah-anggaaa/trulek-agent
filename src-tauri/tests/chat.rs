@@ -2141,6 +2141,10 @@ fn owned_runtime_lock_precedes_database_creation_and_never_truncates_sidecar() {
     file.try_lock().unwrap();
     owned_busy(&path);
     assert!(!path.exists());
+    // Parallel native tests may fork while this descriptor is open. Explicit
+    // unlock matches OwnershipLock; close alone can leave an inherited OFD
+    // holding the test lock until the child execs/exits.
+    file.unlock().unwrap();
     drop(file);
     drop(ChatRuntime::open_owned(&path).unwrap());
     assert_eq!(
@@ -2502,7 +2506,10 @@ mod coordinator_boundary {
                 std::time::Instant::now() < until,
                 "coordinator did not acknowledge"
             );
-            std::thread::yield_now();
+            // Do not busy-spin across parallel tests: yield_now may immediately
+            // reschedule this thread on Windows and starve the worker we await.
+            // This is bounded polling, not a sleep used to order worker events.
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     fn turn(outcome: Completion) -> trulek_core::chat::Turn {
@@ -2527,6 +2534,245 @@ mod coordinator_boundary {
         .unwrap();
         c.set_config(config()).unwrap();
         (temp, db, c, s.id, backend)
+    }
+    #[test]
+    fn backend_proposal_survives_ack_and_review_acceptance_never_writes() {
+        struct ReviewProvider;
+        impl Provider for ReviewProvider {
+            fn open(
+                &self,
+                context: &Context,
+                control: &Control,
+            ) -> std::result::Result<Box<dyn TextStream>, Failure> {
+                let text = if context.user_text.contains("For this review-only task") {
+                    r#"{"before":"original","after":"proposed"}"#
+                } else {
+                    r#"{"name":"read_file","arguments":{"path":"README.md"}}"#
+                };
+                provider(vec![Ok(Chunk::Text(text.into())), Ok(Chunk::Done)]).open(context, control)
+            }
+        }
+        for direct_ack in [false, true] {
+            let (temp, mut db, c, _, _) = setup(Some(Box::new(ReviewProvider)));
+            let root = temp.path().join("project");
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("README.md"), "original\n").unwrap();
+            let project = db.remember("project", root.to_str().unwrap()).unwrap();
+            let session = db
+                .create_session(Some(&project.id), "review", "id", AccessMode::ReadOnly)
+                .unwrap();
+            let roots = Arc::new(std::collections::HashMap::from([(
+                project.id,
+                trulek_core::workspace::Workspace::open(&root).unwrap(),
+            )]));
+            let ticket = c
+                .start_read_mode(
+                    &session.id,
+                    "Propose a change",
+                    wait_bound(),
+                    roots.clone(),
+                    true,
+                )
+                .unwrap();
+            let deadline = std::time::Instant::now() + wait_bound();
+            let request = loop {
+                let poll = c.poll(&session.id, &ticket.turn_id).unwrap();
+                if let Some(request) = poll.read_approval {
+                    break request;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert!(c
+                .change_review(&session.id, &ticket.turn_id)
+                .unwrap()
+                .is_none());
+            c.decide_read(
+                &session.id,
+                &ticket.turn_id,
+                &request.request_id,
+                true,
+                &roots,
+            )
+            .unwrap();
+            if !direct_ack {
+                assert_eq!(turn(finish(&c, &ticket).0).state, "completed");
+            }
+            loop {
+                match c.acknowledge(&session.id, &ticket.turn_id) {
+                    Ok(()) => break,
+                    Err(error) => assert_eq!(error.code, "busy"),
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(c.pending_tickets().unwrap().is_empty());
+            let view = c
+                .change_review(&session.id, &ticket.turn_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(view.before, "original");
+            assert_eq!(view.after, "proposed");
+            assert!(c
+                .change_review("wrong-session", &ticket.turn_id)
+                .unwrap()
+                .is_none());
+            c.decide_change_review(
+                &session.id,
+                &ticket.turn_id,
+                &view.proposal_id,
+                true,
+                &roots,
+            )
+            .unwrap();
+            assert_eq!(
+                c.decide_change_review(
+                    &session.id,
+                    &ticket.turn_id,
+                    &view.proposal_id,
+                    true,
+                    &roots
+                )
+                .unwrap_err()
+                .code,
+                "invalid_state"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("README.md")).unwrap(),
+                "original\n"
+            );
+            let checked = c
+                .preflight_change_review(&session.id, &ticket.turn_id, &view.proposal_id, &roots)
+                .unwrap();
+            assert_eq!(checked.current_bytes, 9);
+            assert_eq!(checked.proposed_bytes, 9);
+            std::fs::write(root.join("README.md"), "original\nexternal").unwrap();
+            assert_eq!(
+                c.preflight_change_review(&session.id, &ticket.turn_id, &view.proposal_id, &roots)
+                    .unwrap_err()
+                    .code,
+                "file_changed"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("README.md")).unwrap(),
+                "original\nexternal"
+            );
+            c.shutdown().unwrap();
+            assert_eq!(
+                c.change_review(&session.id, &ticket.turn_id)
+                    .unwrap_err()
+                    .code,
+                "backend_closed"
+            );
+        }
+    }
+    #[test]
+    fn production_read_consent_is_ticket_scoped_and_denial_persists_cancellation() {
+        let plan = r#"{"name":"read_file","arguments":{"path":"README.md"}}"#;
+        let (temp, mut db, c, _, _) = setup(Some(Box::new(provider(vec![
+            Ok(Chunk::Text(plan.into())),
+            Ok(Chunk::Done),
+        ]))));
+        let root = temp.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("README.md"), "Synthetic private content").unwrap();
+        let project = db.remember("project", root.to_str().unwrap()).unwrap();
+        let session = db
+            .create_session(Some(&project.id), "read", "id", AccessMode::ReadOnly)
+            .unwrap();
+        let roots = Arc::new(std::collections::HashMap::from([(
+            project.id,
+            trulek_core::workspace::Workspace::open(&root).unwrap(),
+        )]));
+        let ticket = c
+            .start_read(
+                &session.id,
+                "Explain README.md",
+                wait_bound(),
+                roots.clone(),
+            )
+            .unwrap();
+        let deadline = std::time::Instant::now() + wait_bound();
+        let request = loop {
+            let poll = c.poll(&session.id, &ticket.turn_id).unwrap();
+            if let Some(request) = poll.read_approval {
+                break request;
+            }
+            assert!(poll.outcome.is_none());
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        assert_eq!(
+            c.decide_read(
+                "wrong-session",
+                &ticket.turn_id,
+                &request.request_id,
+                true,
+                &roots
+            )
+            .unwrap_err()
+            .code,
+            "not_found"
+        );
+        let changed = Arc::new(std::collections::HashMap::new());
+        assert_eq!(
+            c.decide_read(
+                &session.id,
+                &ticket.turn_id,
+                &request.request_id,
+                true,
+                &changed
+            )
+            .unwrap_err()
+            .code,
+            "outside_workspace"
+        );
+        c.decide_read(
+            &session.id,
+            &ticket.turn_id,
+            &request.request_id,
+            false,
+            &roots,
+        )
+        .unwrap();
+        let (result, _) = finish(&c, &ticket);
+        assert_eq!(turn(result).state, "cancelled");
+        assert_eq!(
+            db.turn(&ticket.turn_id).unwrap().error_code.as_deref(),
+            Some("cancelled")
+        );
+        assert!(c
+            .poll(&session.id, &ticket.turn_id)
+            .unwrap()
+            .read_approval
+            .is_none());
+        assert!(c
+            .decide_read(
+                &session.id,
+                &ticket.turn_id,
+                &request.request_id,
+                true,
+                &roots
+            )
+            .is_err());
+    }
+    #[test]
+    fn read_mode_without_an_approved_project_never_reads_credentials() {
+        let (_temp, _db, c, id, backend) = setup(None);
+        let reads = backend.0.lock().unwrap().reads;
+        assert_eq!(
+            c.start_read(
+                &id,
+                "Explain",
+                wait_bound(),
+                Arc::new(std::collections::HashMap::new())
+            )
+            .unwrap_err()
+            .code,
+            "outside_workspace"
+        );
+        assert_eq!(backend.0.lock().unwrap().reads, reads);
+        assert!(c.pending_tickets().unwrap().is_empty());
     }
     #[test]
     fn disabled_native_policy_never_touches_keys_history_or_transport() {

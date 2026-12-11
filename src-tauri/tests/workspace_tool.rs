@@ -129,7 +129,10 @@ fn refuses_symlink_into_another_project() {
     let control = Control::new(Duration::from_secs(5)).unwrap();
     let mut tool = ReadTool::new(&session(Some("a")), &roots, &control).unwrap();
     let request = br#"{"name":"read_file","arguments":{"path":"linked/README.md"}}"#;
-    assert_eq!(tool.call(request, |_| true).unwrap_err().code, "outside_workspace");
+    assert_eq!(
+        tool.call(request, |_| true).unwrap_err().code,
+        "outside_workspace"
+    );
 }
 
 #[test]
@@ -232,7 +235,11 @@ fn host_decision_gates_read_and_stop_wins_over_late_approval() {
     let result = tool
         .call_with_host_approval(READ, move |path, reply| {
             assert_eq!(path, "README.md");
-            fs::write(temp.path().join("a").join(path), "Updated before approval\n").unwrap();
+            fs::write(
+                temp.path().join("a").join(path),
+                "Updated before approval\n",
+            )
+            .unwrap();
             host_control.cancel();
             reply.send(true).unwrap();
             Ok(())
@@ -248,15 +255,24 @@ fn host_disconnect_denies_and_approval_reads_the_current_snapshot() {
     let state = session(Some("a"));
     let mut disconnected = ReadTool::new(&state, &roots, &control).unwrap();
     assert_eq!(
-        disconnected.call_with_host_approval(READ, |_, _| Ok(())).unwrap_err().code,
+        disconnected
+            .call_with_host_approval(READ, |_, _| Ok(()))
+            .unwrap_err()
+            .code,
         "permission_denied"
     );
     let mut approved = ReadTool::new(&state, &roots, &control).unwrap();
-    let file = approved.call_with_host_approval(READ, |path, reply| {
-        fs::write(temp.path().join("a").join(path), "Updated before approval\n").unwrap();
-        reply.send(true).unwrap();
-        Ok(())
-    }).unwrap();
+    let file = approved
+        .call_with_host_approval(READ, |path, reply| {
+            fs::write(
+                temp.path().join("a").join(path),
+                "Updated before approval\n",
+            )
+            .unwrap();
+            reply.send(true).unwrap();
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(file.content, "Updated before approval\n");
 }
 
@@ -274,13 +290,84 @@ fn proposal_is_preview_only_and_rejects_drift_and_target_injection() {
     .unwrap();
     let current = roots["a"].read("README.md").unwrap();
     assert_eq!(current.content, "Hello from A\n");
-    assert_eq!(proposal.proposed_content(&current).unwrap(), "Hello from Trulek\n");
+    assert_eq!(
+        proposal.proposed_content(&current).unwrap(),
+        "Hello from Trulek\n"
+    );
     let serialized = serde_json::to_value(&proposal).unwrap();
     assert!(serialized.get("base").is_none());
     assert!(serialized.get("updated").is_none());
     let injected = br#"{"path":"other.txt","before":"Hello","after":"Bye"}"#;
-    assert_eq!(ReviewProposal::from_approved_read(current, injected).unwrap_err().code, "invalid_request");
+    assert_eq!(
+        ReviewProposal::from_approved_read(current, injected)
+            .unwrap_err()
+            .code,
+        "invalid_request"
+    );
     fs::write(temp.path().join("a/README.md"), "External edit\n").unwrap();
     let changed = roots["a"].read("README.md").unwrap();
-    assert_eq!(proposal.proposed_content(&changed).unwrap_err().code, "file_changed");
+    assert_eq!(
+        proposal.proposed_content(&changed).unwrap_err().code,
+        "file_changed"
+    );
+}
+
+#[test]
+fn backend_proposal_can_stage_and_discard_without_replacing_the_original() {
+    use trulek_core::chat::workspace_tool::ReviewProposal;
+    let (temp, roots) = fixture();
+    let file = roots["a"].read("README.md").unwrap();
+    let proposal = ReviewProposal::from_approved_read(
+        file,
+        br#"{"before":"Hello from A","after":"Candidate only"}"#,
+    )
+    .unwrap();
+    let before = fs::read_dir(temp.path().join("a")).unwrap().count();
+    let staged = proposal.stage_candidate(&roots["a"]).unwrap();
+    assert_eq!(
+        fs::read_dir(temp.path().join("a")).unwrap().count(),
+        before + 1
+    );
+    assert_eq!(
+        roots["a"].read("README.md").unwrap().content,
+        "Hello from A\n"
+    );
+    staged.discard().unwrap();
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    fs::write(temp.path().join("a/README.md"), "External edit\n").unwrap();
+    assert_eq!(
+        proposal.stage_candidate(&roots["a"]).err().unwrap().code,
+        "file_changed"
+    );
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    assert_eq!(
+        roots["a"].read("README.md").unwrap().content,
+        "External edit\n"
+    );
+}
+
+#[test]
+fn staging_rechecks_protected_names_even_for_a_backend_constructed_proposal() {
+    use trulek_core::{chat::workspace_tool::ReviewProposal, workspace::TextFile};
+    let (temp, roots) = fixture();
+    fs::write(temp.path().join("a/.env"), "old").unwrap();
+    let proposal = ReviewProposal::from_approved_read(
+        TextFile {
+            path: ".env".into(),
+            content: "old".into(),
+            bytes: 3,
+        },
+        br#"{"before":"old","after":"new"}"#,
+    )
+    .unwrap();
+    let before = fs::read_dir(temp.path().join("a")).unwrap().count();
+    assert_eq!(
+        proposal.stage_candidate(&roots["a"]).err().unwrap().code,
+        "permission_denied"
+    );
+    assert_eq!(fs::read_dir(temp.path().join("a")).unwrap().count(), before);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("a/.env")).unwrap(),
+        "old"
+    );
 }

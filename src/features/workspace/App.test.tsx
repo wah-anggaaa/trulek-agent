@@ -9,6 +9,8 @@ const project: Project = { id: 'p1', name: 'loka-site', path: '/sample/loka-site
 function bridge(): WorkspaceBridge {
   return {
     environment: 'native',
+    getActivity: vi.fn().mockResolvedValue([]),
+    clearActivity: vi.fn().mockResolvedValue(undefined),
     terminalStart: vi.fn().mockRejectedValue({ code: 'unavailable' }),
     terminalList: vi.fn().mockResolvedValue([]),
     terminalPoll: vi.fn().mockRejectedValue({ code: 'unavailable' }),
@@ -34,9 +36,11 @@ function bridge(): WorkspaceBridge {
     snapshot: vi.fn().mockResolvedValue({ locale: 'id', projects: [], lastProjectId: null }),
     pickWorkspace: vi.fn().mockResolvedValue(project),
     activateRecent: vi.fn().mockResolvedValue(project),
-    listDirectory: vi
-      .fn()
-      .mockResolvedValue([{ name: 'README.md', path: 'README.md', kind: 'file' }]),
+    listDirectory: vi.fn().mockResolvedValue({
+      entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+      truncated: false,
+      skippedEntries: 0,
+    }),
     readText: vi.fn().mockResolvedValue({
       path: 'README.md',
       content: '<script>alert("not html")</script>',
@@ -127,6 +131,82 @@ describe('workspace flow', () => {
     expect(document.querySelector('pre script')).toBeNull()
     expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
   })
+  it('keeps a restored project usable when the initial directory listing fails', async () => {
+    const api = bridge()
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.listDirectory).mockRejectedValueOnce({ code: 'io' })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Operasi tidak dapat diselesaikan')
+    // Native activation already succeeded; retry must use that capability,
+    // without making the user pick/activate the folder again.
+    await user.click(screen.getByRole('button', { name: 'Buka panel berkas' }))
+    const refresh = screen.getByRole('button', { name: 'Muat ulang direktori' })
+    expect(refresh).toBeEnabled()
+    await user.click(refresh)
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+    expect(api.listSessions).toHaveBeenCalledWith('p1', 0)
+    expect(api.activateRecent).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(api.pickWorkspace).not.toHaveBeenCalled()
+  })
+  it('does not select a recent project when native activation itself fails', async () => {
+    const api = bridge()
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.activateRecent).mockRejectedValue({ code: 'outside_workspace' })
+    render(<App bridge={api} />)
+    await screen.findByRole('alert')
+    expect(api.listDirectory).not.toHaveBeenCalled()
+    expect(api.listSessions).not.toHaveBeenCalledWith('p1', 0)
+    expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled()
+  })
+  it('does not issue a directory read after unmount during recent-project activation', async () => {
+    const api = bridge()
+    let resolve!: (value: Project) => void
+    vi.mocked(api.snapshot).mockResolvedValue({
+      locale: 'id',
+      projects: [project],
+      lastProjectId: project.id,
+    })
+    vi.mocked(api.activateRecent).mockReturnValue(
+      new Promise((done) => {
+        resolve = done
+      }),
+    )
+    const view = render(<App bridge={api} />)
+    await waitFor(() => expect(api.activateRecent).toHaveBeenCalledWith('p1'))
+    view.unmount()
+    await act(async () => resolve(project))
+    expect(api.listDirectory).not.toHaveBeenCalled()
+  })
+  it('shows bounded-listing warnings without hiding readable siblings and clears them on refresh', async () => {
+    const api = bridge()
+    vi.mocked(api.listDirectory).mockResolvedValueOnce({
+      entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+      truncated: true,
+      skippedEntries: 2,
+    })
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+    expect(await screen.findByText(/maksimal 2.000 entri dipindai/)).toBeVisible()
+    expect(screen.getByText(/nama yang tidak didukung.*\(2\)/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'README.md' }))
+    expect(api.readText).toHaveBeenCalledWith('p1', 'README.md')
+    await user.click(screen.getByRole('button', { name: 'Muat ulang direktori' }))
+    await waitFor(() =>
+      expect(screen.queryByText(/maksimal 2.000 entri dipindai/)).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/nama yang tidak didukung.*\(2\)/)).not.toBeInTheDocument()
+  })
   it('stages an explicitly opened project file and only sends it with a project session', async () => {
     const api = bridge()
     vi.mocked(api.providerStatus).mockResolvedValue({
@@ -172,6 +252,110 @@ describe('workspace flow', () => {
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
     expect(api.readText).toHaveBeenCalledTimes(1)
   })
+  it.each([
+    [true, false],
+    [false, false],
+    [true, true],
+  ])(
+    'routes production consent without reading in the renderer (approve=%s, review=%s)',
+    async (approve, review) => {
+      const api = bridge()
+      let decision: boolean | undefined
+      api.decideProjectRead = vi
+        .fn()
+        .mockImplementation(async (_ticket, _requestId, allowed: boolean) => {
+          decision = allowed
+        })
+      vi.mocked(api.providerStatus).mockResolvedValue({
+        config: { preset: 'open_ai', model: 'test-model' },
+        liveEnabled: true,
+        blocked: false,
+        closed: false,
+        pendingTickets: 0,
+        recoveredTurns: 0,
+      })
+      vi.mocked(api.listSessions).mockImplementation(async (projectId) =>
+        projectId === 'p1'
+          ? [
+              {
+                id: 'project-session',
+                title: 'Chat proyek',
+                projectId,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          : [],
+      )
+      const ticket = { sessionId: 'project-session', turnId: 'read-turn' }
+      vi.mocked(api.startTurn).mockResolvedValue(ticket)
+      vi.mocked(api.pollTurn).mockImplementation(async () =>
+        decision === undefined
+          ? {
+              events: [],
+              outcome: null,
+              readApproval: { requestId: 'read-request', projectId: 'p1', path: 'src/halo.txt' },
+            }
+          : {
+              events: [],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: ticket.turnId,
+                  sessionId: ticket.sessionId,
+                  ordinal: 1,
+                  userText: 'Jelaskan proyek',
+                  assistantText: decision ? 'Jawaban setelah persetujuan' : '',
+                  state: decision ? 'completed' : 'cancelled',
+                  errorCode: decision ? null : 'cancelled',
+                },
+              },
+            },
+      )
+      const user = userEvent.setup()
+      render(<App bridge={api} />)
+      await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+      await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+      await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
+      const optIn = screen.getByRole('checkbox', {
+        name: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+      })
+      expect(optIn).not.toBeChecked()
+      await user.click(optIn)
+      const reviewOption = screen.getByRole('checkbox', {
+        name: 'Minta usulan perubahan untuk review saja — tidak menulis file',
+      })
+      expect(reviewOption).not.toBeChecked()
+      if (review) await user.click(reviewOption)
+      await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Jelaskan proyek')
+      await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+      const approval = await screen.findByRole('group', { name: 'Persetujuan baca file proyek' })
+      expect(approval).toHaveTextContent('src/halo.txt')
+      expect(approval).toHaveTextContent('mengirim isinya ke provider')
+      expect(api.decideProjectRead).not.toHaveBeenCalled()
+      expect(api.readText).not.toHaveBeenCalled()
+      expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
+        'project-session',
+        'Jelaskan proyek',
+        undefined,
+        true,
+        ...(review ? [true] : []),
+      )
+      await user.click(
+        within(approval).getByRole('button', {
+          name: approve ? 'Baca dan kirim ke provider' : 'Tolak baca',
+        }),
+      )
+      expect(api.decideProjectRead).toHaveBeenCalledExactlyOnceWith(ticket, 'read-request', approve)
+      await waitFor(() => expect(api.acknowledgeTurn).toHaveBeenCalledWith(ticket))
+      expect(
+        screen.queryByRole('group', { name: 'Persetujuan baca file proyek' }),
+      ).not.toBeInTheDocument()
+      expect(optIn).not.toBeChecked()
+      expect(api.readText).not.toHaveBeenCalled()
+    },
+  )
   it('runs the opt-in mock from the sample folder to an explicitly simulated reply', async () => {
     const user = userEvent.setup()
     render(<App bridge={createPreviewBridge(true)} />)

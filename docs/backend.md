@@ -1,5 +1,9 @@
 # Backend checkpoints B1–B2 — sessions, text turns and lifecycle
 
+> **Pembaruan Activity:** UI → get/clear IPC → backend-recorded SQLite sudah diimplementasikan; keterangan window-only Activity pada checkpoint historis di bawah telah digantikan. Log best-effort tanpa argumen/rahasia, bukan audit lengkap. Rust/native belum diverifikasi pada batch terbaru. Lihat [status integrasi](frontend-backend-integration.md).
+
+> Panduan operasional checkout saat ini: [development](development.md), [data recovery](data-recovery.md), dan [smoke native](desktop-smoke.md). Status perbaikan baru ada di [rencana peningkatan](rencana-peningkatan.md). Angka test/CI dan label “current” pada checkpoint di bawah berlaku untuk commit historis yang disebutkan, bukan hasil validasi perubahan baru.
+
 ## R22 current — combined homepage tools (automated checks verified)
 
 This section supersedes older R21/R20 “current”, disabled-transport and settings-only descriptions below. The user's larger homepage batch is implemented together in frontend/backend; it is **not yet an all-features-complete coding agent**. PR5 remains draft; **no merge without explicit user authorization**, no release/deploy.

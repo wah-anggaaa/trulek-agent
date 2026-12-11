@@ -1,7 +1,14 @@
 import { useState } from 'react'
+import { ChangeReviewCard } from './ChangeReviewCard'
 import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
-import { validSessionTitle, errorCode, type Locale, type Project } from '../../lib/contracts'
+import {
+  validSessionTitle,
+  errorCode,
+  type Locale,
+  type Project,
+  type WorkspaceBridge,
+} from '../../lib/contracts'
 import type { SessionsState } from './useSessions'
 import type { ChatTurnState } from './useChatTurn'
 
@@ -165,7 +172,9 @@ export function SessionHistory({
   state,
   locale,
   omitTurnId,
+  bridge,
 }: {
+  bridge: WorkspaceBridge
   state: SessionsState
   locale: Locale
   omitTurnId?: string
@@ -209,6 +218,15 @@ export function SessionHistory({
           <article className="history-turn" key={turn.id}>
             <ChatMessage role="user" text={turn.userText} />
             {turn.assistantText && <ChatMessage role="assistant" text={turn.assistantText} />}
+            {turn.state === 'completed' &&
+              (turn.assistantText.startsWith('Usulan perubahan — hanya review.') ||
+                turn.assistantText.startsWith('Change proposal — review only.')) && (
+                <ChangeReviewCard
+                  bridge={bridge}
+                  ticket={{ sessionId: turn.sessionId, turnId: turn.id }}
+                  locale={locale}
+                />
+              )}
             <div className="history-turn-meta">{label}</div>
           </article>
         )
@@ -219,7 +237,7 @@ export function SessionHistory({
           {t[`error_${state.historyError}`]}
         </p>
       )}
-      {state.hasMoreTurns && !state.historyLimited && (
+      {state.hasMoreTurns && (
         <button
           className="secondary-button"
           disabled={state.historyBusy}
@@ -234,10 +252,12 @@ export function SessionHistory({
 }
 
 export function TurnActivity({
+  bridge,
   chat,
   locale,
   sessionId,
 }: {
+  bridge: WorkspaceBridge
   chat: ChatTurnState
   locale: Locale
   sessionId?: string
@@ -265,7 +285,7 @@ export function TurnActivity({
             live
           />
         )}
-        {!outcome && !job.text && !job.demoReadPath && !chat.stopRequested && (
+        {!outcome && !job.text && !job.demoReadPath && !job.readApproval && !chat.stopRequested && (
           <div className="history-turn-meta" role="status">
             <span className="chat-working" aria-hidden="true">
               <i />
@@ -273,6 +293,29 @@ export function TurnActivity({
               <i />
             </span>
             {t.streaming}
+          </div>
+        )}
+        {job.readApproval && !outcome && (
+          <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
+            <strong>{job.readApproval.path}</strong>
+            <p>{t.projectReadDisclosure}</p>
+            {job.readApproval.reviewOnly && <p>{t.projectReviewDisclosure}</p>}
+            <div className="demo-tool-actions">
+              <button
+                className="secondary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(false)}
+              >
+                {t.projectReadDeny}
+              </button>
+              <button
+                className="primary-button"
+                disabled={chat.deciding || chat.stopping || chat.stopRequested}
+                onClick={() => void chat.decideRead(true)}
+              >
+                {t.projectReadAllow}
+              </button>
+            </div>
           </div>
         )}
         {job.demoReadPath && !outcome && (
@@ -316,6 +359,16 @@ export function TurnActivity({
                   ? t.turn_cancelled
                   : t.turn_failed}
           </div>
+        )}
+        {job.changeReview && turn?.state === 'completed' && (
+          <ChangeReviewCard
+            key={job.changeReview.proposalId}
+            bridge={bridge}
+            ticket={job.ticket}
+            initial={job.changeReview}
+            ready={job.acknowledged}
+            locale={locale}
+          />
         )}
         {job.demoDiff && turn?.state === 'completed' && (
           <section className="demo-tool-card" aria-label={t.demoDiffLabel}>

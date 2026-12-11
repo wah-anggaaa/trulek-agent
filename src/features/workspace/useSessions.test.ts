@@ -163,6 +163,9 @@ describe('session scope and request lifecycle', () => {
     for (let i = 0; i < 3; i++) await act(async () => result.current.select(session('a'), i > 0))
     expect(result.current.historyLimited).toBe(true)
     expect(result.current.turns).toHaveLength(8)
+    expect(result.current.turns.at(-1)?.ordinal).toBe(12)
+    act(() => result.current.acceptTurn({ ...turn(13), assistantText: 'x'.repeat(250 * 1024) }))
+    expect(result.current.turns.at(-1)?.ordinal).toBe(13)
   })
   it('keeps a live completion while paging from the backend cursor, not its later ordinal', async () => {
     const api = {
@@ -211,5 +214,101 @@ describe('session scope and request lifecycle', () => {
     expect(result.current.turns).toEqual([turn(1)])
     act(() => result.current.acceptTurn({ ...turn(2), sessionId: 'other' }))
     expect(result.current.turns).toEqual([turn(1)])
+  })
+  it('keeps new live turns in a bounded history window and permits continued paging', async () => {
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi.fn().mockResolvedValue([session('a')]),
+      listTurns: vi
+        .fn()
+        .mockImplementation(async (_id: string, after: number) =>
+          Array.from({ length: 20 }, (_, i) => turn(after + i + 1)),
+        ),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'en'))
+    await waitFor(() => expect(result.current.listBusy).toBe(false))
+    for (let i = 0; i < 11; i++) await act(async () => result.current.select(session('a'), i > 0))
+    expect(result.current.turns[0].ordinal).toBe(21)
+    expect(result.current.turns.at(-1)?.ordinal).toBe(220)
+    expect(result.current.hasMoreTurns).toBe(true)
+    act(() => result.current.acceptTurn(turn(221)))
+    expect(result.current.turns).toHaveLength(200)
+    expect(result.current.turns.at(-1)?.ordinal).toBe(221)
+    await act(async () => result.current.select(session('a')))
+    expect(result.current.turns[0].ordinal).toBe(1)
+  })
+  it('shows later session pages beyond 250 and refresh returns to the beginning', async () => {
+    const all = Array.from({ length: 301 }, (_, i) => session(`s${i}`))
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi
+        .fn()
+        .mockImplementation(async (_id: string | null, offset: number) =>
+          all.slice(offset, offset + 50),
+        ),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'en'))
+    await waitFor(() => expect(result.current.rows).toHaveLength(50))
+    for (let i = 0; i < 6; i++) await act(async () => result.current.refresh(true))
+    expect(result.current.rows).toHaveLength(250)
+    expect(result.current.rows.at(-1)?.id).toBe('s300')
+    expect(result.current.hasMore).toBe(false)
+    await act(async () => result.current.refresh())
+    expect(result.current.rows[0].id).toBe('s0')
+  })
+  it('does not skip the displaced tail when creating a session in a full window', async () => {
+    const all = Array.from({ length: 301 }, (_, i) => session(`s${i}`))
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi
+        .fn()
+        .mockImplementation(async (_id: string | null, offset: number) =>
+          all.slice(offset, offset + 50),
+        ),
+      createSession: vi.fn().mockImplementation(async () => {
+        const created = session('new')
+        all.unshift(created)
+        return created
+      }),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'en'))
+    await waitFor(() => expect(result.current.rows).toHaveLength(50))
+    for (let i = 0; i < 6; i++) await act(async () => result.current.refresh(true))
+    expect(result.current.hasMore).toBe(false)
+    expect(result.current.rows.at(-1)?.id).toBe('s300')
+    await act(async () => {
+      expect(await result.current.create('new')).toBe(true)
+    })
+    expect(result.current.selected?.id).toBe('new')
+    expect(result.current.rows.at(-1)?.id).toBe('s299')
+    expect(result.current.hasMore).toBe(true)
+    await act(async () => result.current.refresh(true))
+    expect(api.listSessions).toHaveBeenLastCalledWith(null, 301)
+    expect(result.current.rows.at(-1)?.id).toBe('s300')
+    expect(result.current.rows).toHaveLength(250)
+    expect(result.current.hasMore).toBe(false)
+  })
+  it('keeps the truncated-history warning through an empty final page until explicit refresh', async () => {
+    const api = {
+      ...createPreviewBridge(),
+      listSessions: vi.fn().mockResolvedValue([session('a')]),
+      listTurns: vi
+        .fn()
+        .mockResolvedValueOnce([turn(1)])
+        .mockResolvedValue([]),
+    }
+    const { result } = renderHook(() => useSessions(api, null, 'en'))
+    await waitFor(() => expect(result.current.listBusy).toBe(false))
+    await act(async () => result.current.select(session('a')))
+    act(() => {
+      for (let i = 2; i <= 201; i++) result.current.acceptTurn(turn(i))
+    })
+    expect(result.current.historyLimited).toBe(true)
+    await act(async () => result.current.select(session('a'), true))
+    expect(result.current.historyLimited).toBe(true)
+    expect(result.current.hasMoreTurns).toBe(false)
+    expect(result.current.turns.at(-1)?.ordinal).toBe(201)
+    await act(async () => result.current.select(session('a')))
+    expect(result.current.historyLimited).toBe(false)
   })
 })

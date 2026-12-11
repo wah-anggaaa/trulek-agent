@@ -1,3 +1,4 @@
+pub mod staging;
 use crate::error::{AppError, Result};
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::{
@@ -17,6 +18,14 @@ pub struct Entry {
     pub name: String,
     pub path: String,
     pub kind: &'static str,
+}
+/// Bounded sample, not a complete sorted snapshot. Counts describe scanned entries only.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListing {
+    pub entries: Vec<Entry>,
+    pub truncated: bool,
+    pub skipped_entries: usize,
 }
 #[derive(Debug, Serialize)]
 pub struct TextFile {
@@ -55,24 +64,44 @@ impl Workspace {
         }
         Ok(relative)
     }
-    pub fn list(&self, path: &str) -> Result<Vec<Entry>> {
+    /// Probe directory access without requiring every entry to be displayable.
+    pub fn probe(&self) -> Result<()> {
+        drop(self.dir.read_dir(".")?);
+        Ok(())
+    }
+    pub fn list(&self, path: &str) -> Result<DirectoryListing> {
         let checked = self.checked(path, true)?;
         let mut entries = Vec::new();
+        let mut truncated = false;
+        let mut skipped_entries = 0;
         for (index, entry) in self.dir.read_dir(checked)?.enumerate() {
             if index >= MAX_ENTRIES {
-                return Err(AppError::new("too_many_entries"));
+                truncated = true;
+                break;
             }
             let entry = entry?;
-            let name = entry
-                .file_name()
-                .into_string()
-                .map_err(|_| AppError::new("unsupported_name"))?;
+            let Ok(name) = entry.file_name().into_string() else {
+                skipped_entries += 1;
+                continue;
+            };
             let relative = if path.is_empty() {
                 name.clone()
             } else {
                 format!("{path}/{name}")
             };
-            let metadata = self.dir.symlink_metadata(&relative)?;
+            // Do not create ambiguous replacement names or return unreadable paths.
+            if validate_relative_path(&relative).is_err() {
+                skipped_entries += 1;
+                continue;
+            }
+            let metadata = match self.dir.symlink_metadata(&relative) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    skipped_entries += 1;
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
             let kind = if blocked(&metadata) || (!metadata.is_dir() && !metadata.is_file()) {
                 "blocked"
             } else if metadata.is_dir() {
@@ -92,7 +121,11 @@ impl Workspace {
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
                 .then_with(|| a.name.cmp(&b.name))
         });
-        Ok(entries)
+        Ok(DirectoryListing {
+            entries,
+            truncated,
+            skipped_entries,
+        })
     }
     pub fn read(&self, path: &str) -> Result<TextFile> {
         self.read_bounded(path, MAX_TEXT_BYTES)

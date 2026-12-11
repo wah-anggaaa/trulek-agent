@@ -1,4 +1,7 @@
 const id = {
+  directoryTruncated:
+    'Hanya sebagian direktori ditampilkan (maksimal 2.000 entri dipindai). Urutan pilihan mengikuti filesystem; pencarian hanya mencakup daftar ini, bukan semua file.',
+  directorySkipped: 'Entri dengan nama yang tidak didukung atau yang sudah hilang dilewati',
   newTerminal: 'Terminal baru',
   closeTerminal: 'Tutup terminal dan hentikan prosesnya',
   terminalShell: 'Shell sesi baru',
@@ -8,6 +11,10 @@ const id = {
   terminalWarning:
     'Mulai shell native pada proyek ini? Shell memakai hak akun pengguna dan dapat mengubah file di luar proyek. Ini bukan sandbox dan bukan mode baca-saja. Jangan jalankan perintah dari sumber yang tidak dipercaya.',
   terminalOutput: 'Output terminal interaktif',
+  terminalInputUncertain:
+    'Input dihentikan: sebagian input mungkin sudah diterima. Tidak ada pengiriman ulang otomatis. Tutup terminal dan buka sesi baru untuk melanjutkan.',
+  terminalDisconnected:
+    'Output terminal terputus. Input dinonaktifkan selama pemulihan; jika tetap terputus, buka kembali tab terminal.',
   terminalBufferLost: 'Output lama terpotong karena batas buffer.',
   terminalSession: 'Sesi terminal',
   terminalExit: 'Proses berakhir',
@@ -16,6 +23,32 @@ const id = {
   changeHint:
     'Status Git dan diff tracked terhadap HEAD. File untracked hanya tampil di status; kontennya dapat dibuka lewat Berkas. Tidak ada staging, commit, atau pengubahan file.',
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
+  projectReviewDisclosure:
+    'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
+  changePreflightCheck: 'Periksa ulang snapshot (baca saja)',
+  changePreflightDisclosure:
+    'Membaca ulang file proposal yang diterima untuk mendeteksi perubahan sejak snapshot. Tidak mengirim data ke provider dan tidak menulis file.',
+  changePreflightMatched:
+    'Snapshot cocok saat diperiksa. File bisa berubah setelah pemeriksaan ini. Ini bukan izin Apply; tidak ada file yang ditulis.',
+  changeReviewTitle: 'Proposal tersimpan di backend',
+  changeReviewLoad: 'Periksa proposal tersimpan',
+  changeReviewAccept: 'Terima proposal (belum Apply)',
+  changeReviewReject: 'Tolak proposal',
+  changeReviewAccepted: 'Proposal diterima untuk review. Tidak ada file yang ditulis.',
+  changeReviewRejected: 'Proposal ditolak. Tidak ada file yang ditulis.',
+  changeReviewUnavailable:
+    'Proposal tidak tersedia: kedaluwarsa, tergeser, atau aplikasi sudah dimulai ulang.',
+  changeReviewDisclosure:
+    'Keputusan review hanya sekali. Ini bukan izin menulis file. Cache maksimal empat proposal selama lima menit dan hilang saat aplikasi dimulai ulang.',
+  changeReviewUncertain:
+    'Hasil keputusan belum diketahui. Periksa status backend sebelum mencoba tindakan lain; keputusan tidak dikirim ulang otomatis.',
+  projectReviewOptIn: 'Minta usulan perubahan untuk review saja — tidak menulis file',
+  projectReadOptIn: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+  projectReadWaiting: 'Persetujuan baca file proyek',
+  projectReadDisclosure:
+    'Belum dibaca. Setujui untuk membaca maksimal 16 KiB dari file ini dan mengirim isinya ke provider yang dikonfigurasi. File biasa pun dapat memuat rahasia. Tidak mengizinkan tulis atau command.',
+  projectReadAllow: 'Baca dan kirim ke provider',
+  projectReadDeny: 'Tolak baca',
   previewPort: 'Port dev server lokal',
   previewOpen: 'Buka preview aplikasi',
   previewHint:
@@ -24,9 +57,11 @@ const id = {
   previewStaticHint:
     'Buka file HTML dari Berkas untuk preview statis. Skrip, formulir, dan akses aplikasi dinonaktifkan. Aset relatif belum dimuat; gunakan dev server untuk aplikasi lengkap.',
   previewOpened: 'Jendela preview dibuka.',
-  activityEmpty: 'Belum ada aktivitas pada jendela ini.',
+  activityEmpty: 'Belum ada aktivitas tersimpan.',
   activityHint:
-    'Aktivitas tindakan pengguna pada jendela ini, bukan log shell/transkrip. Isi perintah, pesan, API key, dan output file tidak dicatat di sini.',
+    'Riwayat maksimal 100 operasi yang dicatat backend dan disimpan lokal. Tanpa isi perintah, pesan, path, API key, atau output file. Pencatatan best-effort, bukan audit keamanan; muat ulang untuk pembaruan.',
+  refreshActivity: 'Muat ulang aktivitas',
+  activityFixture: 'Preview contoh: tidak ada riwayat backend perangkat.',
   clearActivity: 'Bersihkan aktivitas',
   fileContextSessionHint: 'Pilih atau buat sesi proyek di navigasi.',
   askAboutFile: 'Tanya tentang file ini',
@@ -183,7 +218,8 @@ const id = {
   history: 'Riwayat percakapan',
   moreTurns: 'Muat giliran berikutnya',
   refreshHistory: 'Muat ulang riwayat',
-  historyLimit: 'Batas tampilan tercapai. Muat ulang untuk kembali ke halaman awal.',
+  historyLimit:
+    'Jendela riwayat bergeser untuk menampilkan giliran terbaru yang dimuat. Muat giliran berikutnya untuk melanjutkan, atau muat ulang untuk kembali ke awal.',
   demoReadWaiting: 'Simulasi · Permintaan baca file',
   demoReadDisclosure:
     'Jika diizinkan, demo membaca file contoh. Tidak ada data yang dikirim keluar.',
@@ -342,7 +378,14 @@ const en: Record<MessageKey, string> = {
   terminalPreviewOnly: 'Terminal is only available in the desktop app.',
   terminalWarning:
     'Start a native shell in this project? It runs with your account permissions and can change files outside the project. This is not a sandbox or read-only mode. Do not run commands from untrusted sources.',
+  directoryTruncated:
+    'Only part of this directory is shown (at most 2,000 entries scanned). Selection follows filesystem order; search covers this list, not all files.',
+  directorySkipped: 'Entries with unsupported names or that disappeared were skipped',
   terminalOutput: 'Interactive terminal output',
+  terminalInputUncertain:
+    'Input stopped: some input may already have been received. Nothing is replayed automatically. Close this terminal and open a new session to continue.',
+  terminalDisconnected:
+    'Terminal output disconnected. Input is disabled during recovery; if it stays disconnected, reopen the terminal tab.',
   terminalBufferLost: 'Older output was dropped by the buffer limit.',
   terminalSession: 'Terminal session',
   terminalExit: 'Process exited',
@@ -351,6 +394,31 @@ const en: Record<MessageKey, string> = {
   changeHint:
     'Git status and tracked diff against HEAD. Untracked files appear in status only; open their content through Files. No staging, commits, or file changes.',
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
+  projectReviewDisclosure:
+    'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
+  changePreflightCheck: 'Recheck snapshot (read-only)',
+  changePreflightDisclosure:
+    'Re-reads the accepted proposal file to detect changes since the snapshot. No data is sent to a provider and no file is written.',
+  changePreflightMatched:
+    'Snapshot matched at check time. The file may change after this check. This is not Apply permission; no file was written.',
+  changeReviewTitle: 'Backend-stored proposal',
+  changeReviewLoad: 'Check stored proposal',
+  changeReviewAccept: 'Accept proposal (not Apply)',
+  changeReviewReject: 'Reject proposal',
+  changeReviewAccepted: 'Proposal accepted for review. No file was written.',
+  changeReviewRejected: 'Proposal rejected. No file was written.',
+  changeReviewUnavailable: 'Proposal unavailable: expired, evicted, or the application restarted.',
+  changeReviewDisclosure:
+    'One review decision only. This is not write permission. Up to four proposals are cached for five minutes and lost on application restart.',
+  changeReviewUncertain:
+    'Decision outcome is unknown. Check backend status before another action; decisions are never automatically resent.',
+  projectReviewOptIn: 'Request a change proposal for review only — no file writes',
+  projectReadOptIn: 'Allow AI to request one project file for this task',
+  projectReadWaiting: 'Project file read approval',
+  projectReadDisclosure:
+    'Not read yet. Approve to read up to 16 KiB from this file and send its contents to the configured provider. Ordinary files can contain secrets too. Does not authorize writes or commands.',
+  projectReadAllow: 'Read and send to provider',
+  projectReadDeny: 'Deny read',
   previewPort: 'Local dev server port',
   previewOpen: 'Open app preview',
   previewHint:
@@ -359,9 +427,11 @@ const en: Record<MessageKey, string> = {
   previewStaticHint:
     'Open an HTML file from Files for static preview. Scripts, forms, and app access are disabled. Relative assets are not loaded; use a dev server for full apps.',
   previewOpened: 'Preview window opened.',
-  activityEmpty: 'No activity in this window yet.',
+  activityEmpty: 'No stored activity yet.',
   activityHint:
-    'User actions in this window, not a shell log or transcript. Commands, messages, API keys, and file output are not recorded here.',
+    'Up to 100 backend-recorded operations stored locally. No commands, messages, paths, API keys or file output. Best-effort history, not a security audit; refresh for updates.',
+  refreshActivity: 'Refresh activity',
+  activityFixture: 'Sample preview: no device backend history.',
   clearActivity: 'Clear activity',
   fileContextSessionHint: 'Select or create a project session in navigation.',
   askAboutFile: 'Ask about this file',
@@ -517,7 +587,8 @@ const en: Record<MessageKey, string> = {
   history: 'Conversation history',
   moreTurns: 'Load next turns',
   refreshHistory: 'Refresh history',
-  historyLimit: 'Display limit reached. Refresh to return to the first page.',
+  historyLimit:
+    'History window shifted to show the latest loaded turns. Load next turns to continue, or refresh to return to the beginning.',
   demoReadWaiting: 'Simulation · File read request',
   demoReadDisclosure: 'If allowed, the demo reads the sample file. No data is sent externally.',
   demoReadAllow: 'Allow read',

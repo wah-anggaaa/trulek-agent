@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { messages } from '../../i18n/messages'
 import {
   errorCode,
+  type ActivityEntry,
   type ErrorCode,
   type Locale,
   type Project,
@@ -9,18 +10,18 @@ import {
   type TextFile,
   type WorkspaceBridge,
 } from '../../lib/contracts'
-export type ActivityEntry = { id: number; time: string; operation: string; ok: boolean }
-export function ChangesPanel({
-  bridge,
-  project,
-  locale,
-  active,
-}: {
+type ChangesPanelProps = {
   bridge: WorkspaceBridge
   project: Project | null
   locale: Locale
   active: boolean
-}) {
+}
+export function ChangesPanel(props: ChangesPanelProps) {
+  // Retire cached output AND pending requests at every project boundary,
+  // including transitions while the panel is hidden or has no project.
+  return <ProjectChangesPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectChangesPanel({ bridge, project, locale, active }: ChangesPanelProps) {
   const t = messages[locale],
     [value, setValue] = useState<ProjectChanges | null>(null),
     [error, setError] = useState<ErrorCode | null>(null),
@@ -72,19 +73,20 @@ export function ChangesPanel({
     </section>
   )
 }
-export function PreviewPanel({
-  bridge,
-  project,
-  file,
-  locale,
-  active,
-}: {
+type PreviewPanelProps = {
   bridge: WorkspaceBridge
   project: Project | null
   file: TextFile | null
   locale: Locale
   active: boolean
-}) {
+}
+export function PreviewPanel(props: PreviewPanelProps) {
+  // A project change must retire the old UI request, including A → B → A.
+  // The native window request is not replayed or assumed cancelled: it may
+  // still finish for the old project, but cannot report success for this one.
+  return <ProjectPreviewPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectPreviewPanel({ bridge, project, file, locale, active }: PreviewPanelProps) {
   const t = messages[locale],
     [port, setPort] = useState('5173'),
     [busy, setBusy] = useState(false),
@@ -160,28 +162,109 @@ export function PreviewPanel({
   )
 }
 export function ActivityPanel({
-  entries,
+  bridge,
   locale,
   active,
-  onClear,
 }: {
-  entries: ActivityEntry[]
+  bridge: WorkspaceBridge
   locale: Locale
   active: boolean
-  onClear: () => void
 }) {
   const t = messages[locale]
+  const [entries, setEntries] = useState<ActivityEntry[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [revision, setRevision] = useState(0)
+  const generation = useRef(0)
+  const clearing = useRef(false)
+  useEffect(() => {
+    const counter = generation
+    const token = ++counter.current
+    if (!active) return
+    void Promise.resolve().then(async () => {
+      if (token !== counter.current) return
+      setBusy(true)
+      setError(null)
+      setEntries([])
+      try {
+        const rows = await bridge.getActivity()
+        if (
+          !Array.isArray(rows) ||
+          rows.length > 100 ||
+          rows.some(
+            (row) =>
+              !row ||
+              typeof row.id !== 'string' ||
+              typeof row.operation !== 'string' ||
+              typeof row.ok !== 'boolean' ||
+              !Number.isSafeInteger(row.timeMs) ||
+              row.timeMs < 0 ||
+              row.timeMs > 8_640_000_000_000_000,
+          )
+        )
+          throw { code: 'invalid_state' }
+        if (token === counter.current) setEntries(rows)
+      } catch (cause) {
+        if (token === counter.current) setError(errorCode(cause))
+      } finally {
+        if (token === counter.current) setBusy(false)
+      }
+    })
+    return () => {
+      counter.current++
+    }
+  }, [active, bridge, revision])
+  async function clear() {
+    if (busy || clearing.current || !active) return
+    clearing.current = true
+    const token = generation.current
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.clearActivity()
+      if (token === generation.current) {
+        setEntries([])
+        setRevision((value) => value + 1)
+      }
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      clearing.current = false
+      if (token === generation.current) setBusy(false)
+    }
+  }
   return (
-    <section hidden={!active} className="project-panel-content" aria-label={t.activity}>
+    <section
+      hidden={!active}
+      className="project-panel-content"
+      aria-label={t.activity}
+      aria-busy={busy}
+    >
       <p>{t.activityHint}</p>
-      <button className="text-action" disabled={!entries.length} onClick={onClear}>
+      {bridge.environment === 'fixture' && <p>{t.activityFixture}</p>}
+      <button
+        className="text-action"
+        disabled={busy}
+        onClick={() => setRevision((value) => value + 1)}
+      >
+        {t.refreshActivity}
+      </button>
+      <button
+        className="text-action"
+        disabled={busy || (!entries.length && !error)}
+        onClick={() => void clear()}
+      >
         {t.clearActivity}
       </button>
-      {!entries.length && <p>{t.activityEmpty}</p>}
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {!busy && !error && !entries.length && <p>{t.activityEmpty}</p>}
       <ol className="activity-list">
         {entries.map((entry) => (
           <li key={entry.id}>
-            <time>{entry.time}</time>
+            <time dateTime={new Date(entry.timeMs).toISOString()}>
+              {new Date(entry.timeMs).toLocaleString(locale)}
+            </time>
             <span>{entry.operation}</span>
             <span>{entry.ok ? '✓' : '×'}</span>
           </li>

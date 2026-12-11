@@ -1,6 +1,9 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import type {
-  Entry,
+  DirectoryListing,
+  ChangeReview,
+  ChangePreflight,
+  ActivityEntry,
   ShellSettings,
   TerminalInfo,
   TerminalPoll,
@@ -20,6 +23,8 @@ import type {
 
 const nativeBridge: WorkspaceBridge = {
   environment: 'native',
+  getActivity: () => invoke<ActivityEntry[]>('get_activity'),
+  clearActivity: () => invoke<void>('clear_activity'),
   terminalStart: (projectId, selection, cols, rows, confirmed) =>
     invoke<TerminalInfo>('terminal_start', { projectId, selection, cols, rows, confirmed }),
   terminalList: () => invoke<TerminalInfo[]>('terminal_list'),
@@ -37,7 +42,8 @@ const nativeBridge: WorkspaceBridge = {
   snapshot: () => invoke<Snapshot>('snapshot'),
   pickWorkspace: () => invoke<Project | null>('pick_workspace'),
   activateRecent: (id) => invoke<Project>('activate_recent', { id }),
-  listDirectory: (projectId, path) => invoke<Entry[]>('list_directory', { projectId, path }),
+  listDirectory: (projectId, path) =>
+    invoke<DirectoryListing>('list_directory', { projectId, path }),
   readText: (projectId, path) => invoke<TextFile>('read_text', { projectId, path }),
   setLocale: (locale: Locale) => invoke<void>('set_locale', { locale }),
   credentialPolicy: () => invoke<CredentialPolicy>('credential_policy'),
@@ -53,8 +59,21 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
-  startTurn: (sessionId, text, projectFile) =>
-    invoke<TurnTicket>('start_turn', { sessionId, text, ...(projectFile ? { projectFile } : {}) }),
+  startTurn: (sessionId, text, projectFile, requestProjectRead, requestChangeReview) =>
+    invoke<TurnTicket>('start_turn', {
+      sessionId,
+      text,
+      ...(projectFile ? { projectFile } : {}),
+      ...(requestProjectRead ? { requestProjectRead: true } : {}),
+      ...(requestChangeReview ? { requestChangeReview: true } : {}),
+    }),
+  decideProjectRead: (ticket, requestId, approve) =>
+    invoke<void>('decide_project_read', { ...ticket, requestId, approve }),
+  preflightChangeReview: (ticket, proposalId) =>
+    invoke<ChangePreflight>('preflight_change_review', { ...ticket, proposalId }),
+  getChangeReview: (ticket) => invoke<ChangeReview | null>('get_change_review', ticket),
+  decideChangeReview: (ticket, proposalId, accept) =>
+    invoke<ChangeReview>('decide_change_review', { ...ticket, proposalId, accept }),
   pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
   stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
   acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
@@ -75,6 +94,8 @@ export async function createBridge(): Promise<WorkspaceBridge> {
   }
   return {
     environment: 'unavailable',
+    getActivity: unavailable,
+    clearActivity: unavailable,
     terminalStart: unavailable,
     terminalList: unavailable,
     terminalPoll: unavailable,

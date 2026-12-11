@@ -1,5 +1,7 @@
 # TRULEK
 
+> **Integrasi terbaru:** panel Activity sekarang memakai IPC dan riwayat metadata operasi yang dicatat backend ke SQLite, bukan log buatan React. Ini menggantikan keterangan Activity “window-only” pada checkpoint R22 di bawah. Implementasi Rust terbaru masih menunggu compile/test native. [Matriks integrasi dan batas yang belum tersambung](docs/frontend-backend-integration.md).
+
 > **Current R22 combined homepage batch:** interactive native PTY/ConPTY terminals, text-only live chat wiring, UTF-8 attachments, read-only Git Changes, isolated explicit app/static previews and window-only Activity. Feature source `50ba0b8` passed [Windows/Linux CI48609603077](https://github.com/wah-anggaaa/trulek-agent/actions/runs/48609603077) all five jobs, including actual PTY/ConPTY regression tests, audit and locked packages. Real provider/installed-app smoke is not passed. Automatic AI command tools/approvals and file editing remain unfinished. See [current scope, security boundaries and evidence](docs/backend.md#r22-current--combined-homepage-tools-automated-checks-verified). [Draft PR5](https://github.com/wah-anggaaa/trulek-agent/pull/5) stays open; **no merge without explicit user approval**, no release/deploy.
 
 **Dibangun dengan tujuan. Dinamai sebagai pengingat.**
@@ -25,6 +27,17 @@ TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservat
 - The reader renders files as plain text. The separate explicit static Preview renders sandboxed, scriptless HTML only. Binary/non-UTF-8 files, links/reparse points, oversized files and out-of-root paths are rejected by the native implementation, **with automated platform tests; manual desktop smoke validation remains outstanding**.
 
 See [progress and outstanding gates](docs/progress.md), [architecture decision](docs/adr/0001-foundation.md), [manual acceptance checklist](docs/acceptance.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Panduan pengembangan dan data
+
+- [Validasi lokal dan prasyarat terkini](docs/development.md)
+- [Backup, pemulihan, dan penghapusan data](docs/data-recovery.md)
+- [Smoke aplikasi desktop terpasang — belum dijalankan](docs/desktop-smoke.md)
+- [Rencana peningkatan dan status pengerjaan](docs/rencana-peningkatan.md)
+
+Listing direktori kini mengirim metadata truncation/skipped-entry dan menampilkan peringatan saat pemindaian 2.000 entri tidak lengkap; filter hanya mencari entri yang dimuat. Implementasi backend baru masih menunggu validasi Rust/native.
+
+Daftar sesi menggunakan jendela maksimal 250 baris; muat berikutnya untuk menjangkau sesi lama dan refresh untuk kembali ke awal. Riwayat menggunakan jendela 200 turn / 2 MiB yang dapat bergeser tanpa menghapus data tersimpan.
 
 ## Frontend development
 

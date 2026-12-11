@@ -12,7 +12,7 @@ commands.allow = ["create_session", "list_sessions", "list_turns"]
 
 [[permission]]
 identifier = "chat-turn-control"
-description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Explicit Send may revalidate a reviewed file in the stored session project; no generic filesystem access, arbitrary tool execution, or secret readback."
+description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Explicit Send may revalidate a reviewed file or opt into one-file read planning with separate per-request consent in the stored session project; no generic filesystem access, arbitrary tool execution, or secret readback."
 commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "pending_turns", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]
 
 
@@ -31,3 +31,23 @@ commands.allow = ["shell_settings", "set_shell_preferences", "pick_shell_executa
 identifier = "frontpage-native"
 description = "Explicit user terminal sessions in selected projects, read-only Git inspection, and isolated unprivileged preview windows. Not an AI shell tool."
 commands.allow = ["terminal_start", "terminal_list", "terminal_poll", "terminal_input", "terminal_resize", "terminal_close", "project_changes", "open_project_preview"]
+
+[[permission]]
+identifier = "activity-history"
+description = "Read/clear bounded operation metadata recorded by the backend. No renderer log append, arguments or credential access."
+commands.allow = ["get_activity", "clear_activity"]
+
+[[permission]]
+identifier = "project-read-approval"
+description = "Consume one backend-owned read request for a matching turn/session and active project capability. No renderer paths, writes or commands."
+commands.allow = ["decide_project_read"]
+
+[[permission]]
+identifier = "change-review"
+description = "Read a bounded backend-owned proposal and accept/reject its review once. Acceptance does not authorize file writes or commands. No renderer paths or replacement bytes."
+commands.allow = ["get_change_review", "decide_change_review"]
+
+[[permission]]
+identifier = "change-preflight"
+description = "Explicit bounded re-read of an accepted backend proposal to detect snapshot drift. Not Apply or write authorization."
+commands.allow = ["preflight_change_review"]

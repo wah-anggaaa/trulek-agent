@@ -44,7 +44,7 @@ async function waitForFiniteMotion(page: Page) {
 }
 async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
   if (first.equals(second)) return 0
-  return page.evaluate(
+  const comparison = await page.evaluate(
     async ([left, right]) => {
       async function decode(base64: string) {
         const image = new Image()
@@ -58,13 +58,28 @@ async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
         return ctx.getImageData(0, 0, image.width, image.height)
       }
       const [a, b] = await Promise.all([decode(left), decode(right)])
-      if (a.width !== b.width || a.height !== b.height) return 255
+      if (a.width !== b.width || a.height !== b.height) return { max: 255, sizeMismatch: true }
       let max = 0
-      for (let i = 0; i < a.data.length; i++) max = Math.max(max, Math.abs(a.data[i] - b.data[i]))
-      return max
+      const bounds = { left: a.width, top: a.height, right: -1, bottom: -1, pixels: 0 }
+      for (let i = 0; i < a.data.length; i += 4) {
+        const delta = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(a.data[i + c] - b.data[i + c])))
+        max = Math.max(max, delta)
+        if (delta > 5) {
+          const x = (i / 4) % a.width
+          const y = Math.floor(i / 4 / a.width)
+          bounds.left = Math.min(bounds.left, x)
+          bounds.top = Math.min(bounds.top, y)
+          bounds.right = Math.max(bounds.right, x)
+          bounds.bottom = Math.max(bounds.bottom, y)
+          bounds.pixels++
+        }
+      }
+      return { max, bounds, width: a.width, height: a.height }
     },
     [first.toString('base64'), second.toString('base64')],
   )
+  if (comparison.max > 5) console.log('Composer pixel comparison:', JSON.stringify(comparison))
+  return comparison.max
 }
 async function selectLocale(page: Page, locale: 'id' | 'en') {
   await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
@@ -387,16 +402,26 @@ for (const width of [900, 1100]) {
         )
         const actual = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         const hidePanels = await page.addStyleTag({
-          content: '.floating-panel, .corner-toggle { visibility: hidden !important; }',
+          // Keep the neighboring compositor layers alive. Removing them with
+          // visibility:hidden changes text rasterization in Chromium 159.
+          // Alpha 0.001 contributes <1/255, below the unchanged 5/255 bound.
+          content: '.floating-panel, .corner-toggle { opacity: 0.001 !important; }',
         })
         const unobstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
         await hidePanels.evaluate((el) => el.parentNode?.removeChild(el))
         // Chromium can round gradient/AA colors differently when the adjacent
         // layers are hidden. Compare decoded pixels, allowing only 5/255 per channel.
-        expect(
-          await maxPixelDelta(page, actual, unobstructed),
-          `${selector} at ${ms}ms paints over the composer`,
-        ).toBeLessThanOrEqual(5)
+        const delta = await maxPixelDelta(page, actual, unobstructed)
+        if (delta > 5) {
+          await test
+            .info()
+            .attach('composer-with-panels', { body: actual, contentType: 'image/png' })
+          await test.info().attach('composer-without-panels', {
+            body: unobstructed,
+            contentType: 'image/png',
+          })
+        }
+        expect(delta, `${selector} at ${ms}ms paints over the composer`).toBeLessThanOrEqual(5)
         const current = await page.locator('.corner-toggle').evaluateAll((elements) =>
           elements.map((el) => {
             const r = el.getBoundingClientRect()
@@ -412,6 +437,21 @@ for (const width of [900, 1100]) {
           .forEach((a) => a.finish()),
       )
     }
+    // Positive control: the same comparison must detect a genuine obstruction,
+    // not merely become insensitive after stabilizing compositor layers.
+    await composer.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const obstruction = document.createElement('div')
+      obstruction.className = 'corner-toggle'
+      obstruction.style.cssText = `position:fixed;left:${r.left + 20}px;top:${r.top + 20}px;width:40px;height:40px;background:#ff00ff;z-index:2147483647;opacity:1;transform:none;`
+      document.body.append(obstruction)
+    })
+    const obstructed = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+    await page.addStyleTag({
+      content: '.floating-panel, .corner-toggle { opacity: 0.001 !important; }',
+    })
+    const reference = await composer.screenshot({ animations: 'allow', caret: 'hide' })
+    expect(await maxPixelDelta(page, obstructed, reference)).toBeGreaterThan(5)
   })
 }
 
@@ -1455,6 +1495,7 @@ for (const width of [900, 1568]) {
             resizes: [] as unknown[],
             closes: 0,
             previews: [] as unknown[],
+            activity: [] as { id: string; timeMs: number; operation: string; ok: boolean }[],
             turns: [] as string[],
             terminals: [] as unknown[],
             acked: false,
@@ -1469,7 +1510,11 @@ for (const width of [900, 1568]) {
                 case 'activate_recent':
                   return project
                 case 'list_directory':
-                  return [{ name: 'index.html', path: 'index.html', kind: 'file' }]
+                  return {
+                    entries: [{ name: 'index.html', path: 'index.html', kind: 'file' }],
+                    truncated: false,
+                    skippedEntries: 0,
+                  }
                 case 'read_text':
                   return {
                     path: 'index.html',
@@ -1570,8 +1615,19 @@ for (const width of [900, 1568]) {
                     diff: 'diff --git a/index.html b/index.html\n-previous\n+homepage fixture',
                     diffUnavailable: false,
                   }
+                case 'get_activity':
+                  return [...state.activity]
+                case 'clear_activity':
+                  state.activity = []
+                  return
                 case 'open_project_preview':
                   state.previews.push(args)
+                  state.activity.unshift({
+                    id: 'synthetic-activity',
+                    timeMs: Date.now(),
+                    operation: 'openProjectPreview',
+                    ok: true,
+                  })
                   return
                 default:
                   throw { code: 'unavailable', message: 'RAW_FIXTURE_ERROR_MUST_NOT_RENDER' }
@@ -1847,3 +1903,160 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
   await expect(page.locator('.code-content')).toContainText('# Loka\n')
 })
+
+// Real renderer/native adapter, synthetic IPC only: NOT a provider or OS read.
+for (const [approve, review] of [
+  [true, false],
+  [false, false],
+  [true, true],
+]) {
+  test(`production read consent stays opt-in and ticket-bound (approve=${approve}, review=${review})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const project = { id: 'read-project', name: 'Read project', path: '/synthetic/read-project' }
+      const ticket = { sessionId: 'read-session', turnId: 'read-turn' }
+      const state = {
+        started: false,
+        active: false,
+        acknowledged: false,
+        decision: null as boolean | null,
+        starts: [] as Record<string, unknown>[],
+        decisions: [] as Record<string, unknown>[],
+        reads: 0,
+      }
+      Reflect.set(window, 'readConsentContract', state)
+      Reflect.set(window, 'isTauri', true)
+      Reflect.set(window, '__TAURI_INTERNALS__', {
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          switch (command) {
+            case 'snapshot':
+              return { locale: 'en', projects: [project], lastProjectId: project.id }
+            case 'activate_recent':
+              return project
+            case 'list_directory':
+              return { entries: [], truncated: false, skippedEntries: 0 }
+            case 'read_text':
+              state.reads++
+              throw { code: 'permission_denied' }
+            case 'provider_status':
+              return {
+                config: { preset: 'open_ai', model: 'synthetic' },
+                liveEnabled: true,
+                blocked: false,
+                closed: false,
+                recoveredTurns: 0,
+                pendingTickets: state.active ? 1 : 0,
+              }
+            case 'pending_turns':
+              return state.active ? [ticket] : []
+            case 'list_sessions':
+              return args.projectId === project.id
+                ? [
+                    {
+                      id: ticket.sessionId,
+                      projectId: project.id,
+                      title: 'Read consent session',
+                      locale: 'en',
+                      backend: 'text',
+                      accessMode: 'read_only',
+                    },
+                  ]
+                : []
+            case 'list_turns':
+              return []
+            case 'start_turn':
+              state.started = true
+              state.active = true
+              state.starts.push(args)
+              return ticket
+            case 'poll_turn':
+              return state.decision === null
+                ? {
+                    events: [],
+                    outcome: null,
+                    readApproval: {
+                      requestId: 'read-request',
+                      projectId: project.id,
+                      path: 'README.md',
+                      reviewOnly: state.starts[0]?.requestChangeReview === true,
+                    },
+                  }
+                : {
+                    events: [],
+                    outcome: {
+                      status: 'finished',
+                      turn: {
+                        id: ticket.turnId,
+                        sessionId: ticket.sessionId,
+                        ordinal: 1,
+                        userText: 'Explain README.md',
+                        assistantText: state.decision ? 'Synthetic answer after consent' : '',
+                        state: state.decision ? 'completed' : 'cancelled',
+                        errorCode: state.decision ? null : 'cancelled',
+                      },
+                    },
+                  }
+            case 'decide_project_read':
+              state.decisions.push(args)
+              state.decision = args.approve === true
+              return
+            case 'acknowledge_turn':
+              state.acknowledged = true
+              state.active = false
+              return
+            case 'stop_turn':
+              state.decision = false
+              return true
+            default:
+              throw { code: 'unavailable' }
+          }
+        },
+      })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('button', { name: 'Read consent session', exact: true }).click()
+    const optIn = page.getByRole('checkbox', {
+      name: 'Allow AI to request one project file for this task',
+    })
+    await expect(optIn).not.toBeChecked()
+    await optIn.check()
+    const reviewOption = page.getByRole('checkbox', {
+      name: 'Request a change proposal for review only — no file writes',
+    })
+    await expect(reviewOption).not.toBeChecked()
+    if (review) await reviewOption.check()
+    await page.getByRole('textbox', { name: 'Message draft' }).fill('Explain README.md')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const approval = page.getByRole('group', { name: 'Project file read approval' })
+    await expect(approval).toContainText('README.md')
+    await expect(approval).toContainText('Not read yet')
+    await expect(approval).toContainText('configured provider')
+    if (review) await expect(approval).toContainText('stored as text in local chat history')
+    expect(await page.evaluate(() => Reflect.get(window, 'readConsentContract').decisions)).toEqual(
+      [],
+    )
+    await approval
+      .getByRole('button', { name: approve ? 'Read and send to provider' : 'Deny read' })
+      .click()
+    await expect(approval).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, 'readConsentContract').acknowledged))
+      .toBe(true)
+    await expect(optIn).not.toBeChecked()
+    const state = await page.evaluate(() => Reflect.get(window, 'readConsentContract'))
+    expect(state.reads).toBe(0)
+    expect(state.starts).toEqual([
+      {
+        sessionId: 'read-session',
+        text: 'Explain README.md',
+        requestProjectRead: true,
+        ...(review ? { requestChangeReview: true } : {}),
+      },
+    ])
+    expect(state.decisions).toEqual([
+      { sessionId: 'read-session', turnId: 'read-turn', requestId: 'read-request', approve },
+    ])
+  })
+}

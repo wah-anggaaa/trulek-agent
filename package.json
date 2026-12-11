@@ -19,7 +19,12 @@
     "test:e2e": "playwright test",
     "tauri": "tauri",
     "licenses": "node scripts/check-licenses.mjs",
-    "test:backend:sql": "python3 -B -m unittest discover -s tests/backend -v"
+    "test:backend:sql": "python3 -B -m unittest discover -s tests/backend -v",
+    "check": "node scripts/check.mjs all",
+    "check:frontend": "node scripts/check.mjs frontend",
+    "check:backend": "node scripts/check.mjs backend",
+    "test:checks": "node --test scripts/check.test.mjs scripts/prepare-desktop-smoke.test.mjs",
+    "smoke:prepare": "node scripts/prepare-desktop-smoke.mjs"
   },
   "dependencies": {
     "@fontsource-variable/azeret-mono": "5.3.1",

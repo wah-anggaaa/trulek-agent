@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod changes;
 pub mod chat;
 pub mod error;
@@ -5,6 +6,7 @@ pub mod shell;
 pub mod storage;
 pub mod terminal;
 pub mod workspace;
+pub mod workspace_jobs;
 
 #[cfg(feature = "desktop")]
 mod desktop;

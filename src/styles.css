@@ -1621,7 +1621,8 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.composer-privacy {
+.composer-privacy,
+.project-read-opt-in {
   font-size: 10px;
   color: #b9a990;
   padding: 0 16px;
@@ -1816,4 +1817,15 @@ select {
   .chat-message[data-streaming='true'] pre::after {
     animation: none;
   }
+}
+
+.project-read-opt-in {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0;
+}
+.project-read-opt-in input {
+  flex-shrink: 0;
+  margin: 1px 0 0;
 }

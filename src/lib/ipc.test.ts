@@ -65,6 +65,66 @@ describe('IPC adapter contract (not native integration)', () => {
       ['pending_turns'],
     ])
   })
+  it('opts in explicitly and sends consent IDs, never a renderer-selected file path', async () => {
+    mocked.native = true
+    const bridge = await createBridge()
+    await bridge.startTurn('s1', 'Explain project', undefined, true)
+    await bridge.startTurn('s1', 'Propose change', undefined, true, true)
+    await bridge.decideProjectRead!({ sessionId: 's1', turnId: 't1' }, 'request-1', true)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['start_turn', { sessionId: 's1', text: 'Explain project', requestProjectRead: true }],
+      [
+        'start_turn',
+        {
+          sessionId: 's1',
+          text: 'Propose change',
+          requestProjectRead: true,
+          requestChangeReview: true,
+        },
+      ],
+      [
+        'decide_project_read',
+        { sessionId: 's1', turnId: 't1', requestId: 'request-1', approve: true },
+      ],
+    ])
+  })
+  it('preflights a stored proposal with IDs only and no renderer file bytes', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    await api.preflightChangeReview!({ sessionId: 's1', turnId: 't1' }, 'r1')
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['preflight_change_review', { sessionId: 's1', turnId: 't1', proposalId: 'r1' }],
+    ])
+  })
+  it('fetches and decides stored reviews using IDs only, never replacement bytes or paths', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    const ticket = { sessionId: 's1', turnId: 't1' }
+    await api.getChangeReview!(ticket)
+    await api.decideChangeReview!(ticket, 'proposal-1', true)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['get_change_review', ticket],
+      ['decide_change_review', { ...ticket, proposalId: 'proposal-1', accept: true }],
+    ])
+  })
+  it('preserves directory truncation and skipped-entry metadata', async () => {
+    mocked.native = true
+    const listing = { entries: [], truncated: true, skippedEntries: 3 }
+    mocked.invoke.mockResolvedValueOnce(listing)
+    const bridge = await createBridge()
+    expect(await bridge.listDirectory('p1', 'large')).toEqual(listing)
+    expect(mocked.invoke).toHaveBeenCalledExactlyOnceWith('list_directory', {
+      projectId: 'p1',
+      path: 'large',
+    })
+  })
+  it('uses backend-owned activity read/clear commands without renderer log payloads', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    await api.getActivity()
+    await api.clearActivity()
+    expect(mocked.invoke.mock.calls).toEqual([['get_activity'], ['clear_activity']])
+  })
   it('passes custom metadata explicitly without changing key targets to model IDs', async () => {
     mocked.native = true
     const bridge = await createBridge(),

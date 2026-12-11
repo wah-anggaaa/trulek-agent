@@ -8,6 +8,7 @@ permissions:
 # Cache only build inputs/outputs, never credentials, Cargo config or advisory DBs.
 env:
   CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
 concurrency:
   group: validate-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -22,6 +23,7 @@ jobs:
           node-version: '22.22.3'
           cache: npm
       - run: npm ci
+      - run: npm run test:checks
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
@@ -32,7 +34,27 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - name: Browser E2E with API-visible failure details
+        run: python scripts/ci-command.py --title "Browser E2E failure" -- node node_modules/@playwright/test/cli.js test
+      - name: Preserve browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-failure-evidence
+          path: test-results/
+          if-no-files-found: ignore
+  portable-windows:
+    name: Windows check runner and offline data recovery (not desktop smoke)
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.22.3'
+      # Standard-library tests only: no Cargo, desktop, npm install or real app data.
+      - run: node --test scripts/check.test.mjs scripts/prepare-desktop-smoke.test.mjs
+      - run: python -B -m unittest discover -s tests/backend -v
   backend-headless:
     name: Rust backend (no desktop libraries)
     strategy:
@@ -80,7 +102,8 @@ jobs:
           echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust format with API-visible failure details
+        run: python scripts/ci-command.py --title "Rust format failure" -- cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Headless tests with failure annotations
         shell: bash
         run: |
@@ -97,7 +120,7 @@ jobs:
             printf '::error title=Backend check detail::%s\n' "$details"
           fi
           exit "$result"
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
+      - run: python scripts/ci-command.py --title "Rust Clippy failure" -- cargo clippy --manifest-path src-tauri/Cargo.toml --no-default-features --all-targets --locked -- -D warnings
       - name: Verify the committed lockfile was not changed
         run: git diff --exit-code -- src-tauri/Cargo.lock
       - name: Save successful headless Cargo registry and build cache
@@ -200,7 +223,8 @@ jobs:
           echo "::notice title=CI cache state::build exact=${BUILD_HIT:-false}, restored=$restored; audit tool exact=${TOOL_HIT:-false}"
       - name: Fetch the committed dependency graph without updating it
         run: cargo fetch --manifest-path src-tauri/Cargo.toml --locked
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust format with API-visible failure details
+        run: python scripts/ci-command.py --title "Rust format failure" -- cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Headless tests with failure annotations
         shell: bash
         run: |
@@ -250,7 +274,7 @@ jobs:
             cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::tests::native_roundtrip -- --ignored --exact
             cargo test --manifest-path src-tauri/Cargo.toml --locked --lib chat::native_credentials::locked_test::native_locked_fails_closed -- --ignored --exact
           '
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
+      - run: python scripts/ci-command.py --title "Rust Clippy failure" -- cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings
       - name: Install pinned cargo-deny on exact cache miss (with diagnostics)
         if: steps.audit-tool-cache.outputs.cache-hit != 'true'
         shell: bash
