@@ -1,6 +1,6 @@
 # Rencana pengerjaan coding agent produksi
 
-Status: **tahap 2 read/approval produksi tersedia secara kode; tahap 3a proposal/review produksi dimulai. Verifikasi aplikasi terpasang/provider nyata dan Apply tetap belum selesai.**
+Status: **read/approval, proposal/review, keputusan review dan preflight produksi tersedia secara kode. Primitive staging kandidat tersedia terpisah tanpa jalur commit/IPC. Verifikasi aplikasi terpasang/provider nyata dan Apply tetap belum selesai.**
 
 Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
 
@@ -157,3 +157,20 @@ Bila platform tidak memenuhi kontrak keselamatan yang disepakati, write harus fa
 
 ✅ CI **48724717569** untuk kode **cc88164**: seluruh enam job Windows/Linux sukses,
 termasuk native tests/Clippy dan bundles. Installed/provider nyata belum diverifikasi.
+
+### Fondasi kandidat tulis (belum commit/Apply)
+
+✅ Primitive backend staging kandidat ditambahkan tanpa pemanggil runtime/IPC: snapshot
+bounded, rooted parent handle, kandidat `create_new`, write+sync, pemeriksaan drift kedua,
+dan discard/Drop cleanup best-effort. File asli tidak diganti. Tes unit/integrasi memakai
+workspace sementara dan error injection; rincian/batas ada di `read-agent-produksi.md`.
+
+Pekerjaan selanjutnya sebelum menghubungkan Apply: izin sekali pakai yang terpisah,
+kontrak commit concurrency per OS (rename biasa bukan CAS), metadata, hasil commit tidak
+pasti, recovery/crash dan cleanup yang tidak merusak file pihak lain. Tidak mengklaim
+staging sebagai atomic replacement atau sandbox terhadap concurrent directory mutator.
+
+✅ Bukti slice staging: kode **35c9151**, CI **48727660066** seluruh enam job sukses
+(termasuk Rust/native Windows/Linux, Clippy dan bundles). Lokal check:frontend lulus:
+124 Vitest, 35 Python/ACL, enam runner, format/lint/typecheck/build. Browser regression
+lulus pada job frontend CI. Safe Apply dan installed/provider smoke tetap terbuka.

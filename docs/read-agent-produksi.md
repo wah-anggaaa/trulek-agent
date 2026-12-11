@@ -121,3 +121,45 @@ substring, file hilang/biner/oversize/directory, symlink swap di Unix, dan file 
 ✅ CI **48724717569** pada commit kode **cc88164**: keenam job sukses, mencakup
 frontend, headless Rust Linux/Windows, Windows recovery runner, native tests/Clippy
 Linux/Windows, serta paket DEB/AppImage/NSIS. Ini bukan installed/provider smoke.
+
+## Fondasi penulisan — staging kandidat tanpa commit/IPC
+
+✅ `ReviewProposal::stage_candidate` menyediakan primitive backend untuk membuat kandidat
+sibling dari snapshot/usulan backend tervalidasi. **Tidak dipanggil desktop, coordinator,
+provider, atau renderer** dan tidak mengubah perilaku tombol review/preflight. Tidak ada
+IPC baru, grant Apply, rename, atau penggantian file asli.
+
+Primitive ini:
+
+- Membatasi input/hasil 16 KiB, memeriksa kembali path terlindungi serta snapshot penuh.
+- Memegang capability direktori induk yang dibuka komponen-per-komponen tanpa mengikuti
+  symlink; menolak symlink/reparse yang terdeteksi sebelum membuka komponen.
+- Membuat `.trulek-candidate-<UUID>.tmp` sibling dengan `create_new`/no-follow, tanpa
+  menimpa file yang sudah ada. Unix meminta mode `0600`; Windows mewarisi ACL parent.
+  Ini bukan jaminan kerahasiaan pada parent dengan ACL yang terlalu luas.
+- Menulis seluruh kandidat dan `sync_all` sebelum mengembalikan handle non-serializable,
+  kemudian membaca ulang snapshot untuk mendeteksi edit biasa selama staging.
+- Menghapus kandidat pada discard eksplisit (error cleanup dilaporkan), Drop, partial write,
+  kegagalan write/sync yang dikembalikan, atau unwind. Drop/cleanup pada error bersifat
+  **best-effort**; bukan jaminan penghapusan, secure erase, atau recovery setelah crash.
+
+Batas yang belum diselesaikan: file kandidat dapat tertinggal bila proses crash/abort atau
+cleanup gagal. Belum ada auto-scan/delete startup (jangan menghapus file berdasarkan pola
+nama saja). Nama acak dan handle parent bukan isolasi terhadap proses lain yang dapat
+memutasi direktori induk; snapshot check terakhir tetap bukan CAS. Metadata file asli
+belum disalin ke kandidat karena belum ada commit. Hardlink asli tetap tidak dimutasi
+oleh staging, tetapi kebijakan hardlink untuk commit belum tersedia. Flush kandidat bukan
+bukti durability penggantian target/direktori. Primitive ini **tidak boleh dihubungkan ke
+Apply produksi** sebelum izin, commit concurrency, metadata dan recovery memenuhi kontrak.
+
+✅ Pengujian ditambahkan untuk kandidat valid, discard/Drop, mode Unix, partial write dan
+error injeksi, unwind, error cleanup eksplisit, drift sebelum/selama staging, input invalid/
+oversize, hardlink tidak berubah, symlink leaf/parent Unix, serta integrasi proposal backend
+termasuk penolakan nama terlindungi. Ini bukti primitive pada direktori sementara, bukan
+bukti safe Apply, pengujian power-loss/disk-full nyata, atau aplikasi terpasang.
+
+✅ Validasi kode staging **35c9151**: lokal `check:frontend` lulus (124 Vitest,
+35 Python/ACL, enam check-runner, format/lint/typecheck/build). CI **48727660066**
+seluruh enam job sukses: frontend termasuk browser regression, Rust headless Linux/Windows,
+Windows recovery runner, serta native Linux/Windows tests/Clippy/audit dan bundles
+DEB/AppImage/NSIS. Bukan installed/provider smoke atau pembuktian commit/write produksi.

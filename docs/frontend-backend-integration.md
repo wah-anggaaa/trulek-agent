@@ -91,3 +91,11 @@ memanggil provider. Batas baca 16 KiB; backend memeriksa snapshot penuh dan kapa
 TTL/residency sesudah I/O, lalu desktop memeriksa ulang generasi aktivasi. UI menolak hasil
 lintas proposal dan tidak menampilkan sukses jika backend menolak drift. Hasil tidak disimpan
 sebagai token Apply dan tidak mengaktifkan penulisan. Tes UI/IPC injeksi bukan installed smoke.
+
+### Kandidat tulis backend — sengaja belum terhubung
+
+✅ Primitive `ReviewProposal::stage_candidate` / `workspace::staging::StagedReplacement`
+tersedia dan diuji untuk staging+discard saja. Tidak ada command/permission/bridge UI baru;
+review accepted dan preflight sukses tetap tidak memanggil primitive ini. Tidak ada metode
+commit/rename; file asli tidak diganti. Menyambungkan primitive ke UI produksi ditunda sampai
+izin Apply, commit concurrency, metadata dan recovery memenuhi kontrak keselamatan.
