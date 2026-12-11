@@ -775,7 +775,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 project &&
                 sessions.selected?.projectId === project.id &&
                 !projectContext && (
-                  <label className="composer-privacy">
+                  <label className="project-read-opt-in">
                     <input
                       type="checkbox"
                       checked={readProject === project.id}

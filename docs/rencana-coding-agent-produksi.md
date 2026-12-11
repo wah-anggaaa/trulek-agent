@@ -1,6 +1,6 @@
 # Rencana pengerjaan coding agent produksi
 
-Status: **tahap 1 dimulai — persiapan pengujian native tersedia; pengujian aplikasi terpasang belum dijalankan**.
+Status: **tahap 1 verifikasi native tetap terbuka; atas prioritas produksi pengguna, implementasi read/approval satu file dimulai secara opt-in**.
 
 Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
 
@@ -28,6 +28,19 @@ Demo/fixture tidak boleh dianggap implementasi alur tersebut. Flag demo tidak bo
 - ✅ Tujuh regression test ditambahkan (tiga startup, empat preview). Bug listing dan status preview direproduksi gagal sebelum perbaikan; test lulus setelah perbaikan.
 - ✅ `check:frontend` lokal: **102 Vitest, 32 Python, enam test runner**, format/lint/typecheck/build. Seluruh **43 browser E2E** lulus di Chromium 158.
 - ⏳ Test memakai bridge sintetis; belum merupakan bukti installed-app/IPC native atau provider nyata. Gerbang tahap 1 di bawah tetap terbuka. Tidak ada tool edit/command produksi yang diaktifkan.
+
+## Fokus produksi: read/approval satu file
+
+- ✅ Jalur kode produksi ditambahkan: opt-in per tugas, perencanaan teks provider, polling request backend, kartu disclosure, IPC keputusan main-only dan read capability untuk jawaban lanjutan. Tidak bergantung flag demo.
+- ✅ Sesi/proyek diambil backend; consent UUID cocok ticket/sesi/request, sekali pakai dan terikat generasi capability. Batas satu file/16 KiB; tanpa tulis/command, tanpa retry provider otomatis.
+- ✅ Test frontend/IPC opt-in, keputusan sekali pakai dan UI approve/deny lulus secara lokal; test SQL/ACL sumber juga lulus. Test Rust baru lulus pada kedua job backend headless Windows/Linux di run `48715858225` (commit `f16e16e`), termasuk Clippy. Native UI/provider nyata tetap belum diverifikasi.
+- ✅ Pengujian lokal terbaru: 107 Vitest, 33 Python/ACL dan enam test runner lulus. Dua browser test baru memverifikasi approve/deny melalui adapter native dengan IPC sintetis; enam test browser area homepage/read lulus setelah perbaikan selector styling.
+- ⏳ Run awal gagal pada empat assertion browser karena class status privasi lama dipakai label opt-in; label kini memiliki class sendiri tanpa melonggarkan assertion. Satu test native Linux lama juga mengandalkan close descriptor mentah; fixture kini melakukan unlock eksplisit seperti ownership produksi agar fork test paralel tidak menahan lock. Validasi ulang penuh masih diperlukan.
+- ⏳ Ini **perencanaan teks JSON terbatas**, bukan function calling native provider. Kepatuhan model, provider nyata dan aplikasi terpasang belum diverifikasi. Tahap 2 belum dinyatakan selesai seluruhnya.
+- ⏳ File yang disetujui dapat berisi rahasia meskipun namanya tidak termasuk daftar sensitif; disclosure menyebut pengiriman ke provider. Snapshot baca tidak menjadi transkrip tool persisten.
+- ⏳ Review/apply/check, command, dev server otomatis dan native tool protocols tetap pekerjaan berikutnya.
+
+Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [read agent produksi](read-agent-produksi.md).
 
 ## Daftar pekerjaan dan urutan
 

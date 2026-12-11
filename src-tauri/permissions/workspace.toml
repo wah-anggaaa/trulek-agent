@@ -12,7 +12,7 @@ commands.allow = ["create_session", "list_sessions", "list_turns"]
 
 [[permission]]
 identifier = "chat-turn-control"
-description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Explicit Send may revalidate a reviewed file in the stored session project; no generic filesystem access, arbitrary tool execution, or secret readback."
+description = "Local validated provider metadata and bounded turn ticket/poll/stop/ack. Explicit Send may revalidate a reviewed file or opt into one-file read planning with separate per-request consent in the stored session project; no generic filesystem access, arbitrary tool execution, or secret readback."
 commands.allow = ["provider_status", "set_provider_config", "clear_provider_config", "pending_turns", "start_turn", "stop_turn", "poll_turn", "acknowledge_turn"]
 
 

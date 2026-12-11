@@ -252,6 +252,100 @@ describe('workspace flow', () => {
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
     expect(api.readText).toHaveBeenCalledTimes(1)
   })
+  it.each([true, false])(
+    'routes production read consent from the UI without reading in the renderer (approve=%s)',
+    async (approve) => {
+      const api = bridge()
+      let decision: boolean | undefined
+      api.decideProjectRead = vi
+        .fn()
+        .mockImplementation(async (_ticket, _requestId, allowed: boolean) => {
+          decision = allowed
+        })
+      vi.mocked(api.providerStatus).mockResolvedValue({
+        config: { preset: 'open_ai', model: 'test-model' },
+        liveEnabled: true,
+        blocked: false,
+        closed: false,
+        pendingTickets: 0,
+        recoveredTurns: 0,
+      })
+      vi.mocked(api.listSessions).mockImplementation(async (projectId) =>
+        projectId === 'p1'
+          ? [
+              {
+                id: 'project-session',
+                title: 'Chat proyek',
+                projectId,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          : [],
+      )
+      const ticket = { sessionId: 'project-session', turnId: 'read-turn' }
+      vi.mocked(api.startTurn).mockResolvedValue(ticket)
+      vi.mocked(api.pollTurn).mockImplementation(async () =>
+        decision === undefined
+          ? {
+              events: [],
+              outcome: null,
+              readApproval: { requestId: 'read-request', projectId: 'p1', path: 'src/halo.txt' },
+            }
+          : {
+              events: [],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: ticket.turnId,
+                  sessionId: ticket.sessionId,
+                  ordinal: 1,
+                  userText: 'Jelaskan proyek',
+                  assistantText: decision ? 'Jawaban setelah persetujuan' : '',
+                  state: decision ? 'completed' : 'cancelled',
+                  errorCode: decision ? null : 'cancelled',
+                },
+              },
+            },
+      )
+      const user = userEvent.setup()
+      render(<App bridge={api} />)
+      await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+      await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+      await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
+      const optIn = screen.getByRole('checkbox', {
+        name: 'Izinkan AI meminta baca satu file proyek untuk tugas ini',
+      })
+      expect(optIn).not.toBeChecked()
+      await user.click(optIn)
+      await user.type(screen.getByRole('textbox', { name: 'Draf pesan' }), 'Jelaskan proyek')
+      await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+      const approval = await screen.findByRole('group', { name: 'Persetujuan baca file proyek' })
+      expect(approval).toHaveTextContent('src/halo.txt')
+      expect(approval).toHaveTextContent('mengirim isinya ke provider')
+      expect(api.decideProjectRead).not.toHaveBeenCalled()
+      expect(api.readText).not.toHaveBeenCalled()
+      expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
+        'project-session',
+        'Jelaskan proyek',
+        undefined,
+        true,
+      )
+      await user.click(
+        within(approval).getByRole('button', {
+          name: approve ? 'Baca dan kirim ke provider' : 'Tolak baca',
+        }),
+      )
+      expect(api.decideProjectRead).toHaveBeenCalledExactlyOnceWith(ticket, 'read-request', approve)
+      await waitFor(() => expect(api.acknowledgeTurn).toHaveBeenCalledWith(ticket))
+      expect(
+        screen.queryByRole('group', { name: 'Persetujuan baca file proyek' }),
+      ).not.toBeInTheDocument()
+      expect(optIn).not.toBeChecked()
+      expect(api.readText).not.toHaveBeenCalled()
+    },
+  )
   it('runs the opt-in mock from the sample folder to an explicitly simulated reply', async () => {
     const user = userEvent.setup()
     render(<App bridge={createPreviewBridge(true)} />)

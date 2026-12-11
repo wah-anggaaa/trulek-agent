@@ -2141,6 +2141,10 @@ fn owned_runtime_lock_precedes_database_creation_and_never_truncates_sidecar() {
     file.try_lock().unwrap();
     owned_busy(&path);
     assert!(!path.exists());
+    // Parallel native tests may fork while this descriptor is open. Explicit
+    // unlock matches OwnershipLock; close alone can leave an inherited OFD
+    // holding the test lock until the child execs/exits.
+    file.unlock().unwrap();
     drop(file);
     drop(ChatRuntime::open_owned(&path).unwrap());
     assert_eq!(

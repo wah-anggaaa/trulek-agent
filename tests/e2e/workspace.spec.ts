@@ -1903,3 +1903,144 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
   await expect(page.locator('.code-content')).toContainText('# Loka\n')
 })
+
+// Real renderer/native adapter, synthetic IPC only: NOT a provider or OS read.
+for (const approve of [true, false]) {
+  test(`production read consent stays opt-in and ticket-bound (approve=${approve})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const project = { id: 'read-project', name: 'Read project', path: '/synthetic/read-project' }
+      const ticket = { sessionId: 'read-session', turnId: 'read-turn' }
+      const state = {
+        started: false,
+        active: false,
+        acknowledged: false,
+        decision: null as boolean | null,
+        starts: [] as Record<string, unknown>[],
+        decisions: [] as Record<string, unknown>[],
+        reads: 0,
+      }
+      Reflect.set(window, 'readConsentContract', state)
+      Reflect.set(window, 'isTauri', true)
+      Reflect.set(window, '__TAURI_INTERNALS__', {
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          switch (command) {
+            case 'snapshot':
+              return { locale: 'en', projects: [project], lastProjectId: project.id }
+            case 'activate_recent':
+              return project
+            case 'list_directory':
+              return { entries: [], truncated: false, skippedEntries: 0 }
+            case 'read_text':
+              state.reads++
+              throw { code: 'permission_denied' }
+            case 'provider_status':
+              return {
+                config: { preset: 'open_ai', model: 'synthetic' },
+                liveEnabled: true,
+                blocked: false,
+                closed: false,
+                recoveredTurns: 0,
+                pendingTickets: state.active ? 1 : 0,
+              }
+            case 'pending_turns':
+              return state.active ? [ticket] : []
+            case 'list_sessions':
+              return args.projectId === project.id
+                ? [
+                    {
+                      id: ticket.sessionId,
+                      projectId: project.id,
+                      title: 'Read consent session',
+                      locale: 'en',
+                      backend: 'text',
+                      accessMode: 'read_only',
+                    },
+                  ]
+                : []
+            case 'list_turns':
+              return []
+            case 'start_turn':
+              state.started = true
+              state.active = true
+              state.starts.push(args)
+              return ticket
+            case 'poll_turn':
+              return state.decision === null
+                ? {
+                    events: [],
+                    outcome: null,
+                    readApproval: {
+                      requestId: 'read-request',
+                      projectId: project.id,
+                      path: 'README.md',
+                    },
+                  }
+                : {
+                    events: [],
+                    outcome: {
+                      status: 'finished',
+                      turn: {
+                        id: ticket.turnId,
+                        sessionId: ticket.sessionId,
+                        ordinal: 1,
+                        userText: 'Explain README.md',
+                        assistantText: state.decision ? 'Synthetic answer after consent' : '',
+                        state: state.decision ? 'completed' : 'cancelled',
+                        errorCode: state.decision ? null : 'cancelled',
+                      },
+                    },
+                  }
+            case 'decide_project_read':
+              state.decisions.push(args)
+              state.decision = args.approve === true
+              return
+            case 'acknowledge_turn':
+              state.acknowledged = true
+              state.active = false
+              return
+            case 'stop_turn':
+              state.decision = false
+              return true
+            default:
+              throw { code: 'unavailable' }
+          }
+        },
+      })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('button', { name: 'Read consent session', exact: true }).click()
+    const optIn = page.getByRole('checkbox', {
+      name: 'Allow AI to request one project file for this task',
+    })
+    await expect(optIn).not.toBeChecked()
+    await optIn.check()
+    await page.getByRole('textbox', { name: 'Message draft' }).fill('Explain README.md')
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const approval = page.getByRole('group', { name: 'Project file read approval' })
+    await expect(approval).toContainText('README.md')
+    await expect(approval).toContainText('Not read yet')
+    await expect(approval).toContainText('configured provider')
+    expect(await page.evaluate(() => Reflect.get(window, 'readConsentContract').decisions)).toEqual(
+      [],
+    )
+    await approval
+      .getByRole('button', { name: approve ? 'Read and send to provider' : 'Deny read' })
+      .click()
+    await expect(approval).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, 'readConsentContract').acknowledged))
+      .toBe(true)
+    await expect(optIn).not.toBeChecked()
+    const state = await page.evaluate(() => Reflect.get(window, 'readConsentContract'))
+    expect(state.reads).toBe(0)
+    expect(state.starts).toEqual([
+      { sessionId: 'read-session', text: 'Explain README.md', requestProjectRead: true },
+    ])
+    expect(state.decisions).toEqual([
+      { sessionId: 'read-session', turnId: 'read-turn', requestId: 'read-request', approve },
+    ])
+  })
+}
