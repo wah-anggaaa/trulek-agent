@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 permissions:
   contents: read
 # Cache only build inputs/outputs, never credentials, Cargo config or advisory DBs.
@@ -365,3 +366,54 @@ jobs:
             src-tauri/target/release/build
             src-tauri/target/release/deps
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+  publish-prerelease:
+    name: Publish experimental GitHub pre-release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [frontend, portable-windows, backend-headless, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Confirm release tag matches package version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${RELEASE_TAG#v}" != "$version" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match package version $version"
+            exit 1
+          fi
+      - name: Download Windows and Linux installers from this workflow run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-audit-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish experimental pre-release with installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -d '' assets < <(find release-assets -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print0 | sort -z)
+          if [ "${#assets[@]}" -ne 3 ]; then
+            echo "::error::Expected Windows NSIS, Linux DEB, and Linux AppImage assets; found ${#assets[@]}"
+            printf '%s\n' "${assets[@]}"
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          ## Experimental alpha — install and use at your own risk
+
+          These Windows and Linux packages are built and tested by CI. They have **not** passed a manual installed-app smoke test, and this release does not certify compatibility on Windows 10 or Windows 11. `windows-2022` identifies the GitHub Actions build runner only.
+
+          The one-file Apply feature is experimental. Known gaps include races with external processes, crash recovery, and Linux metadata handling. Back up important work and review proposed changes before applying them.
+
+          This pre-release is for evaluation, not a claim of production readiness.
+          NOTES
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --title "TRULEK $RELEASE_TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --prerelease
