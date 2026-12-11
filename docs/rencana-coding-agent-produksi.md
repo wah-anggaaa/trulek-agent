@@ -1,6 +1,6 @@
 # Rencana pengerjaan coding agent produksi
 
-Status: **read/approval, proposal/review, keputusan review dan preflight produksi tersedia secara kode. Primitive staging kandidat tersedia terpisah tanpa jalur commit/IPC. Verifikasi aplikasi terpasang/provider nyata dan Apply tetap belum selesai.**
+Status: **alur Apply satu-file kini terhubung di native UI/IPC untuk Windows dan Linux: review → preflight → request izin → konfirmasi kedua → bounded worker. Rilis umum tetap diblokir oleh race parent/external writer, ACL/xattr Unix, recovery crash/uncertain response dan installed smoke.**
 
 Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
 
@@ -44,14 +44,14 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 
 ## Posisi tahap saat ini
 
-| Tahap                    | Status aktual                                                                                                                                                                            |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — verifikasi koneksi   | Persiapan dan perbaikan frontend selesai pada lingkupnya; smoke aplikasi terpasang tetap terbuka.                                                                                        |
-| 2 — read/approval        | Implementasi produksi opt-in tersedia. Test Rust/Clippy Windows/Linux dan frontend pada CI terdahulu lulus; provider nyata/function calling native belum diverifikasi/diimplementasikan. |
-| 3 — review/Apply         | **3a review-only kini diimplementasikan.** Backend memvalidasi proposal terhadap snapshot dan menampilkan perbandingan nyata. Apply belum tersedia.                                      |
-| 4 — Check/command        | Belum diimplementasikan secara produksi.                                                                                                                                                 |
-| 5 — dev-server lifecycle | Belum diimplementasikan; preview manual yang ada bukan lifecycle otomatis.                                                                                                               |
-| 6 — end-to-end terpasang | Belum dijalankan.                                                                                                                                                                        |
+| Tahap                    | Status aktual                                                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — verifikasi koneksi   | Persiapan dan perbaikan frontend selesai pada lingkupnya; smoke aplikasi terpasang tetap terbuka.                                                                                                             |
+| 2 — read/approval        | Implementasi produksi opt-in tersedia. Test Rust/Clippy Windows/Linux dan frontend pada CI terdahulu lulus; provider nyata/function calling native belum diverifikasi/diimplementasikan.                      |
+| 3 — review/Apply         | **Review dan Apply satu-file tersedia sebagai slice eksperimental.** Apply memiliki dua konfirmasi dan jalur native Windows/Linux; race, recovery, metadata dan installed smoke masih menghalangi rilis umum. |
+| 4 — Check/command        | Belum diimplementasikan secara produksi.                                                                                                                                                                      |
+| 5 — dev-server lifecycle | Belum diimplementasikan; preview manual yang ada bukan lifecycle otomatis.                                                                                                                                    |
+| 6 — end-to-end terpasang | Belum dijalankan.                                                                                                                                                                                             |
 
 ### Tahap 3a — proposal/review produksi (tanpa tulis)
 
@@ -61,7 +61,7 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 - ✅ Disclosure menyatakan perbandingan/asli tersimpan dalam history lokal dan tidak memberi izin Apply/command. Output menyatakan file tidak diubah.
 - ✅ Lokal `check:frontend`: **109 Vitest, 33 Python, enam test runner**, format/lint/typecheck/build. Seluruh **46 browser E2E** lokal lulus, termasuk tiga kasus read/approval/review melalui IPC sintetis.
 - ✅ Tiga test Rust review baru lulus pada job backend Windows/Linux di run `48719020204`, commit `17f3c2c`, bersama Clippy. Cakupan: proposal valid tanpa tulis, output invalid/drift/overflow tanpa tulis, serta larangan sukses review tanpa file disetujui. Seluruh enam job run tersebut lulus: frontend, kedua backend Rust, Windows portable, serta native Windows/Linux (test, Clippy, audit dan paket NSIS/DEB/AppImage). Ini bukan smoke aplikasi terpasang/provider nyata.
-- ⏳ Apply memerlukan proposal backend beridentitas/terikat snapshot, penyimpanan yang sesuai lifecycle, consent terpisah dan penulisan aman lintas OS. Teks review di history **tidak dapat dipakai sebagai token Apply**. Tidak ada file proyek yang ditulis oleh fitur ini.
+- ✅ Apply eksperimental kini menggunakan proposal/cache backend, consent terpisah dan executor lintas Windows/Linux; teks review di history **tidak dapat dipakai sebagai token**. Batas keselamatan/recovery dan rilis umum belum selesai (lihat slice Apply di bawah).
 
 ## Daftar pekerjaan dan urutan
 
@@ -158,18 +158,18 @@ Bila platform tidak memenuhi kontrak keselamatan yang disepakati, write harus fa
 ✅ CI **48724717569** untuk kode **cc88164**: seluruh enam job Windows/Linux sukses,
 termasuk native tests/Clippy dan bundles. Installed/provider nyata belum diverifikasi.
 
-### Fondasi kandidat tulis (belum commit/Apply)
+### Apply satu-file — fitur terhubung, eksperimen native
 
-✅ Primitive backend staging kandidat ditambahkan tanpa pemanggil runtime/IPC: snapshot
-bounded, rooted parent handle, kandidat `create_new`, write+sync, pemeriksaan drift kedua,
-dan discard/Drop cleanup best-effort. Primitive `publish` internal menutup handle lalu rename
-sibling setelah re-read snapshot; belum digunakan runtime. Tes unit/integrasi memakai
-workspace sementara dan error injection; rincian/batas ada di `read-agent-produksi.md`.
+✅ Jalur review accepted → preflight → izin Apply sekali → konfirmasi eksplisit kedua
+terhubung melalui permission main-only, worker bounded, token backend non-serializable,
+root-generation/shutdown fence, dan publish sibling satu file. UI tidak mengirim path atau
+replacement bytes. Windows memakai `ReplaceFileW`; Linux memakai rename sibling dan
+mengembalikan permission mode biasa. Regression UI/IPC/backend/native CI ditambahkan.
 
-Pekerjaan selanjutnya sebelum menghubungkan Apply: kontrak concurrency lintas proses
-(rename biasa bukan CAS), preservasi metadata/ACL, hasil commit tidak pasti, journal/recovery
-crash dan cleanup yang tidak merusak file pihak lain. Jangan mengklaim primitive publish
-sebagai safe Apply atau crash-durable transaction.
+Sebelum general release: hilangkan/reduksi race path terhadap proses eksternal, preservasi
+ACL/xattr/metadata Linux, durable journal/recovery serta readback hasil tidak pasti, uji
+installer/ACL nyata pada Windows dan Linux. Jika jawaban Apply hilang, UI meminta inspeksi
+manual dan tidak mengirim ulang. Lihat batas rinci pada `read-agent-produksi.md`.
 
 ✅ Bukti slice staging: kode **35c9151**, CI **48727660066** seluruh enam job sukses
 (termasuk Rust/native Windows/Linux, Clippy dan bundles). Lokal check:frontend lulus:
@@ -183,7 +183,7 @@ per proposal, TTL maksimal 60 detik dibatasi TTL proposal, keputusan sekali, roo
 binding, dan capability non-Clone/non-Serialize yang dikonsumsi sebelum staging. Eviction/
 drop cache mencabut capability detached; error/drift/expiry tidak mengizinkan reissue.
 
-Belum ada IPC/UI/executor yang memakainya. Primitive rename internal belum menjadi commit
-executor produksi. Integrasi shutdown/aktivasi, metadata/ACL, hasil tidak pasti dan recovery
-masih wajib diselesaikan sebelum executor commit.
-Safe Apply tetap belum selesai dan slice ini tidak mengubah status tersebut.
+UI/IPC kini memakainya untuk Apply satu file pada Windows/Linux. Integrasi utama tersedia,
+tetapi parent-path/external-writer race, metadata Unix ACL/xattr, hasil tidak pasti dan
+recovery crash masih menghalangi klaim safe/general-release Apply. Installed smoke tetap
+belum dilakukan.

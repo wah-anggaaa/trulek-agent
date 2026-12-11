@@ -247,7 +247,7 @@ impl ReviewStore {
         let slot = entry
             .apply
             .as_mut()
-            .filter(|slot| slot.request.request_id == request.request_id)
+            .filter(|slot| &slot.request == request)
             .ok_or_else(|| AppError::new("not_found"))?;
         if now >= slot.expires {
             return Err(AppError::new("not_found"));

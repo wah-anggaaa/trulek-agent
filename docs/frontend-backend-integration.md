@@ -40,7 +40,7 @@ Jalur native kini menghubungkan opsi per-tugas → `start_turn(requestProjectRea
 
 ## Proposal/review produksi — tahap 3a, tanpa Apply
 
-Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvalidasi JSON literal `before`/`after` model melalui `ReviewProposal` dan menolak drift file sebelum membentuk perbandingan asli/usulan. Jawaban disimpan sebagai teks history, **bukan token Apply**. Tidak ada write/command IPC baru; Apply belum tersedia. Lihat [batas review-only](read-agent-produksi.md#proposal-perubahan-produksi--tahap-3a-review-only).
+Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvalidasi JSON literal `before`/`after` model melalui `ReviewProposal` dan menolak drift file sebelum membentuk perbandingan asli/usulan. Jawaban history tetap **bukan token Apply**. Apply memakai request dan token sekali pakai backend terpisah; tidak menggunakan patch/history renderer. Lihat [batas Apply](read-agent-produksi.md#proposal-perubahan-produksi--tahap-3a-review-only).
 
 ## Matriks koneksi lainnya
 
@@ -94,17 +94,17 @@ sebagai token Apply dan tidak mengaktifkan penulisan. Tes UI/IPC injeksi bukan i
 
 ### Kandidat tulis backend — sengaja belum terhubung
 
-✅ Primitive `ReviewProposal::stage_candidate` / `workspace::staging::StagedReplacement`
-tersedia untuk stage/discard dan sibling rename internal `publish`. Tidak ada command/
-permission/bridge UI baru; review accepted, preflight, dan AuthorizedCandidate tetap tidak
-memanggil publish. File target hanya dapat diganti lewat API backend ini, yang belum punya
-kontrak CAS lintas proses, crash durability, hasil tidak pasti, preservasi metadata/ACL atau
-recovery. Menyambungkan ke UI produksi tetap dilarang sampai kontrak tersebut terpenuhi.
+### Apply satu-file — terhubung, belum general-release-ready
 
-### Izin Apply internal — belum menjadi kontrak frontend
+✅ UI native mewajibkan review accepted, preflight, request izin, lalu konfirmasi Apply kedua.
+Backend membatasi izin satu kali/TTL, memvalidasi seluruh metadata request dengan ticket,
+memakai snapshot/path proposal dari cache backend, dan mengerjakan I/O di bounded worker.
+Activation generation dan shutdown dicek tanpa memegang Service lock saat I/O.
 
-✅ Lifecycle request/decision Apply terpisah tersedia pada ReviewStore dan menghasilkan
-AuthorizedCandidate sekali pakai, dengan TTL pendek dan revocation saat cache evicted/drop.
-Tidak ada bridge/command/permission baru atau pemanggil coordinator/UI/provider. Kartu
-accepted/preflight tidak meminta izin ini dan tetap read-only. Integrasi consent UI ditunda
-sampai executor commit aman tersedia; belum ada penulisan target atau klaim safe Apply.
+✅ Windows menggunakan `ReplaceFileW`; Linux memakai sibling rename dan mempertahankan mode
+permission biasa. Test UI/IPC menguji consent terpisah dan tidak replay saat hasil tidak pasti.
+Remote preview tidak memiliki permission Apply.
+
+Batas belum tuntas: external-process/parent-path race, ACL/xattr Unix, hasil post-rename yang
+hilang, directory durability/crash journal dan installed smoke. Fitur memerlukan inspeksi
+manual bila balasan Apply hilang; jangan retry. Tidak diklaim safe Apply menyeluruh atau rilis.

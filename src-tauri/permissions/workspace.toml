@@ -51,3 +51,9 @@ commands.allow = ["get_change_review", "decide_change_review"]
 identifier = "change-preflight"
 description = "Explicit bounded re-read of an accepted backend proposal to detect snapshot drift. Not Apply or write authorization."
 commands.allow = ["preflight_change_review"]
+
+
+[[permission]]
+identifier = "change-apply"
+description = "Two-step, one-shot Apply for a backend-stored accepted proposal; no renderer path/content authority, command execution, or remote preview capability."
+commands.allow = ["request_change_apply", "decide_change_apply"]

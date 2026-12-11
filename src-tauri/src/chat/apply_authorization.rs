@@ -1,11 +1,11 @@
-//! Backend-only authorization lifecycle. Deliberately no IPC or commit/rename.
-//! Review acceptance and preflight results cannot construct this capability.
+//! Backend-only one-shot authorization lifecycle for one accepted proposal.
+//! Review acceptance/preflight alone cannot construct write authority.
 use super::{review_store::Roots, workspace_tool::ReviewProposal};
 use crate::{
     error::{AppError, Result},
     workspace::staging::StagedReplacement,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -14,8 +14,8 @@ use std::{
     time::Instant,
 };
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplyRequest {
     pub request_id: String,
     pub proposal_id: String,
@@ -23,6 +23,17 @@ pub struct ApplyRequest {
     pub turn_id: String,
     pub project_id: String,
     pub path: String,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyResult {
+    pub request_id: String,
+    pub proposal_id: String,
+    pub session_id: String,
+    pub turn_id: String,
+    pub project_id: String,
+    pub path: String,
+    pub applied: bool,
 }
 
 /// Owned solely by a resident proposal. Eviction/expiry/drop revokes detached
@@ -44,9 +55,9 @@ pub(crate) struct ApplySlot {
     pub(crate) decided: bool,
 }
 
-/// Non-clonable, non-serializable, in-memory, one-shot staging permission.
-/// No constructor accepts renderer/history bytes. There is NO commit method.
-/// Dropping without use burns the decision; errors must not mint a replacement.
+/// Non-clonable, non-serializable, in-memory, one-shot Apply permission.
+/// No constructor accepts renderer/history bytes. Dropping without use burns
+/// the decision; errors must not mint a replacement.
 pub struct AuthorizedCandidate {
     roots: Roots,
     project_id: String,
@@ -81,10 +92,28 @@ impl AuthorizedCandidate {
     }
     /// Consumes self BEFORE any filesystem operation, including failure. Must
     /// run on a bounded filesystem worker without cache/Service locks.
-    /// The host still needs activation/shutdown revalidation after this call;
-    /// the primitive is intentionally not connected to a desktop executor.
+    /// Candidate staging stays read-only with respect to the original file.
     pub fn stage(self, roots: &Roots) -> Result<StagedReplacement> {
         self.stage_at(roots, Instant::now(), Instant::now)
+    }
+
+    /// Consumes the authorization, stages the backend snapshot, then checks
+    /// proposal residency/root/TTL and host activation immediately before publish.
+    pub fn apply_guarded(
+        self,
+        roots: &Roots,
+        before_publish: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        self.check(roots, Instant::now())?;
+        let workspace = roots
+            .get(&self.project_id)
+            .ok_or_else(|| AppError::new("outside_workspace"))?;
+        let candidate = self.proposal.stage_candidate(workspace)?;
+        self.check(roots, Instant::now())?;
+        candidate.publish_guarded(|| {
+            self.check(roots, Instant::now())?;
+            before_publish()
+        })
     }
     fn stage_at(
         self,
@@ -132,13 +161,15 @@ mod tests {
     fn approval_is_separate_scoped_once_only_and_stages_without_commit() {
         let (temp, roots, mut store, id, now) = fixture();
         let request = store.request_apply("s", "t", &id, &roots, now).unwrap();
-        for field in ["session", "turn", "proposal", "request"] {
+        for field in ["session", "turn", "proposal", "request", "project", "path"] {
             let mut invalid = request.clone();
             match field {
                 "session" => invalid.session_id = "wrong".into(),
                 "turn" => invalid.turn_id = "wrong".into(),
                 "proposal" => invalid.proposal_id = "wrong".into(),
-                _ => invalid.request_id = "wrong".into(),
+                "request" => invalid.request_id = "wrong".into(),
+                "project" => invalid.project_id = "wrong".into(),
+                _ => invalid.path = "wrong".into(),
             }
             assert!(store.decide_apply(&invalid, true, &roots, now).is_err());
         }
@@ -155,6 +186,44 @@ mod tests {
         );
         candidate.discard().unwrap();
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
+    #[test]
+    fn authorized_apply_publishes_only_after_host_guard_and_burns_permission() {
+        let (temp, roots, mut store, id, now) = fixture();
+        let request = store.request_apply("s", "t", &id, &roots, now).unwrap();
+        let permit = store
+            .decide_apply(&request, true, &roots, now)
+            .unwrap()
+            .unwrap();
+        permit.apply_guarded(&roots, || Ok(())).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("a.txt")).unwrap(),
+            "new\n"
+        );
+        assert!(store.request_apply("s", "t", &id, &roots, now).is_err());
+    }
+    #[test]
+    fn rejected_host_guard_discards_candidate_before_publish() {
+        let (temp, roots, mut store, id, now) = fixture();
+        let request = store.request_apply("s", "t", &id, &roots, now).unwrap();
+        let permit = store
+            .decide_apply(&request, true, &roots, now)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            permit
+                .apply_guarded(&roots, || Err(AppError::new("outside_workspace")))
+                .err()
+                .unwrap()
+                .code,
+            "outside_workspace"
+        );
+        assert_eq!(
+            std::fs::read_to_string(temp.path().join("a.txt")).unwrap(),
+            "old\n"
+        );
+        assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
+        assert!(store.request_apply("s", "t", &id, &roots, now).is_err());
     }
     #[test]
     fn errors_drift_and_root_changes_burn_permission_without_reissue() {

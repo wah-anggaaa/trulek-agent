@@ -107,6 +107,24 @@ describe('IPC adapter contract (not native integration)', () => {
       ['decide_change_review', { ...ticket, proposalId: 'proposal-1', accept: true }],
     ])
   })
+  it('uses a server-issued one-shot Apply request and never sends replacement bytes', async () => {
+    mocked.native = true
+    const api = await createBridge()
+    const request = {
+      requestId: 'r-1',
+      proposalId: 'proposal-1',
+      sessionId: 's1',
+      turnId: 't1',
+      projectId: 'p1',
+      path: 'src/App.tsx',
+    }
+    await api.requestChangeApply!({ sessionId: 's1', turnId: 't1' }, 'proposal-1')
+    await api.decideChangeApply!(request, true)
+    expect(mocked.invoke.mock.calls).toEqual([
+      ['request_change_apply', { sessionId: 's1', turnId: 't1', proposalId: 'proposal-1' }],
+      ['decide_change_apply', { request, approve: true }],
+    ])
+  })
   it('preserves directory truncation and skipped-entry metadata', async () => {
     mocked.native = true
     const listing = { entries: [], truncated: true, skippedEntries: 3 }
