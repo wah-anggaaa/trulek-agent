@@ -1,6 +1,6 @@
 # Rencana pengerjaan coding agent produksi
 
-Status: **tahap 1 verifikasi native tetap terbuka; atas prioritas produksi pengguna, implementasi read/approval satu file dimulai secara opt-in**.
+Status: **tahap 2 read/approval produksi tersedia secara kode; tahap 3a proposal/review produksi dimulai. Verifikasi aplikasi terpasang/provider nyata dan Apply tetap belum selesai.**
 
 Catatan ini menindaklanjuti permintaan pengguna untuk mencatat fitur yang belum berfungsi penuh atau belum terhubung ke backend produksi. CI hijau tidak berarti seluruh fitur coding agent sudah selesai. Setiap pekerjaan hanya ditandai selesai ✅ setelah lingkup dan bukti pengujiannya jelas.
 
@@ -41,6 +41,27 @@ Demo/fixture tidak boleh dianggap implementasi alur tersebut. Flag demo tidak bo
 - ⏳ Review/apply/check, command, dev server otomatis dan native tool protocols tetap pekerjaan berikutnya.
 
 Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [read agent produksi](read-agent-produksi.md).
+
+## Posisi tahap saat ini
+
+| Tahap                    | Status aktual                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — verifikasi koneksi   | Persiapan dan perbaikan frontend selesai pada lingkupnya; smoke aplikasi terpasang tetap terbuka.                                                                                        |
+| 2 — read/approval        | Implementasi produksi opt-in tersedia. Test Rust/Clippy Windows/Linux dan frontend pada CI terdahulu lulus; provider nyata/function calling native belum diverifikasi/diimplementasikan. |
+| 3 — review/Apply         | **3a review-only kini diimplementasikan.** Backend memvalidasi proposal terhadap snapshot dan menampilkan perbandingan nyata. Apply belum tersedia.                                      |
+| 4 — Check/command        | Belum diimplementasikan secara produksi.                                                                                                                                                 |
+| 5 — dev-server lifecycle | Belum diimplementasikan; preview manual yang ada bukan lifecycle otomatis.                                                                                                               |
+| 6 — end-to-end terpasang | Belum dijalankan.                                                                                                                                                                        |
+
+### Tahap 3a — proposal/review produksi (tanpa tulis)
+
+- ✅ Opsi review per tugas ditambahkan; membutuhkan opsi read dan persetujuan file dari backend. Opsi baca biasa tetap bekerja tanpa mode review.
+- ✅ Respons model dibatasi JSON `before`/`after` 8 KiB, tanpa path/root tambahan. Backend memakai `ReviewProposal`, memastikan literal cocok unik, perubahan valid dan hasil maksimal 16 KiB.
+- ✅ File yang disetujui dibaca ulang untuk menolak drift selama model menyusun proposal. Perbandingan dibuat backend dari snapshot asli dan hasil terhitung, bukan patch renderer/model yang dieksekusi.
+- ✅ Disclosure menyatakan perbandingan/asli tersimpan dalam history lokal dan tidak memberi izin Apply/command. Output menyatakan file tidak diubah.
+- ✅ Lokal `check:frontend`: **109 Vitest, 33 Python, enam test runner**, format/lint/typecheck/build. Seluruh **46 browser E2E** lokal lulus, termasuk tiga kasus read/approval/review melalui IPC sintetis.
+- ✅ Tiga test Rust review baru lulus pada job backend Windows/Linux di run `48719020204`, commit `17f3c2c`, bersama Clippy. Cakupan: proposal valid tanpa tulis, output invalid/drift/overflow tanpa tulis, serta larangan sukses review tanpa file disetujui. Seluruh enam job run tersebut lulus: frontend, kedua backend Rust, Windows portable, serta native Windows/Linux (test, Clippy, audit dan paket NSIS/DEB/AppImage). Ini bukan smoke aplikasi terpasang/provider nyata.
+- ⏳ Apply memerlukan proposal backend beridentitas/terikat snapshot, penyimpanan yang sesuai lifecycle, consent terpisah dan penulisan aman lintas OS. Teks review di history **tidak dapat dipakai sebagai token Apply**. Tidak ada file proyek yang ditulis oleh fitur ini.
 
 ## Daftar pekerjaan dan urutan
 
@@ -99,6 +120,6 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 
 ✅ Daftar pekerjaan, urutan, batas keamanan dan kriteria selesai telah dicatat.
 
-⏳ Seluruh checkbox native di atas tetap terbuka. Persiapan fixture bukan eksekusi smoke. Berikutnya jalankan checklist pada paket terpasang, perbaiki kegagalan nyata yang ditemukan, lalu integrasikan read/approval sebelum edit dan command.
+⏳ Checkbox native dan gerbang end-to-end tetap terbuka. Sambil mengumpulkan bukti paket/provider nyata, fokus kode berikutnya adalah lifecycle proposal backend dan desain Apply aman; command/dev-server otomatis tidak boleh dianggap selesai atau diaktifkan melalui flag demo.
 
 Referensi: [matriks integrasi](frontend-backend-integration.md), [rencana peningkatan fondasi](rencana-peningkatan.md), [gerbang smoke desktop](desktop-smoke.md).

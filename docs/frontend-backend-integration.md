@@ -38,6 +38,10 @@ Tujuh regression test baru lulus; total lokal **102 Vitest, 32 Python, enam test
 
 Jalur native kini menghubungkan opsi per-tugas → `start_turn(requestProjectRead)` → coordinator → perencanaan teks provider → `ReadTool` → kartu approval dari polling → `decide_project_read` main-only → pembacaan capability → request lanjutan untuk jawaban. Ini bukan fixture dan bukan function calling native provider. Maksimum satu file/16 KiB, dengan UUID consent sekali pakai, kecocokan ticket/session dan revalidasi generasi proyek. Default chat tetap text-only. Verifikasi Rust/provider nyata belum boleh diasumsikan dari implementasi; lihat [cara pakai dan batas](read-agent-produksi.md).
 
+## Proposal/review produksi — tahap 3a, tanpa Apply
+
+Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvalidasi JSON literal `before`/`after` model melalui `ReviewProposal` dan menolak drift file sebelum membentuk perbandingan asli/usulan. Jawaban disimpan sebagai teks history, **bukan token Apply**. Tidak ada write/command IPC baru; Apply belum tersedia. Lihat [batas review-only](read-agent-produksi.md#proposal-perubahan-produksi--tahap-3a-review-only).
+
 ## Matriks koneksi lainnya
 
 | Area                           | Koneksi kode                                        | Verifikasi/batas                                                  |
@@ -51,6 +55,7 @@ Jalur native kini menghubungkan opsi per-tugas → `start_turn(requestProjectRea
 | Preview aplikasi               | Membuka jendela preview tanpa main IPC              | Dev server masih dijalankan sendiri melalui terminal              |
 | Static HTML preview            | Render scriptless sandboxed lokal                   | Sengaja bukan browser aplikasi penuh; aset relatif belum dimuat   |
 | Activity                       | ✅ UI → IPC → backend-recorded SQLite               | Native end-to-end masih tertunda                                  |
+| Review perubahan produksi      | Opt-in, backend memvalidasi snapshot/proposal       | Review-only; tidak menulis file atau menyediakan Apply            |
 | Demo read approval/apply/check | Hanya fixture                                       | **Belum terhubung ke operasi produksi**                           |
 | Tool model baca/tulis/command  | Read satu file opt-in; tulis/command belum produksi | Perencanaan teks, bukan function calling native provider          |
 | Lifecycle dev server otomatis  | Belum terimplementasi                               | Tidak ada deteksi/eksekusi script proyek otomatis                 |

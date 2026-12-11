@@ -38,3 +38,17 @@ Prompt gabungan tetap dibatasi 65.536 byte, termasuk instruksi dan JSON file; in
 Test Rust menggunakan workspace dan SQLite sementara dengan provider sintetis: consent sekali pakai, request/turn/session cocok, capability berubah, deny/Stop, pembersihan pending, path sensitif/traversal, pembatasan respons, jawaban tanpa read dan aliran bytes ke follow-up. Test frontend memakai IPC sintetis untuk opt-in, disclosure, approve/deny dan penolakan respons usang; test ACL sumber bukan pengganti WebView terpasang.
 
 Lihat hasil aktual di [rencana produksi](rencana-coding-agent-produksi.md). Smoke aplikasi terpasang serta provider/key nyata tetap diperlukan. Jangan menandai seluruh coding agent atau tool provider native selesai berdasarkan implementasi ini.
+
+## Proposal perubahan produksi — tahap 3a (review-only)
+
+Setelah mencentang opsi read, tersedia opsi kedua **Minta usulan perubahan untuk review saja — tidak menulis file**. Keduanya default mati dan kembali mati setelah percobaan Send. Persetujuan baca tetap diwajibkan; kartu approval dari backend juga memperingatkan bahwa salinan asli dan usulan akan tersimpan sebagai teks di riwayat lokal.
+
+Jalur native menggunakan `start_turn(requestProjectRead=true, requestChangeReview=true)`. Flag review tanpa read ditolak; tidak dapat digabung dengan lampiran file proyek yang sudah direview lewat jalur Send lama. Sesi/proyek/capability dan consent yang sama tetap berlaku. Tidak ada command IPC tulis baru.
+
+Sesudah read disetujui, respons kedua model harus berupa JSON dengan tepat `before` dan `after`, maksimum 8.192 byte. `before` wajib nonkosong, cocok persis dan hanya muncul satu kali pada snapshot asli; `after` wajib berbeda dan lolos batas karakter/ukuran. Model tidak boleh memilih path/root atau menambahkan field lain. Respons biasa/markdown yang tidak mengikuti format menghasilkan kegagalan aman, bukan klaim proposal sukses.
+
+Backend membangun hasil perubahan dalam memori, membaca ulang **file yang sama** (tetap maksimum 16 KiB), lalu menolak hasil bila snapshot berubah selama model membuat proposal. Tidak ada read file lain. Setelah validasi, backend menghasilkan perbandingan seluruh file berprefiks `-` untuk asli dan `+` untuk usulan, disertai path JSON-quoted, penanda newline akhir, dan label **Tidak ada file yang diubah**. Ini perbandingan review, **bukan patch Git/unified diff yang siap dieksekusi**. UI menampilkannya sebagai jawaban turn biasa; tidak mempercayai patch/path yang diberikan model dan tidak menulis file.
+
+Respons proposal dibuffer sebelum ditampilkan; JSON mentah tidak dialirkan sebagai proposal parsial. Histori menyimpan teks perbandingan seperti jawaban chat lain, termasuk salinan isi file asli. Snapshot/generasi dapat berubah setelah pemeriksaan: hasil ini hanya bukti review atas snapshot saat itu, bukan jaminan file masih identik selamanya.
+
+**Apply belum tersedia.** Objek proposal backend bersifat sementara selama pembentukan jawaban; teks dalam history bukan token persetujuan, bukan proposal backend yang dapat diajukan kembali, dan bukan wewenang menulis. Implementasi Apply berikutnya membutuhkan penyimpanan/binding proposal backend, review/consent terpisah, revalidasi drift dan mekanisme tulis aman lintas OS. Tidak boleh menambahkan tombol yang mengeksekusi teks diff ini langsung.
