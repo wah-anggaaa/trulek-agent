@@ -70,3 +70,14 @@ Mode review opt-in memanggil jalur read/approval yang sama, lalu backend memvali
 6. Dev-server lifecycle otomatis perlu pemilihan perintah eksplisit, ownership proses, dan penutupan server; jangan menjalankan package scripts dari proyek tanpa persetujuan.
 
 Tidak ada klaim seluruh frontend telah terhubung ke backend nyata. Activity dan read-agent satu file opt-in terhubung secara kode; otomatisasi edit/command AI tetap belum diaktifkan.
+
+### Proposal tersimpan — keputusan review tanpa Apply
+
+✅ Produksi: `get_change_review` dan `decide_change_review` terhubung melalui ACL main-only.
+Backend menerbitkan proposal hanya setelah turn selesai, sekali per pending turn;
+acknowledge tidak menghapus cache proposal. Cache maksimal empat entri/lima menit,
+process-local, tanpa rekonstruksi dari history. Accept/reject sekali terikat ID session,
+turn, proposal dan generasi project-root untuk acceptance. UI menunggu acknowledge,
+menolak metadata lintas turn, tidak optimistis setelah kegagalan decision, dan menyediakan
+readback eksplisit. Ini bukan kontrak penulisan/Apply; kedua command tidak menerima path
+atau konten dari renderer. Pengujian UI/IPC injeksi bukan smoke desktop/provider nyata.

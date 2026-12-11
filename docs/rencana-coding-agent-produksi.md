@@ -123,3 +123,18 @@ Cara pakai, protokol, biaya request tambahan, batas input/deadline dan risiko: [
 ⏳ Checkbox native dan gerbang end-to-end tetap terbuka. Sambil mengumpulkan bukti paket/provider nyata, fokus kode berikutnya adalah lifecycle proposal backend dan desain Apply aman; command/dev-server otomatis tidak boleh dianggap selesai atau diaktifkan melalui flag demo.
 
 Referensi: [matriks integrasi](frontend-backend-integration.md), [rencana peningkatan fondasi](rencana-peningkatan.md), [gerbang smoke desktop](desktop-smoke.md).
+
+### Pembaruan 3b: penyimpanan proposal dan keputusan review
+
+✅ Diimplementasikan: proposal backend process-local yang bounded/TTL, publikasi sekali
+setelah turn sukses, tetap tersedia setelah acknowledge, main-only IPC lookup/decision,
+serta kartu produksi terima/tolak sekali dengan readback setelah balasan tidak pasti.
+Accepted **bukan Apply** dan tidak menulis file. Lihat `read-agent-produksi.md`.
+
+✅ Pemeriksaan lokal: 119 Vitest, 34 Python/ACL, enam check-runner, 46 browser,
+format/lint/typecheck/build. Native/Rust divalidasi lewat CI; smoke installed/provider
+nyata tetap terbuka. Bagian safe Apply tahap 3b belum selesai dan tidak ditandai selesai.
+
+✅ CI lintas platform **48722984264** untuk kode **66a2652**: seluruh enam job sukses,
+termasuk Rust headless, native tests/Clippy, dan paket Linux/Windows. Tidak menggantikan
+smoke installed/provider nyata.

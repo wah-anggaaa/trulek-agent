@@ -52,3 +52,37 @@ Backend membangun hasil perubahan dalam memori, membaca ulang **file yang sama**
 Respons proposal dibuffer sebelum ditampilkan; JSON mentah tidak dialirkan sebagai proposal parsial. Histori menyimpan teks perbandingan seperti jawaban chat lain, termasuk salinan isi file asli. Snapshot/generasi dapat berubah setelah pemeriksaan: hasil ini hanya bukti review atas snapshot saat itu, bukan jaminan file masih identik selamanya.
 
 **Apply belum tersedia.** Objek proposal backend bersifat sementara selama pembentukan jawaban; teks dalam history bukan token persetujuan, bukan proposal backend yang dapat diajukan kembali, dan bukan wewenang menulis. Implementasi Apply berikutnya membutuhkan penyimpanan/binding proposal backend, review/consent terpisah, revalidasi drift dan mekanisme tulis aman lintas OS. Tidak boleh menambahkan tombol yang mengeksekusi teks diff ini langsung.
+
+## Tahap 3b — keputusan review tersimpan (belum Apply)
+
+- ✅ Proposal tervalidasi dipindahkan sekali dari worker ke cache backend hanya setelah
+  turn `completed`, termasuk jika acknowledge dilakukan tanpa poll terminal.
+- ✅ Cache process-local maksimal empat proposal, TTL lima menit sejak publikasi
+  (poll/readback tidak memperpanjang TTL). Proposal tetap tersedia setelah acknowledge;
+  eviction, expiry, atau restart tidak merekonstruksi proposal dari riwayat chat.
+- ✅ Identitas proposal acak terikat session/turn/project dan generasi kapabilitas root.
+  Accept hanya untuk generasi root yang sama; reject tetap bisa setelah pergantian project.
+  Keputusan hanya sekali. IPC menerima ID dan boolean, bukan path/konten pengganti.
+- ✅ Kartu produksi membaca proposal backend dan menyediakan terima/tolak terpisah dari
+  demo Apply. Keputusan menunggu acknowledge; kegagalan balasan tidak dianggap sukses
+  dan tidak dikirim ulang otomatis. Pengguna dapat membaca ulang status backend.
+- ✅ Riwayat perbandingan dapat menawarkan pemeriksaan cache, tetapi teks riwayat bukan
+  bukti keberadaan proposal atau otorisasi. Restart menampilkan proposal tidak tersedia.
+
+**Batas keamanan:** accepted berarti keputusan review saja, **bukan izin Apply**.
+Tidak ada IPC penulisan file baru, eksekusi command, atau token Apply persisten.
+Generasi root yang sama juga bukan bukti snapshot file masih sama. Safe Apply tetap
+memerlukan izin terpisah, validasi ulang drift, dan desain atomic-write lintas platform.
+Cache menyimpan salinan data file di memori sampai TTL/eviction/drop; riwayat perbandingan
+lokal mengikuti disclosure tahap 3a.
+
+Validasi lokal slice ini: ✅ 119 Vitest, 34 pemeriksaan Python/ACL, enam pengujian
+check-runner, lint/typecheck/format/build, serta 46 browser E2E. Pengujian kartu memakai
+bridge injeksi; bukan bukti provider nyata atau desktop terpasang. Tes Rust baru mencakup
+scoping, TTL/eviction, keputusan sekali, survive acknowledge, dan file tidak berubah;
+hasil native Windows/Linux harus dilihat pada CI commit kode terkait.
+
+✅ CI **48722984264** pada commit kode **66a2652** selesai sukses untuk keenam job:
+frontend, Rust headless Linux/Windows, recovery runner Windows, serta native
+Linux/Windows (termasuk Clippy dan paket DEB/AppImage/NSIS). Hasil ini bukan bukti
+smoke aplikasi terpasang atau request provider nyata.
