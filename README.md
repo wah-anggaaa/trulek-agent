@@ -6,7 +6,7 @@
 
 A local-first, open-source desktop coding workspace for Windows and Linux, built with **Tauri 2, Rust, React, TypeScript, Vite and SQLite**.
 
-> **CI naming:** `windows-2022` is the GitHub Actions build/test runner (Windows Server 2022), **not** the app's minimum Windows version or the only target. The intended Windows clients are Windows 10/11 with WebView2. Installer smoke tests on real Windows 10/11 are still pending, so compatibility is not yet certified.
+> **CI naming:** job names use "Windows runner" / "Linux runner" — these are GitHub Actions build/test hosts, **not** the app's supported client OS list. The intended Windows clients are Windows 10/11 with WebView2. Installer smoke tests on real Windows 10/11 are still pending, so compatibility is not yet certified.
 
 TRULEK's name remembers the Javan lapwing (_Vanellus macropterus_). No conservation-status claim is made here pending verification of a current authoritative source. The bird silhouette was supplied by the project owner in `trulek-logo/trulek-bird-mark.svg`; its geometry is preserved, with palette-adapted color and app-icon framing. No reference product assets are shipped.
 

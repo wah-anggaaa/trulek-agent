@@ -223,19 +223,14 @@ impl CustomProvider {
         }
         let url = reqwest::Url::parse(base_url).map_err(|_| bad())?;
         let host = url.host_str().ok_or_else(bad)?;
-        if url.scheme() != "https"
+        // Reference-style endpoint policy (OpenCode-like): custom http/https endpoints to
+        // any host, including loopback and LAN servers hosting local models. Injection and
+        // credential guards stay: no userinfo, query, fragment, escapes, trailing dot or port 0.
+        if !matches!(url.scheme(), "https" | "http")
             || !url.username().is_empty()
             || url.password().is_some()
-            || !host.contains('.')
             || host.ends_with('.')
-            || host.ends_with(".localhost")
-            || host.ends_with(".local")
-            || host.ends_with(".internal")
-            || host.parse::<std::net::IpAddr>().is_ok()
             || url.port() == Some(0)
-            || !host
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
             || !url
                 .path()
                 .bytes()
@@ -346,17 +341,23 @@ mod provider_metadata_tests {
         }
     }
     #[test]
-    fn custom_urls_are_canonical_and_reject_credentials_local_and_ambiguous_urls() {
+    fn custom_urls_allow_local_endpoints_but_reject_credentials_and_ambiguous_urls() {
         let c = CustomProvider::new(" My gateway ", "https://API.EXAMPLE.COM:443/api/v1/").unwrap();
         assert_eq!(c.name(), "My gateway");
         assert_eq!(c.base_url(), "https://api.example.com/api/v1");
+        for (url, canonical) in [
+            ("http://api.example.com/v1", "http://api.example.com/v1"),
+            ("http://localhost:11434/v1", "http://localhost:11434/v1"),
+            ("http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1"),
+            ("https://[::1]/v1", "https://[::1]/v1"),
+            ("https://gateway.local/v1", "https://gateway.local/v1"),
+            ("https://gateway.internal/v1", "https://gateway.internal/v1"),
+        ] {
+            let accepted = CustomProvider::new("test", url).unwrap();
+            assert_eq!(accepted.base_url(), canonical, "{url}");
+        }
         for url in [
-            "http://api.example.com/v1",
-            "https://127.0.0.1/v1",
-            "https://[::1]/v1",
-            "https://2130706433/v1",
-            "https://gateway.local/v1",
-            "https://gateway.internal/v1",
+            "ftp://api.example.com/v1",
             "https://api.example.com./v1",
             "https://key@api.example.com/v1",
             "https://api.example.com/v1?key=secret",

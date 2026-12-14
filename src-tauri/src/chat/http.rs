@@ -1,6 +1,6 @@
 //! Bounded backend HTTP adapter selected by native desktop startup.
 //! Supported provider protocols may use the single host-defined read_file tool.
-//! Tests alone can inject a loopback endpoint with a hard-coded synthetic key.
+//! Tests alone carry synthetic keys; loopback endpoints come only from user-approved custom config.
 use super::{
     credentials::CredentialLease,
     provider::{Chunk, Context, Control, Failure, Provider, TextStream},
@@ -65,7 +65,10 @@ impl HttpTextProvider {
                 .pop_if_empty()
                 .push(&format!("{}:streamGenerateContent", lease.config().model()));
         }
-        if endpoint.scheme() != "https"
+        let custom = lease.config().preset() == ProviderPreset::Custom;
+        // Custom endpoints follow the reference policy (http allowed for local models);
+        // provider presets stay pinned to https.
+        if !(endpoint.scheme() == "https" || (custom && endpoint.scheme() == "http"))
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
             || endpoint.query().is_some()
@@ -88,7 +91,7 @@ impl HttpTextProvider {
         Ok(Self {
             endpoint,
             protocol,
-            custom: lease.config().preset() == ProviderPreset::Custom,
+            custom,
             model: lease.config().model().into(),
             authorization,
             revoked: lease.revocation(),
@@ -359,7 +362,7 @@ fn produce(
     let control = &sender.control;
     control.check()?;
     let pin = if custom {
-        Some(resolve_public(&endpoint)?)
+        Some(resolve_and_pin(&endpoint)?)
     } else {
         None
     };
@@ -985,48 +988,26 @@ fn produce_models(lease: CredentialLease, control: &JobControl) -> Result<Vec<St
     auth.set_sensitive(true);
     read_models(endpoint, auth, control, preset)
 }
-/// Validate resolved addresses, then PIN the entire allowed answer set into reqwest.
-/// No second DNS lookup/redirect/proxy can rebind the key to loopback/private hosts.
-fn public_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !(a == 0
-                || a == 10
-                || a == 127
-                || a >= 224
-                || (a == 100 && (64..=127).contains(&b))
-                || (a == 169 && b == 254)
-                || (a == 172 && (16..=31).contains(&b))
-                || (a == 192
-                    && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
-                || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
-                || (a == 203 && b == 0 && c == 113))
-        }
-        IpAddr::V6(ip) => {
-            let s = ip.segments();
-            // Conservative global-unicast only; exclude IETF special-purpose and documentation.
-            (s[0] & 0xe000) == 0x2000
-                && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
-                && s[0] != 0x2002
-                && !(s[0] == 0x3fff && s[1] < 0x1000)
-        }
-    }
-}
-fn resolve_public(endpoint: &Url) -> Result<(String, Vec<std::net::SocketAddr>), Failure> {
+/// Resolve once, then PIN the entire allowed answer set into reqwest so no second
+/// DNS lookup/redirect/proxy can rebind the key. Reference endpoint policy: any
+/// user-approved host, including loopback and private networks for local models.
+fn resolve_and_pin(endpoint: &Url) -> Result<(String, Vec<std::net::SocketAddr>), Failure> {
     use std::net::ToSocketAddrs;
     let host = endpoint.host_str().ok_or(Failure::Protocol)?;
-    let addresses: Vec<_> = (
-        host,
-        endpoint.port_or_known_default().ok_or(Failure::Protocol)?,
-    )
-        .to_socket_addrs()
-        .map_err(|_| Failure::Io)?
-        .take(17)
-        .collect();
-    if addresses.is_empty() || addresses.len() > 16 || addresses.iter().any(|a| !public_ip(a.ip()))
-    {
+    let port = endpoint.port_or_known_default().ok_or(Failure::Protocol)?;
+    let literal = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<std::net::IpAddr>();
+    let addresses: Vec<_> = match literal {
+        Ok(ip) => vec![std::net::SocketAddr::new(ip, port)],
+        Err(_) => (host, port)
+            .to_socket_addrs()
+            .map_err(|_| Failure::Io)?
+            .take(17)
+            .collect(),
+    };
+    if addresses.is_empty() || addresses.len() > 16 {
         return Err(Failure::Protocol);
     }
     Ok((host.into(), addresses))
@@ -1040,7 +1021,7 @@ fn read_models(
     use super::provider::ProviderPreset;
     control.check()?;
     let pin = if preset == ProviderPreset::Custom {
-        Some(resolve_public(&endpoint)?)
+        Some(resolve_and_pin(&endpoint)?)
     } else {
         None
     };
@@ -1385,28 +1366,18 @@ mod tests {
         }
     }
     #[test]
-    fn custom_dns_filter_rejects_private_mapped_reserved_addresses() {
-        for ip in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "169.254.169.254",
-            "100.64.0.1",
-            "172.16.0.1",
-            "192.168.1.1",
-            "198.18.0.1",
-            "224.1.1.1",
-            "0.0.0.0",
-            "::1",
-            "::ffff:8.8.8.8",
-            "fc00::1",
-            "fe80::1",
-            "2001:db8::1",
-            "2002::1",
+    fn custom_dns_resolution_pins_local_and_remote_literals() {
+        for (url, socket) in [
+            ("http://127.0.0.1:8080/v1", "127.0.0.1:8080"),
+            ("http://[::1]:11434/v1", "[::1]:11434"),
+            ("https://192.168.1.10/v1", "192.168.1.10:443"),
+            ("https://10.1.2.3:8443/v1", "10.1.2.3:8443"),
         ] {
-            assert!(!public_ip(ip.parse().unwrap()), "{ip}");
+            let expected: std::net::SocketAddr = socket.parse().unwrap();
+            let (host, addresses) = resolve_and_pin(&Url::parse(url).unwrap()).unwrap();
+            assert_eq!(addresses, [expected], "{url}");
+            assert!(!host.is_empty());
         }
-        assert!(public_ip("8.8.8.8".parse().unwrap()));
-        assert!(public_ip("2606:4700:4700::1111".parse().unwrap()));
     }
     #[test]
     fn catalog_ids_are_bounded_validated_sorted_and_deduplicated() {
@@ -1560,13 +1531,13 @@ mod tests {
     pub(super) fn control() -> Control {
         Control::new(Duration::from_secs(3)).unwrap()
     }
-    fn text(value: &str) -> String {
+    pub(super) fn text(value: &str) -> String {
         format!(
             "data: {}\n\n",
             serde_json::json!({"choices":[{"index":0,"delta":{"content":value},"finish_reason":null}]})
         )
     }
-    fn done() -> &'static str {
+    pub(super) fn done() -> &'static str {
         "data: [DONE]\n\n"
     }
     fn parse(input: &[u8]) -> Result<Vec<String>, Failure> {
@@ -2130,6 +2101,208 @@ mod tests {
         w.join().unwrap();
     }
     #[test]
+    fn real_wire_emits_started_delta_and_completed_events_in_order() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP events", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve(
+            &format!("{}{}{}", text("kirim "), text("menulis"), done()),
+            200,
+            "text/event-stream",
+        );
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "kirim menulis");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "completed");
+        assert_eq!(stored.assistant_text, "kirim menulis");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "delta", "completed"]);
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TextDelta { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, ["kirim ", "menulis"]);
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(event.sequence, index as u32 + 1);
+            assert_eq!(event.turn_id, turn.id);
+            assert_eq!(event.session_id, session.id);
+        }
+    }
+    #[test]
+    fn real_wire_cancel_mid_stream_keeps_partial_text_and_marks_turn_cancelled() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP cancel", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve(
+            &format!("{}{}", text("half"), done()),
+            200,
+            "text/event-stream",
+        );
+        let c = control();
+        let cancel = c.clone();
+        let mut events = Vec::new();
+        // Deterministic stand-in for the user pressing Stop: cancel the Control the
+        // moment the partial delta is emitted, before the turn can read further.
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &c, |event| {
+            if matches!(event.kind, EventKind::TextDelta { .. }) {
+                cancel.cancel();
+            }
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        let detail = format!(
+            "error_code={:?} text={:?}",
+            turn.error_code, turn.assistant_text
+        );
+        assert_eq!(turn.state, "cancelled", "{detail}");
+        assert_eq!(turn.error_code.as_deref(), Some("cancelled"));
+        assert_eq!(turn.assistant_text, "half");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "cancelled");
+        assert_eq!(stored.assistant_text, "half");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "cancelled"]);
+    }
+    #[test]
+    fn real_wire_anthropic_native_stream_completes_run_turn() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP anthropic", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let fixture = [
+            serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),
+            serde_json::json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),
+            serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"native "}}),
+            serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"stream"}}),
+            serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+            serde_json::json!({"type":"message_stop"}),
+        ]
+        .iter()
+        .map(|v| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap()))
+        .collect::<String>();
+        let (mut p, w) = serve(&fixture, 200, "text/event-stream");
+        p.protocol = Protocol::Anthropic;
+        p.endpoint.set_path("/messages");
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "native stream");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "completed");
+        assert_eq!(stored.assistant_text, "native stream");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "delta", "completed"]);
+    }
+    #[test]
+    fn real_wire_rate_limit_persists_failed_turn_with_stable_code() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP 429", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve("PRIVATE_UPSTREAM_MESSAGE", 429, "application/json");
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "failed");
+        assert_eq!(turn.error_code.as_deref(), Some("provider_rate_limit"));
+        assert_eq!(turn.assistant_text, "");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "failed");
+        assert_eq!(stored.error_code.as_deref(), Some("provider_rate_limit"));
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "failed"]);
+        assert!(
+            matches!(&events[1].kind, EventKind::TurnFailed { code } if *code == "provider_rate_limit")
+        );
+    }
+    #[test]
     fn mock_constructor_is_loopback_only() {
         let addr: SocketAddr = "192.0.2.1:80".parse().unwrap();
         assert!(std::panic::catch_unwind(|| HttpTextProvider::local_test(addr)).is_err());
@@ -2202,7 +2375,7 @@ mod additional_tests {
         credentials::{
             CredentialError, CredentialStore, CredentialTarget, CredentialVault, Secret,
         },
-        provider::{ProviderConfig, ProviderPreset},
+        provider::{CustomInput, ProviderConfig, ProviderPreset},
     };
     struct SyntheticStore;
     impl CredentialStore for SyntheticStore {
@@ -2252,6 +2425,40 @@ mod additional_tests {
             assert!(provider.authorization.is_sensitive());
             assert!(!format!("{provider:?}").contains("synthetic-production-constructor"));
         }
+    }
+    #[test]
+    fn custom_loopback_http_endpoint_completes_run_turn() {
+        use super::tests::{done, text};
+        use crate::{
+            chat::{runner::run_turn, AccessMode},
+            storage::Storage,
+        };
+        let (stub, w) = serve(
+            &format!("{}{}", text("local model works"), done()),
+            200,
+            "text/event-stream",
+        );
+        let port = stub.endpoint.port().unwrap();
+        let vault = CredentialVault::new(SyntheticStore);
+        let input = CustomInput {
+            name: "local".into(),
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+        };
+        let cfg = ProviderConfig::with_custom(ProviderPreset::Custom, "m", Some(input)).unwrap();
+        let p = HttpTextProvider::new(vault.resolve(cfg).unwrap().unwrap()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP local", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |_| {}).unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "local model works");
+        assert_eq!(
+            db.turn(&turn.id).unwrap().assistant_text,
+            "local model works"
+        );
     }
     fn native_fixture(protocol: Protocol) -> String {
         if protocol == Protocol::Anthropic {
