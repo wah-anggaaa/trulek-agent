@@ -11,7 +11,7 @@
 - **Sesi/riwayat:** jendela 250 baris sesi (paging lanjutan), riwayat 200 turn / 2 MiB yang mengutamakan suffix terbaru, kursor konsisten, tanpa duplikasi.
 - **UI:** shell referensi ID/EN, panel dapat dilipat, Settings melayang, aksesibilitas keyboard + axe, reduced-motion.
 
-Bukti: seluruh check lokal hijau (Vitest 131, SQL/ACL/recovery Python 35, test runner Node 6, format/lint/typecheck/build, lisensi, audit); E2E browser 46/46. Bukti native batch ini: [CI 49280174328](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49280174328) pada commit `c10c2f5` lulus enam job (test Rust headless + native Windows/Linux termasuk fault-injection terminal & workspace besar, Clippy ketat, audit, paket NSIS/DEB/AppImage terkunci). Screenshot bukti ada di Drive `trulek-ss` (semua berwatermark sintetis).
+Bukti: seluruh check lokal hijau (Vitest 131, SQL/ACL/recovery Python 35, test runner Node 6, format/lint/typecheck/build, lisensi, audit); E2E browser 46/46. Bukti native batch ini: [CI 49280174328](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49280174328) pada commit `c10c2f5` lulus enam job (test Rust headless + native Windows/Linux termasuk fault-injection terminal & workspace besar, Clippy ketat, audit, paket NSIS/DEB/AppImage terkunci). Run final [49281373271](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49281373271) (head dokumentasi `977614f`) lulus 6/6 job yang sama. PR #11 disetujui pemilik untuk di-merge 14 Des 2026. Screenshot bukti ada di Drive `trulek-ss` (semua berwatermark sintetis).
 
 ## Gerbang yang belum lewat
 

@@ -292,9 +292,15 @@ Untuk implementasi berikutnya, jalankan pemeriksaan sesuai area yang berubah dan
 
 ### Langkah berikutnya
 
-1. Jalankan `npm run check:backend` pada Rust 1.100.1, lalu native test/Clippy/build Windows/Linux. Nomor 2, 6, dan 7 belum boleh dinyatakan lulus native sebelum ini.
-2. Periksa hasil test baru: partial write/backpressure, direktori besar/nama non-UTF-8, snapshot root lama, budget worker, dan persistence shell yang tidak melakukan probe ulang di bawah lock.
+1. ✅ (14 Des 2026) Setara `check:backend` + native test/Clippy/build Windows/Linux dieksekusi CI pada [run 49280174328](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49280174328) (head `c10c2f5`) dan [run 49281373271](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49281373271) (head `977614f`) — enam job lulus di kedua run. Nomor 2, 6, dan 7 dinyatakan lulus native berdasarkan eksekusi ini.
+2. ✅ (14 Des 2026) Test baru (partial write/backpressure, direktori besar/nama non-UTF-8, snapshot root lama, budget worker, persistence shell tanpa probe ulang di bawah lock) tercakup dalam run CI di atas dan lulus tanpa temuan gagal.
 3. Jalankan gerbang aplikasi terpasang serta prosedur data pada profil sementara per OS; isi bukti aktual, jangan mengganti status dengan hasil fixture.
 4. Otomasi native E2E dan pagination penuh direktori tetap pengembangan lanjutan, bukan fitur yang diam-diam diklaim selesai.
 
 Tidak ada estimasi waktu atau klaim seluruh rencana selesai. Checklist besar baru boleh ditandai selesai setelah gerbang terkait benar-benar terpenuhi. Tidak ada commit, push, PR, merge, atau rilis pada batch ini.
+
+## Status akhir batch — 14 Desember 2026
+
+- Tahap A, B, C selesai; CI hijau 6/6 job pada dua run (49280174328 dan 49281373271) di Windows + Linux.
+- PR #11 (draft) disetujui pemilik untuk di-merge pada 14 Desember 2026; digabung ke `main` setelah CI head final lulus.
+- Gerbang tersisa (dilakukan di luar sandbox, pada OS/perangkat nyata): smoke aplikasi terpasang Windows/Linux dan smoke provider ber-API-key sungguhan. Pagination penuh direktori tetap pengembangan lanjutan.
