@@ -24,6 +24,7 @@ type Job = {
   outcome: Completion | null
   acknowledged: boolean
   error: ErrorCode | null
+  startedAt: number
   changeReview?: ChangeReview
   readApproval?: ReadApproval
   demoReadPath?: string
@@ -38,6 +39,7 @@ const fresh = (ticket: TurnTicket, input = ''): Job => ({
   outcome: null,
   acknowledged: false,
   error: null,
+  startedAt: Date.now(),
 })
 
 // One renderer admission at a time; backend still owns durable admission, deadlines,

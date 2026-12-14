@@ -721,6 +721,13 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         </div>
         <section className="composer-dock" aria-label={t.composer} hidden={workspaceTab !== 'chat'}>
           <div className="composer-box" aria-busy={attachmentBusy}>
+            <div
+              className="composer-progress"
+              data-on={chat.starting || chat.active ? '' : undefined}
+              aria-hidden="true"
+            >
+              <i />
+            </div>
             <div className="composer-context">
               <span className="device-context">
                 <Monitor size={13} />

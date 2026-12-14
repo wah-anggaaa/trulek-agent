@@ -12,6 +12,12 @@
   --green: #a0b99b;
   --copper: #d19b72;
   color-scheme: dark;
+  /* Motion tokens: one easing family and one speed multiplier (--motion).
+     Durations scale with calc() so the in-app speed setting and reduced
+     motion can slow or stop everything from a single place. */
+  --motion: 1;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 * {
   box-sizing: border-box;
@@ -1757,12 +1763,12 @@ select {
   padding: 4px 0;
 }
 .chat-message[data-live='true'] {
-  animation: chat-message-enter 180ms ease-out both;
+  animation: chat-message-enter calc(280ms * var(--motion, 1)) var(--ease-out) both;
 }
 @keyframes chat-message-enter {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -1775,6 +1781,39 @@ select {
   gap: 8px;
   min-height: 17px;
 }
+.turn-live-meta {
+  flex-wrap: wrap;
+}
+.turn-live-label {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+}
+/* Shimmer sweep rides on transform only (the compositor), never on mask or
+   background position: those repaint the page every frame (Antigravity lesson). */
+.turn-live-label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 42%, rgb(226 233 218 / 14%) 50%, transparent 58%);
+  transform: translateX(-120%);
+  animation: turn-shimmer calc(2.4s * var(--motion, 1)) var(--ease-in-out) infinite;
+}
+@keyframes turn-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  55%,
+  100% {
+    transform: translateX(220%);
+  }
+}
+.turn-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
 .chat-working {
   display: inline-flex;
   gap: 3px;
@@ -1785,13 +1824,25 @@ select {
   height: 4px;
   border-radius: 50%;
   background: #b5c6a9;
-  animation: chat-working-pulse 1s ease-in-out infinite alternate;
+  animation: chat-dot-rise calc(1.4s * var(--motion, 1)) var(--ease-out) infinite;
 }
 .chat-working i:nth-child(2) {
-  animation-delay: 120ms;
+  animation-delay: calc(0.14s * var(--motion, 1));
 }
 .chat-working i:nth-child(3) {
-  animation-delay: 240ms;
+  animation-delay: calc(0.28s * var(--motion, 1));
+}
+@keyframes chat-dot-rise {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.35;
+  }
+  35% {
+    transform: translateY(-3px) scale(1);
+    opacity: 1;
+  }
 }
 .chat-message[data-streaming='true'] pre::after {
   content: '';
@@ -1801,21 +1852,61 @@ select {
   margin-left: 3px;
   background: #b5c6a9;
   vertical-align: -0.1em;
-  animation: chat-working-pulse 600ms ease-in-out infinite alternate;
+  animation: chat-caret-blink calc(1s * var(--motion, 1)) var(--ease-in-out) infinite alternate;
 }
-@keyframes chat-working-pulse {
+@keyframes chat-caret-blink {
   from {
-    opacity: 0.35;
+    opacity: 0.25;
   }
   to {
     opacity: 1;
   }
 }
+.composer-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(300ms * var(--motion, 1)) var(--ease-out);
+}
+.composer-progress[data-on] {
+  opacity: 1;
+}
+.composer-progress i {
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #b5c6a9 50%, transparent);
+  transform: translateX(-110%);
+  animation: composer-progress-slide calc(1.6s * var(--motion, 1)) var(--ease-in-out) infinite;
+}
+.composer-progress:not([data-on]) i {
+  animation: none;
+}
+@keyframes composer-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(430%);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-message[data-live='true'],
   .chat-working i,
-  .chat-message[data-streaming='true'] pre::after {
+  .chat-message[data-streaming='true'] pre::after,
+  .turn-live-label::after,
+  .composer-progress i {
     animation: none;
+  }
+  .composer-progress {
+    transition: none;
   }
 }
 

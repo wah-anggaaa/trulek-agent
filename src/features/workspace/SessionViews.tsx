@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
 import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
@@ -168,6 +168,27 @@ function ChatMessage({
   )
 }
 
+function formatElapsed(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return minutes ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`
+}
+
+function TurnElapsed({ startedAt }: { startedAt: number }) {
+  // One tick per second keeps the timer honest without per-frame repaints.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return (
+    <span className="turn-timer" aria-hidden="true">
+      {formatElapsed(now - startedAt)}
+    </span>
+  )
+}
+
 export function SessionHistory({
   state,
   locale,
@@ -285,14 +306,15 @@ export function TurnActivity({
             live
           />
         )}
-        {!outcome && !job.text && !job.demoReadPath && !job.readApproval && !chat.stopRequested && (
-          <div className="history-turn-meta" role="status">
+        {!outcome && !chat.stopRequested && !job.demoReadPath && !job.readApproval && (
+          <div className="history-turn-meta turn-live-meta" role="status">
             <span className="chat-working" aria-hidden="true">
               <i />
               <i />
               <i />
             </span>
-            {t.streaming}
+            <span className="turn-live-label">{job.text ? t.writingStatus : t.thinkingStatus}</span>
+            <TurnElapsed startedAt={job.startedAt} />
           </div>
         )}
         {job.readApproval && !outcome && (

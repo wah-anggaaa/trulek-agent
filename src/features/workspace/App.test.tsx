@@ -255,6 +255,10 @@ describe('workspace flow', () => {
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
     expect(api.readText).toHaveBeenCalledTimes(2) // open + one silent refresh retry
     expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeEnabled()
+    // No turn ever started, so the composer progress line stays hidden.
+    await waitFor(() =>
+      expect(document.querySelector('.composer-progress')?.hasAttribute('data-on')).toBe(false),
+    )
   })
   it('sends the refreshed file silently when the staged copy is reported stale', async () => {
     const api = bridge()
@@ -309,6 +313,8 @@ describe('workspace flow', () => {
         screen.queryByRole('button', { name: 'Hapus lampiran README.md' }),
       ).not.toBeInTheDocument(),
     )
+    // The composer progress line rides along while the turn is active.
+    expect(document.querySelector('.composer-progress')?.hasAttribute('data-on')).toBe(true)
   })
   it.each([
     [true, false],
