@@ -2138,6 +2138,18 @@ select {
     transform: translateX(430%);
   }
 }
+/* Hidden tabs: pause running animations in place so they resume in step
+   instead of jumping (scoped selectors, never a global * rule). */
+[data-motion-paused] .chat-working i,
+[data-motion-paused] .turn-live-label::after,
+[data-motion-paused] .composer-progress i,
+[data-motion-paused] .turn-phases li[data-state='current']::after,
+[data-motion-paused] .chat-message[data-streaming='true'] pre::after,
+[data-motion-paused] .send-button svg,
+[data-motion-paused] .scroll-down,
+[data-motion-paused] .attachment-list li {
+  animation-play-state: paused;
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-message[data-live='true'],
   .chat-working i,

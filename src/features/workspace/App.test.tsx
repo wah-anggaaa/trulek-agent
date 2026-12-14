@@ -135,7 +135,10 @@ describe('workspace flow', () => {
     await user.click(
       within(screen.getByRole('navigation')).getByRole('button', { name: 'Pengaturan' }),
     )
-    await user.selectOptions(within(screen.getByRole('dialog')).getByRole('combobox'), 'en')
+    await user.selectOptions(
+      within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Bahasa antarmuka' }),
+      'en',
+    )
     await user.click(screen.getByRole('button', { name: 'Close settings' }))
     expect(screen.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
       'Tinjau kode ini\ntanpa mengubahnya',
@@ -557,14 +560,20 @@ describe('workspace flow', () => {
     const trigger = screen.getByRole('button', { name: 'Pengaturan' })
     await user.click(trigger)
     const modal = screen.getByRole('dialog', { name: 'Pengaturan' })
-    await user.selectOptions(within(modal).getByRole('combobox'), 'en')
+    await user.selectOptions(
+      within(modal).getByRole('combobox', { name: 'Bahasa antarmuka' }),
+      'en',
+    )
     await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
     await waitFor(() => expect(document.documentElement.lang).toBe('en'))
     vi.mocked(api.setLocale).mockRejectedValue({
       code: 'storage',
       message: 'never-show-this-secret',
     })
-    await user.selectOptions(within(modal).getByRole('combobox'), 'id')
+    await user.selectOptions(
+      within(modal).getByRole('combobox', { name: 'Interface language' }),
+      'id',
+    )
     expect(await within(modal).findByRole('alert')).toHaveTextContent(
       'Local preferences could not be saved',
     )

@@ -2,7 +2,16 @@ import { ShellSettingsPanel } from './ShellSettings'
 import { ModelCatalog } from './ModelCatalog'
 import { CredentialControls } from './CredentialControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Globe2, Info, LockKeyhole, Search, Settings2, SlidersHorizontal } from 'lucide-react'
+import {
+  Gauge,
+  Globe2,
+  Info,
+  LockKeyhole,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-react'
+import { applyMotion, readMotion, type MotionSpeed } from '../../lib/motion'
 import { messages } from '../../i18n/messages'
 import {
   errorCode,
@@ -42,6 +51,7 @@ export function SettingsContent({
 }: Props) {
   const t = messages[locale]
   const [search, setSearch] = useState('')
+  const [motion, setMotion] = useState<MotionSpeed>(() => readMotion())
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [editor, setEditor] = useState<ProviderConfig>(emptyConfig)
   const [pending, setPending] = useState(false)
@@ -215,6 +225,27 @@ export function SettingsContent({
                 </select>
               </label>
               <p>{t.languageNote}</p>
+              <label className="settings-language settings-row">
+                <span>
+                  <Gauge size={16} />
+                  {t.speedLabel}
+                </span>
+                <select
+                  aria-label={t.speedLabel}
+                  value={motion}
+                  onChange={(event) => {
+                    const value = event.target.value as MotionSpeed
+                    applyMotion(value)
+                    setMotion(value)
+                  }}
+                >
+                  <option value="fast">{t.speedFast}</option>
+                  <option value="normal">{t.speedNormal}</option>
+                  <option value="slow">{t.speedSlow}</option>
+                  <option value="off">{t.speedOff}</option>
+                </select>
+              </label>
+              <p>{t.speedNote}</p>
             </section>
             <section className="settings-section">
               <h4>{t.readOnlyPolicy}</h4>
