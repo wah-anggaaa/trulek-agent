@@ -65,7 +65,10 @@ impl HttpTextProvider {
                 .pop_if_empty()
                 .push(&format!("{}:streamGenerateContent", lease.config().model()));
         }
-        if endpoint.scheme() != "https"
+        let custom = lease.config().preset() == ProviderPreset::Custom;
+        // Custom endpoints follow the reference policy (http allowed for local models);
+        // provider presets stay pinned to https.
+        if !(endpoint.scheme() == "https" || (custom && endpoint.scheme() == "http"))
             || !endpoint.username().is_empty()
             || endpoint.password().is_some()
             || endpoint.query().is_some()
@@ -88,7 +91,7 @@ impl HttpTextProvider {
         Ok(Self {
             endpoint,
             protocol,
-            custom: lease.config().preset() == ProviderPreset::Custom,
+            custom,
             model: lease.config().model().into(),
             authorization,
             revoked: lease.revocation(),
@@ -1560,13 +1563,13 @@ mod tests {
     pub(super) fn control() -> Control {
         Control::new(Duration::from_secs(3)).unwrap()
     }
-    fn text(value: &str) -> String {
+    pub(super) fn text(value: &str) -> String {
         format!(
             "data: {}\n\n",
             serde_json::json!({"choices":[{"index":0,"delta":{"content":value},"finish_reason":null}]})
         )
     }
-    fn done() -> &'static str {
+    pub(super) fn done() -> &'static str {
         "data: [DONE]\n\n"
     }
     fn parse(input: &[u8]) -> Result<Vec<String>, Failure> {
@@ -2404,7 +2407,7 @@ mod additional_tests {
         credentials::{
             CredentialError, CredentialStore, CredentialTarget, CredentialVault, Secret,
         },
-        provider::{ProviderConfig, ProviderPreset},
+        provider::{CustomInput, ProviderConfig, ProviderPreset},
     };
     struct SyntheticStore;
     impl CredentialStore for SyntheticStore {
@@ -2454,6 +2457,37 @@ mod additional_tests {
             assert!(provider.authorization.is_sensitive());
             assert!(!format!("{provider:?}").contains("synthetic-production-constructor"));
         }
+    }
+    #[test]
+    fn custom_loopback_http_endpoint_completes_run_turn() {
+        use super::tests::{done, text};
+        use crate::{
+            chat::{runner::run_turn, AccessMode},
+            storage::Storage,
+        };
+        let (stub, w) = serve(
+            &format!("{}{}", text("local model works"), done()),
+            200,
+            "text/event-stream",
+        );
+        let port = stub.endpoint.port().unwrap();
+        let vault = CredentialVault::new(SyntheticStore);
+        let input = CustomInput {
+            name: "local".into(),
+            base_url: format!("http://127.0.0.1:{port}/v1"),
+        };
+        let cfg = ProviderConfig::with_custom(ProviderPreset::Custom, "m", Some(input)).unwrap();
+        let p = HttpTextProvider::new(vault.resolve(cfg).unwrap().unwrap()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP local", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |_| {}).unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "local model works");
+        assert_eq!(db.turn(&turn.id).unwrap().assistant_text, "local model works");
     }
     fn native_fixture(protocol: Protocol) -> String {
         if protocol == Protocol::Anthropic {
