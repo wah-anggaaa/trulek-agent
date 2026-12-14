@@ -2130,6 +2130,215 @@ mod tests {
         w.join().unwrap();
     }
     #[test]
+    fn real_wire_emits_started_delta_and_completed_events_in_order() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP events", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve(
+            &format!("{}{}{}", text("kirim "), text("menulis"), done()),
+            200,
+            "text/event-stream",
+        );
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "kirim menulis");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "completed");
+        assert_eq!(stored.assistant_text, "kirim menulis");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "delta", "completed"]);
+        let deltas: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TextDelta { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, ["kirim ", "menulis"]);
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(event.sequence, index as u32 + 1);
+            assert_eq!(event.turn_id, turn.id);
+            assert_eq!(event.session_id, session.id);
+        }
+    }
+    #[test]
+    fn real_wire_cancel_mid_stream_keeps_partial_text_and_marks_turn_cancelled() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP cancel", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_nonblocking(false).unwrap();
+            let frame = text("half");
+            // Deliberately promises more bytes than are sent: the reader stays
+            // blocked on the stalled stream until cancellation ends the turn.
+            let head = format!(
+                "HTTP/1.1 200 Test\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                frame.len() + 4096
+            );
+            let _ = socket.write_all(head.as_bytes());
+            let _ = socket.write_all(frame.as_bytes());
+            thread::sleep(Duration::from_secs(1));
+        });
+        let c = control();
+        let canceller = {
+            let c = c.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                c.cancel();
+            })
+        };
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &c, |event| {
+            events.push(event)
+        })
+        .unwrap();
+        canceller.join().unwrap();
+        worker.join().unwrap();
+        assert_eq!(turn.state, "cancelled");
+        assert_eq!(turn.error_code.as_deref(), Some("cancelled"));
+        assert_eq!(turn.assistant_text, "half");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "cancelled");
+        assert_eq!(stored.assistant_text, "half");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "cancelled"]);
+    }
+    #[test]
+    fn real_wire_anthropic_native_stream_completes_run_turn() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP anthropic", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let fixture = [
+            serde_json::json!({"type":"message_start","message":{"role":"assistant"}}),
+            serde_json::json!({"type":"content_block_start","content_block":{"type":"text","text":""}}),
+            serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"native "}}),
+            serde_json::json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"stream"}}),
+            serde_json::json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}),
+            serde_json::json!({"type":"message_stop"}),
+        ]
+        .iter()
+        .map(|v| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap()))
+        .collect::<String>();
+        let (mut p, w) = serve(&fixture, 200, "text/event-stream");
+        p.protocol = Protocol::Anthropic;
+        p.endpoint.set_path("/messages");
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "completed");
+        assert_eq!(turn.assistant_text, "native stream");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "completed");
+        assert_eq!(stored.assistant_text, "native stream");
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "delta", "delta", "completed"]);
+    }
+    #[test]
+    fn real_wire_rate_limit_persists_failed_turn_with_stable_code() {
+        use crate::{
+            chat::{
+                runner::{run_turn, EventKind},
+                AccessMode,
+            },
+            storage::Storage,
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = Storage::open(&temp.path().join("chat.db")).unwrap();
+        let session = db
+            .create_session(None, "HTTP 429", "en", AccessMode::ReadOnly)
+            .unwrap();
+        let (p, w) = serve("PRIVATE_UPSTREAM_MESSAGE", 429, "application/json");
+        let mut events = Vec::new();
+        let turn = run_turn(&mut db, &session.id, "hello", &p, &control(), |event| {
+            events.push(event)
+        })
+        .unwrap();
+        w.join().unwrap();
+        assert_eq!(turn.state, "failed");
+        assert_eq!(turn.error_code.as_deref(), Some("provider_rate_limit"));
+        assert_eq!(turn.assistant_text, "");
+        let stored = db.turn(&turn.id).unwrap();
+        assert_eq!(stored.state, "failed");
+        assert_eq!(stored.error_code.as_deref(), Some("provider_rate_limit"));
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| match &event.kind {
+                EventKind::TurnStarted => "started",
+                EventKind::TextDelta { .. } => "delta",
+                EventKind::TurnCompleted => "completed",
+                EventKind::TurnFailed { .. } => "failed",
+                EventKind::TurnCancelled => "cancelled",
+            })
+            .collect();
+        assert_eq!(kinds, ["started", "failed"]);
+        assert!(matches!(&events[1].kind, EventKind::TurnFailed { code } if *code == "provider_rate_limit"));
+    }
+    #[test]
     fn mock_constructor_is_loopback_only() {
         let addr: SocketAddr = "192.0.2.1:80".parse().unwrap();
         assert!(std::panic::catch_unwind(|| HttpTextProvider::local_test(addr)).is_err());
