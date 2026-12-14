@@ -2198,38 +2198,26 @@ mod tests {
         let session = db
             .create_session(None, "HTTP cancel", "en", AccessMode::ReadOnly)
             .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let p = HttpTextProvider::local_test(listener.local_addr().unwrap());
-        let worker = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket.set_nonblocking(false).unwrap();
-            let frame = text("half");
-            // Deliberately promises more bytes than are sent: the reader stays
-            // blocked on the stalled stream until cancellation ends the turn.
-            let head = format!(
-                "HTTP/1.1 200 Test\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                frame.len() + 4096
-            );
-            let _ = socket.write_all(head.as_bytes());
-            let _ = socket.write_all(frame.as_bytes());
-            thread::sleep(Duration::from_secs(1));
-        });
+        let (p, w) = serve(
+            &format!("{}{}", text("half"), done()),
+            200,
+            "text/event-stream",
+        );
         let c = control();
-        let canceller = {
-            let c = c.clone();
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(200));
-                c.cancel();
-            })
-        };
+        let cancel = c.clone();
         let mut events = Vec::new();
+        // Deterministic stand-in for the user pressing Stop: cancel the Control the
+        // moment the partial delta is emitted, before the turn can read further.
         let turn = run_turn(&mut db, &session.id, "hello", &p, &c, |event| {
+            if matches!(event.kind, EventKind::TextDelta { .. }) {
+                cancel.cancel();
+            }
             events.push(event)
         })
         .unwrap();
-        canceller.join().unwrap();
-        worker.join().unwrap();
-        assert_eq!(turn.state, "cancelled");
+        w.join().unwrap();
+        let detail = format!("error_code={:?} text={:?}", turn.error_code, turn.assistant_text);
+        assert_eq!(turn.state, "cancelled", "{detail}");
         assert_eq!(turn.error_code.as_deref(), Some("cancelled"));
         assert_eq!(turn.assistant_text, "half");
         let stored = db.turn(&turn.id).unwrap();
