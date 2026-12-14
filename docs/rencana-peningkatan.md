@@ -290,39 +290,6 @@ Untuk implementasi berikutnya, jalankan pemeriksaan sesuai area yang berubah dan
 | 8     | Sebagian                     | ✅ Panduan backup/restore/penghapusan dan batas kredensial OS tersedia di `data-recovery.md`, ditautkan README. ✅ Tiga test rehearsal SQLite offline kini lulus di sandbox; uji prosedur pada profil OS/aplikasi terpasang masih tertunda.                                                                                                                                                                                                                                       |
 | 9     | Sebagian                     | ✅ `check`, `check:frontend`, `check:backend` tersedia, gagal cepat, tanpa shell/auto-format/reset. Panduan prasyarat dan pemisahan instruksi operasional dari arsip ditambahkan. Jalur frontend lulus; verifikasi backend dan eksekusi script di Windows masih tertunda.                                                                                                                                                                                                         |
 
-### Validasi batch implementasi
-
-- ✅ `npm run check:frontend`: format-check, lint, typecheck, Vitest, SQL test, production build.
-- ✅ Test tambahan terminal: overflow, blokir setelah tab remount, kegagalan chunk kedua/bracketed paste, pemulihan poll pada cursor terakhir, dan handle tidak ditemukan.
-- ✅ Runner menolak mode tidak dikenal dengan exit code 2; Cargo hilang menghasilkan exit code gagal, bukan dilewati diam-diam.
-- ⏳ `npm run check:backend` terblokir: `spawnSync cargo ENOENT` (Cargo tidak tersedia).
-- ✅ Batch lanjutan: 82 test Vitest dan 23 test SQL lulus; tiga test runner Node juga lulus. `check:frontend` mencakup test runner, format-check, lint, typecheck, unit, SQL dan build.
-- ✅ Browser E2E: 43 test lulus dengan Chromium 158 di sandbox, termasuk ID/EN, aksesibilitas dan stub IPC homepage yang sudah memakai kontrak listing baru. Ini bukan WebView/IPC native.
-- Percobaan E2E pertama gagal saat peluncuran browser karena `libnspr4.so` tidak tersedia. Setelah library Chromium disediakan dari cache tooling lokal, seluruh suite lulus; tidak ada assertion yang dilewati/dilonggarkan.
-- ✅ Sumber Rust yang berubah berhasil diparse/diformat memakai `@scalar/rust-fmt` 0.5.0 (WASM berbasis rustfmt 1.99.1), dipasang hanya di `.cache/`. Ini **bukan** compile/typecheck, test Rust, Clippy, atau bukti kecocokan `cargo fmt` toolchain 1.100.1.
-- ⏳ Aplikasi terpasang Windows/Linux, PTY/ConPTY baru dan smoke backup/restore OS tetap belum dijalankan. Binary browser dan formatter hanya tooling cache terabaikan, bukan dependency produksi baru.
-
-### Batch penguatan regresi — selesai di lingkungan lokal ✅
-
-- ✅ Nomor 5: bug cursor setelah create pada daftar penuh direproduksi oleh test gagal, kemudian diperbaiki. Tail yang tergeser tetap ditawarkan lewat pemuatan berikutnya, termasuk bila sebelumnya `hasMore=false`.
-- ✅ Nomor 1: peringatan jendela riwayat terpotong tidak hilang setelah halaman akhir kosong; hanya refresh eksplisit yang mereset konteks jendela.
-- ✅ Nomor 2: paste yang belum selesai saat tab/bahasa berubah ditandai tidak pasti. Respons IPC lama yang akhirnya sukses tidak mengaktifkan kembali input. Test mereproduksi kegagalan sebelum perbaikan dan lulus sesudahnya.
-- ✅ Nomor 4: input menunggu poll output pertama yang sukses; test memastikan tepat tiga retry setelah error awal, tidak ada retry tanpa batas, dan timer pending dibatalkan saat unmount tanpa replay/close shell otomatis.
-- ✅ Nomor 8, lingkup offline: tiga test backup/restore SQLite produksi dengan data sementara lulus, mencakup Unicode/output parsial, WAL setelah close, menjaga salinan sebelum restore/workspace, serta future-schema tanpa perubahan byte. **Smoke aplikasi terpasang/credential store tetap tertunda.**
-- ✅ Nomor 9, konfigurasi: job CI `portable-windows` ditambahkan untuk test runner Node dan SQL/recovery tanpa Cargo/npm install. **Job belum dieksekusi di Windows pada batch ini**, bukan hasil lulus Windows.
-- ✅ Validasi lokal terbaru: **88 test Vitest, 26 test SQL/recovery, 3 test runner Node**, format-check, lint tanpa warning, typecheck dan production build lulus lewat `check:frontend`.
-- ✅ Seluruh **43 test browser E2E** dijalankan ulang dan lulus setelah perubahan ini (Chromium sandbox, tetap bukan desktop native).
-
-### Koneksi Activity ke backend — implementasi selesai ✅
-
-- ✅ Proxy logging React dihapus. Activity mengambil/menghapus data melalui IPC, bukan memproduksi log native dari frontend.
-- ✅ Implementasi sumber backend menyimpan maksimal 100 metadata operasi tetap ke SQLite, dengan readback tervalidasi dan clear spesifik. Pencatatan best-effort tidak mengubah hasil operasi utama ketika logging gagal.
-- ✅ Permission main-only serta registry command ditambahkan; tidak ada IPC append log dari renderer atau pelebaran akses preview.
-- ✅ UI loading/error/refresh/clear acknowledgment, penolakan respons invalid, pengabaian respons usang, dan fixture kosong berlabel diuji.
-- ✅ Validasi terbaru: **95 test frontend, 28 test SQL/recovery/ACL, tiga test runner Node**, format/lint/typecheck/build, serta **43 browser E2E** lulus.
-- ⏳ Test Rust Activity ditulis dan sumber berhasil diparse/diformat WASM; compile/native persistence/end-to-end belum diverifikasi karena Cargo tidak tersedia.
-- ⏳ Approval/apply/check demo, tool model edit/command, dan lifecycle dev server otomatis **belum terhubung secara produksi**. Detail batas dan pekerjaan berikutnya ada di [matriks integrasi](frontend-backend-integration.md); tidak ada flag demo yang diubah menjadi izin produksi.
-
 ### Langkah berikutnya
 
 1. Jalankan `npm run check:backend` pada Rust 1.100.1, lalu native test/Clippy/build Windows/Linux. Nomor 2, 6, dan 7 belum boleh dinyatakan lulus native sebelum ini.
@@ -331,23 +298,3 @@ Untuk implementasi berikutnya, jalankan pemeriksaan sesuai area yang berubah dan
 4. Otomasi native E2E dan pagination penuh direktori tetap pengembangan lanjutan, bukan fitur yang diam-diam diklaim selesai.
 
 Tidak ada estimasi waktu atau klaim seluruh rencana selesai. Checklist besar baru boleh ditandai selesai setelah gerbang terkait benar-benar terpenuhi. Tidak ada commit, push, PR, merge, atau rilis pada batch ini.
-
-### Tindak lanjut PR #7 — 10 Desember 2026
-
-- ✅ Format Rust pada `workspace_tool` diperbaiki; seluruh job Rust pada CI run `48708096140` berhasil melewati `cargo fmt` toolchain terkunci.
-- ✅ Diagnostik kegagalan CI dibatasi dan dipecah menjadi anotasi kecil agar detail akhir tidak terpotong; 32 test Python lokal lulus.
-- ✅ Job Windows portable lulus. Test headless pada job backend Windows/Linux lulus; ini bukan smoke aplikasi terpasang.
-- ⏳ CI belum hijau: Clippy gagal pada kedua job backend dan native Linux; job native Windows gagal pada langkah test headless. Penyebab rinci masih perlu ditindaklanjuti.
-- ⏳ Browser Chromium 159: 41/43 test lulus. Dua test panel/composer gagal pada 900/1100px, `.left-toggle` pada 40 ms, delta piksel 66 (batas 5). Assertion tidak dilonggarkan; perlu investigasi rendering sebelum mengklaim selesai.
-- PR tetap draft, tidak di-merge. Hasil historis lokal di atas tidak menggantikan hasil CI terbaru ini.
-
-### Perbaikan CI lanjutan PR #7 — 10 Desember 2026
-
-- ✅ API admission worker memakai loop `compare_exchange_weak`: batas empat worker dan pelepasan RAII dipertahankan, kompatibel MSRV 1.92 tanpa lint suppression. API `fetch_update` deprecated pada toolchain CI, sedangkan `try_update` memerlukan Rust 1.95.
-- ✅ Helper polling coordinator tidak lagi busy-spin dengan `yield_now`; jeda polling 1 ms memberi worker kesempatan berjalan, dengan deadline dan seluruh assertion tetap dipertahankan.
-- ✅ Referensi visual panel mempertahankan layer compositor dengan alpha 0.001 (<1/255), bukan menghapus layer via `visibility:hidden`. Batas perbandingan tetap 5/255. Chromium 159 sebelumnya mengubah rasterisasi teks composer saat layer tetangga dihapus.
-- ✅ CI run `48710356574` pada commit `47b14fa`: frontend (43 browser E2E), kedua backend Rust Windows/Linux (test + Clippy), Windows portable, dan native Linux (test, credential lifecycle, Clippy, audit, paket deb/AppImage) lulus.
-- ✅ Kontrol positif tambahan lokal sengaja menutupi composer dengan kotak 40×40; perbandingan mendeteksi 1.600 piksel dengan delta 233 pada kedua lebar. Kontrol ini memastikan perbaikan referensi tidak mengabaikan penghalang nyata.
-- ✅ `npm run check:frontend` lokal kembali lulus (95 Vitest, 32 Python, tiga test runner, format/lint/typecheck/build); dua tes panel beserta kontrol positif lulus di Chromium 158.
-- ✅ Job native Windows juga lulus, termasuk test, lifecycle credential, Clippy, audit dan build NSIS. Seluruh enam job run `48710356574` hijau.
-- ⏳ Kontrol positif terbaru perlu validasi CI setelah push. Smoke aplikasi terpasang Windows/Linux tetap belum dijalankan; hasil build bukan bukti smoke.
