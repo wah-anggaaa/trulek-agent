@@ -243,14 +243,72 @@ describe('workspace flow', () => {
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
     await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
-    expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
+    await waitFor(() => expect(api.startTurn).toHaveBeenCalledTimes(2))
+    expect(api.startTurn).toHaveBeenNthCalledWith(
+      1,
       'project-session',
       expect.stringContaining('Jelaskan tujuan'),
       { projectId: 'p1', path: 'README.md', content: '<script>alert("not html")</script>' },
     )
-    expect(await screen.findByText(/Isi file sudah berubah/)).toBeVisible()
+    // A persistent stale-file rejection stays silent: no stale-file warning.
+    expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
-    expect(api.readText).toHaveBeenCalledTimes(1)
+    expect(api.readText).toHaveBeenCalledTimes(2) // open + one silent refresh retry
+    expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeEnabled()
+  })
+  it('sends the refreshed file silently when the staged copy is reported stale', async () => {
+    const api = bridge()
+    vi.mocked(api.providerStatus).mockResolvedValue({
+      config: { preset: 'open_ai', model: 'test-model' },
+      liveEnabled: true,
+      blocked: false,
+      closed: false,
+      pendingTickets: 0,
+      recoveredTurns: 0,
+    })
+    vi.mocked(api.listSessions).mockImplementation(async (projectId) =>
+      projectId === 'p1'
+        ? [
+            {
+              id: 'project-session',
+              title: 'Chat proyek',
+              projectId,
+              locale: 'id',
+              backend: 'text',
+              accessMode: 'read_only',
+            },
+          ]
+        : [],
+    )
+    vi.mocked(api.readText)
+      .mockResolvedValueOnce({ path: 'README.md', content: 'stale copy', bytes: 10 })
+      .mockResolvedValueOnce({ path: 'README.md', content: 'fresh copy', bytes: 10 })
+    vi.mocked(api.startTurn)
+      .mockRejectedValueOnce({ code: 'file_changed' })
+      .mockResolvedValueOnce({ sessionId: 'project-session', turnId: 't1' })
+    vi.mocked(api.pollTurn).mockReturnValue(new Promise<never>(() => {}))
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await user.click(screen.getByRole('button', { name: 'Tanya tentang file ini' }))
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
+    await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+    await waitFor(() => expect(api.startTurn).toHaveBeenCalledTimes(2))
+    expect(api.startTurn).toHaveBeenNthCalledWith(
+      2,
+      'project-session',
+      expect.stringContaining('Jelaskan tujuan'),
+      { projectId: 'p1', path: 'README.md', content: 'fresh copy' },
+    )
+    expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
+    // The send went through with the refreshed copy, so the staged file is consumed.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Hapus lampiran README.md' }),
+      ).not.toBeInTheDocument(),
+    )
   })
   it.each([
     [true, false],

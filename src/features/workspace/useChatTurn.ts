@@ -252,14 +252,29 @@ export function useChatTurn(bridge: WorkspaceBridge) {
           return false
         }
       }
-      const ticket =
-        reviewed && bridge.environment === 'native'
-          ? await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
-          : requestProjectRead && bridge.environment === 'native'
-            ? requestChangeReview
-              ? await bridge.startTurn(sessionId, text, undefined, true, true)
-              : await bridge.startTurn(sessionId, text, undefined, true)
-            : await bridge.startTurn(sessionId, text)
+      async function requestTicket() {
+        if (reviewed && bridge.environment === 'native') {
+          try {
+            return await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
+          } catch (cause) {
+            // A definite `file_changed` verdict arrives before any ticket exists, so
+            // re-reading the file and resending once is safe (discover-never-resend
+            // only governs uncertain outcomes). Refresh silently instead of nagging.
+            if (errorCode(cause) !== 'file_changed') throw cause
+            const fresh = await bridge.readText(reviewed.file.projectId, reviewed.file.path)
+            return await bridge.startTurn(sessionId, reviewed.draft, {
+              ...reviewed.file,
+              content: fresh.content,
+            })
+          }
+        }
+        return requestProjectRead && bridge.environment === 'native'
+          ? requestChangeReview
+            ? await bridge.startTurn(sessionId, text, undefined, true, true)
+            : await bridge.startTurn(sessionId, text, undefined, true)
+          : await bridge.startTurn(sessionId, text)
+      }
+      const ticket = await requestTicket()
       if (!isCurrent()) {
         void bridge.stopTurn(ticket).catch(() => {})
         return false

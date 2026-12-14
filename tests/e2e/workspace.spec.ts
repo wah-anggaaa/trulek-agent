@@ -1550,6 +1550,11 @@ for (const width of [900, 1568]) {
                 case 'start_turn':
                   if (args.projectFile) {
                     Reflect.set(window, 'reviewedProjectFile', args.projectFile)
+                    Reflect.set(
+                      window,
+                      'reviewedStarts',
+                      (Number(Reflect.get(window, 'reviewedStarts')) || 0) + 1,
+                    )
                     throw { code: 'file_changed' }
                   }
                   state.turns.push(String(args.text))
@@ -1790,9 +1795,10 @@ for (const width of [900, 1568]) {
       await page
         .getByRole('button', { name: en ? 'Send message' : 'Kirim pesan', exact: true })
         .click()
-      await expect(page.getByRole('alert')).toContainText(
-        en ? 'This file changed.' : 'Isi file sudah berubah.',
-      )
+      // The stale-file verdict never nags: one silent refresh retry happens behind
+      // the scenes (still rejected by this contract stub) and no warning renders.
+      await page.waitForFunction(() => Number(Reflect.get(window, 'reviewedStarts') ?? 0) >= 2)
+      await expect(page.getByRole('alert')).toHaveCount(0)
       expect(await page.evaluate(() => Reflect.get(window, 'reviewedProjectFile'))).toMatchObject({
         projectId: 'homepage-project',
         path: 'index.html',

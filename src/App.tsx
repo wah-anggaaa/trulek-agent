@@ -291,6 +291,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const sampleTrigger = useRef<HTMLElement | null>(null)
   const request = useRef(0)
   const t = messages[locale]
+  // The idle "connection not verified" nag is gone on purpose; only real,
+  // transient statuses remain visible below the composer.
+  const availabilityNote = fileChatDemo
+    ? t.fileChatDemoStatus
+    : chat.starting
+      ? t.startingTurn
+      : chat.active
+        ? chat.job?.ticket.sessionId !== sessions.selected?.id
+          ? t.otherSessionTurn
+          : chat.stopRequested
+            ? t.stopWaiting
+            : t.streaming
+        : allowsAttempt(providerStatus)
+          ? ''
+          : t.chatUnavailable
   const welcomeIndex =
     Array.from(sessions.selected?.id ?? '').reduce(
       (hash, character) => (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0,
@@ -723,7 +738,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 <ChevronDown size={11} />
               </button>
             </div>
-            {chat.error && (
+            {/* The stale-file verdict is silenced here on purpose: a reviewed-file
+                send self-heals with a refreshed copy (see useChatTurn), and the
+                backend still blocks any send it cannot verify. */}
+            {chat.error && chat.error !== 'file_changed' && (
               <div className="composer-error">
                 <p role="alert">{t[`error_${chat.error}`]}</p>
                 {chat.recovering && (
@@ -733,19 +751,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 )}
               </div>
             )}
-            {chat.stopError && (
+            {chat.stopError && chat.stopError !== 'file_changed' && (
               <p role="alert" className="composer-error">
                 {t[`error_${chat.stopError}`]}
               </p>
             )}
-            {chat.job?.error && (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
-              <div className="composer-error">
-                <p role="alert">{t[`error_${chat.job.error}`]}</p>
-                <button className="text-action" onClick={chat.retry}>
-                  {chat.job.outcome ? t.retryAck : t.resumeTurn}
-                </button>
-              </div>
-            )}
+            {chat.job?.error &&
+              chat.job.error !== 'file_changed' &&
+              (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
+                <div className="composer-error">
+                  <p role="alert">{t[`error_${chat.job.error}`]}</p>
+                  <button className="text-action" onClick={chat.retry}>
+                    {chat.job.outcome ? t.retryAck : t.resumeTurn}
+                  </button>
+                </div>
+              )}
             <input
               ref={attachmentInput}
               type="file"
@@ -893,7 +913,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                       className="icon-button send-button"
                       disabled={!canSend}
                       aria-label={t.send}
-                      title={fileChatDemo ? t.send : canSend ? t.sendAttempt : t.chatUnavailable}
+                      title={canSend ? t.send : t.chatUnavailable}
                       onClick={() => void sendDraft()}
                     >
                       <Send size={16} />
@@ -903,22 +923,12 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               </div>
             </div>
           </div>
-          <div className="composer-footnote" id="chat-availability">
-            <span className="status-dot" />
-            {fileChatDemo
-              ? t.fileChatDemoStatus
-              : chat.starting
-                ? t.startingTurn
-                : chat.active
-                  ? chat.job?.ticket.sessionId !== sessions.selected?.id
-                    ? t.otherSessionTurn
-                    : chat.stopRequested
-                      ? t.stopWaiting
-                      : t.streaming
-                  : allowsAttempt(providerStatus)
-                    ? t.sendAttempt
-                    : t.chatUnavailable}
-          </div>
+          {availabilityNote ? (
+            <div className="composer-footnote" id="chat-availability">
+              <span className="status-dot" />
+              {availabilityNote}
+            </div>
+          ) : null}
         </section>
       </main>
       <div className="panel-slot right-panel-slot">

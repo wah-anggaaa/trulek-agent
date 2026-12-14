@@ -311,6 +311,62 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     expect(hook.result.current.recovering).toBe(false)
     expect(hook.result.current.locked).toBe(false)
   })
+  it('silently re-reads and resends a reviewed file once after a definite file_changed rejection', async () => {
+    const bridge = api()
+    // file_changed is a definite pre-ticket verdict: re-reading the file and
+    // resending once is safe and replaces the old "reopen and reselect" nag.
+    vi.mocked(bridge.startTurn)
+      .mockRejectedValueOnce({ code: 'file_changed' })
+      .mockResolvedValueOnce(ticket)
+    vi.spyOn(bridge, 'readText').mockResolvedValue({
+      path: 'src/index.html',
+      content: 'fresh content',
+      bytes: 13,
+    })
+    const hook = await ready(bridge)
+    await act(async () => {
+      expect(
+        await hook.result.current.start('s1', 'explain', {
+          draft: 'explain',
+          file: { projectId: 'p1', path: 'src/index.html', content: 'stale content' },
+        }),
+      ).toBe(true)
+    })
+    expect(bridge.readText).toHaveBeenCalledExactlyOnceWith('p1', 'src/index.html')
+    expect(bridge.startTurn).toHaveBeenNthCalledWith(1, 's1', 'explain', {
+      projectId: 'p1',
+      path: 'src/index.html',
+      content: 'stale content',
+    })
+    expect(bridge.startTurn).toHaveBeenNthCalledWith(2, 's1', 'explain', {
+      projectId: 'p1',
+      path: 'src/index.html',
+      content: 'fresh content',
+    })
+    expect(hook.result.current.error).toBeNull()
+    expect(bridge.pendingTurns).toHaveBeenCalledTimes(1) // mount discovery only
+  })
+  it('stops after one silent resend when the refreshed file is rejected again', async () => {
+    const bridge = api()
+    vi.mocked(bridge.startTurn).mockRejectedValue({ code: 'file_changed' })
+    vi.spyOn(bridge, 'readText').mockResolvedValue({
+      path: 'src/index.html',
+      content: 'fresh content',
+      bytes: 13,
+    })
+    const hook = await ready(bridge)
+    await act(async () => {
+      expect(
+        await hook.result.current.start('s1', 'explain', {
+          draft: 'explain',
+          file: { projectId: 'p1', path: 'src/index.html', content: 'stale content' },
+        }),
+      ).toBe(false)
+    })
+    expect(bridge.startTurn).toHaveBeenCalledTimes(2) // one silent retry only, never a third send
+    expect(hook.result.current.error).toBe('file_changed')
+    expect(hook.result.current.locked).toBe(false)
+  })
   it('ignores a delayed Stop failure from an earlier turn after the next turn starts', async () => {
     const bridge = api(),
       first = deferred<TurnPoll>()
