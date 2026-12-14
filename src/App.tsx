@@ -81,6 +81,8 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const attachmentInput = useRef<HTMLInputElement>(null)
   const attachmentLock = useRef(false)
+  const mainScroll = useRef<HTMLDivElement>(null)
+  const [showScrollDown, setShowScrollDown] = useState(false)
 
   const [locale, setLocale] = useState<Locale>('id')
   const [projects, setProjects] = useState<Project[]>([])
@@ -625,7 +627,18 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             />
           </Suspense>
         )}
-        <div className="main-scroll" tabIndex={0} aria-busy={busy} hidden={workspaceTab !== 'chat'}>
+        <div
+          className="main-scroll"
+          tabIndex={0}
+          aria-busy={busy}
+          hidden={workspaceTab !== 'chat'}
+          ref={mainScroll}
+          onScroll={(event) => {
+            const el = event.currentTarget
+            const away = el.scrollHeight - el.scrollTop - el.clientHeight > 120
+            setShowScrollDown((prev) => (prev === away ? prev : away))
+          }}
+        >
           {!file && (
             <>
               {showWelcome && (
@@ -720,6 +733,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           )}
         </div>
         <section className="composer-dock" aria-label={t.composer} hidden={workspaceTab !== 'chat'}>
+          {showScrollDown && (
+            <button
+              type="button"
+              className="scroll-down"
+              aria-label={t.scrollToBottom}
+              onClick={() => {
+                const el = mainScroll.current
+                if (!el) return
+                const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+              }}
+            >
+              <ChevronDown size={17} />
+            </button>
+          )}
           <div className="composer-box" aria-busy={attachmentBusy}>
             <div
               className="composer-progress"

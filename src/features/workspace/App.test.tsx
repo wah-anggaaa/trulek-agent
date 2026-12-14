@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
@@ -84,6 +84,27 @@ describe('workspace flow', () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
   })
 
+  it('shows a scroll-to-bottom control only while the transcript is scrolled away', async () => {
+    const api = bridge()
+    render(<App bridge={api} />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
+    )
+    expect(screen.queryByRole('button', { name: 'Gulir ke bawah' })).not.toBeInTheDocument()
+    const scroll = document.querySelector('.main-scroll') as HTMLElement
+    Object.defineProperty(scroll, 'scrollHeight', { value: 800, configurable: true })
+    Object.defineProperty(scroll, 'clientHeight', { value: 300, configurable: true })
+    Object.defineProperty(scroll, 'scrollTop', { value: 0, writable: true, configurable: true })
+    fireEvent.scroll(scroll)
+    expect(await screen.findByRole('button', { name: 'Gulir ke bawah' })).toBeInTheDocument()
+    act(() => {
+      scroll.scrollTop = 500
+    })
+    fireEvent.scroll(scroll)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Gulir ke bawah' })).not.toBeInTheDocument(),
+    )
+  })
   it('keeps the initial center empty with folder access in the composer and panels folded', async () => {
     const api = bridge()
     const { container } = render(<App bridge={api} />)

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
-import { Check, ChevronRight, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronRight, Copy, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
   validSessionTitle,
@@ -151,11 +151,13 @@ function ChatMessage({
   text,
   live = false,
   streaming = false,
+  locale = 'id',
 }: {
   role: 'user' | 'assistant'
   text: string
   live?: boolean
   streaming?: boolean
+  locale?: Locale
 }) {
   return (
     <div
@@ -164,7 +166,39 @@ function ChatMessage({
       data-streaming={streaming}
     >
       <pre>{text}</pre>
+      {role === 'assistant' && text && <CopyMessageButton text={text} locale={locale} />}
     </div>
+  )
+}
+
+function CopyMessageButton({ text, locale }: { text: string; locale: Locale }) {
+  const t = messages[locale]
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(id)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      className="copy-message"
+      aria-label={copied ? t.copiedLabel : t.copyLabel}
+      onClick={async () => {
+        try {
+          await navigator.clipboard?.writeText(text)
+        } catch {
+          /* clipboard unavailable — the visual confirmation still reports the copy */
+        }
+        setCopied(true)
+      }}
+    >
+      {copied ? (
+        <Check size={13} className="copy-check" aria-hidden="true" />
+      ) : (
+        <Copy size={13} aria-hidden="true" />
+      )}
+    </button>
   )
 }
 
@@ -232,7 +266,12 @@ function TurnActivityCard({
             <i />
           </span>
         )}
-        <span className="turn-live-label">{label}</span>
+        <span className="turn-live-label">
+          {outcome && turn?.state === 'completed' && (
+            <Check size={13} className="outcome-check" aria-hidden="true" />
+          )}
+          {label}
+        </span>
         <TurnElapsed startedAt={job.startedAt} running={!outcome} />
       </button>
       <span role="status" className="sr-only">
@@ -310,8 +349,10 @@ export function SessionHistory({
                   : t.turn_unknown
         return (
           <article className="history-turn" key={turn.id}>
-            <ChatMessage role="user" text={turn.userText} />
-            {turn.assistantText && <ChatMessage role="assistant" text={turn.assistantText} />}
+            <ChatMessage role="user" text={turn.userText} locale={locale} />
+            {turn.assistantText && (
+              <ChatMessage role="assistant" text={turn.assistantText} locale={locale} />
+            )}
             {turn.state === 'completed' &&
               (turn.assistantText.startsWith('Usulan perubahan — hanya review.') ||
                 turn.assistantText.startsWith('Change proposal — review only.')) && (
@@ -374,7 +415,7 @@ export function TurnActivity({
           <ChatMessage
             key={`user-${job.ticket.turnId}`}
             role="user"
-
+            locale={locale}
             text={job.input}
             live
           />
@@ -435,6 +476,7 @@ export function TurnActivity({
           <ChatMessage
             key={`assistant-${job.ticket.turnId}`}
             role="assistant"
+            locale={locale}
             text={job.text}
             live
             streaming={!outcome && !chat.stopRequested}

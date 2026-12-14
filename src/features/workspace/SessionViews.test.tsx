@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TurnActivity } from './SessionViews'
@@ -122,6 +122,31 @@ describe('live turn motion state', () => {
     expect(container.querySelector('.turn-activity-rows')).toHaveTextContent('10')
     await user.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('confirms a copy with a drawn check and reverts after two seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const chat = chatState({
+      ticket,
+      input: 'halo',
+      text: 'Halo dunia',
+      sequence: 1,
+      outcome: null,
+      acknowledged: false,
+      error: null,
+      startedAt: Date.now(),
+    })
+    render(<TurnActivity bridge={createPreviewBridge()} chat={chat} locale="id" sessionId="s1" />)
+    const copy = screen.getByRole('button', { name: 'Salin pesan' })
+    await act(async () => {
+      fireEvent.click(copy)
+    })
+    expect(screen.getByRole('button', { name: 'Tersalin' })).toBeInTheDocument()
+    expect(document.querySelector('.copy-check')).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(2_100)
+    })
+    expect(screen.getByRole('button', { name: 'Salin pesan' })).toBeInTheDocument()
   })
 
   it('labels a completed turn and freezes the activity card', () => {
