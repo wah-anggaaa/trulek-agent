@@ -81,6 +81,8 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [attachmentBusy, setAttachmentBusy] = useState(false)
   const attachmentInput = useRef<HTMLInputElement>(null)
   const attachmentLock = useRef(false)
+  const mainScroll = useRef<HTMLDivElement>(null)
+  const [showScrollDown, setShowScrollDown] = useState(false)
 
   const [locale, setLocale] = useState<Locale>('id')
   const [projects, setProjects] = useState<Project[]>([])
@@ -291,6 +293,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const sampleTrigger = useRef<HTMLElement | null>(null)
   const request = useRef(0)
   const t = messages[locale]
+  // The idle "connection not verified" nag is gone on purpose; only real,
+  // transient statuses remain visible below the composer.
+  const availabilityNote = fileChatDemo
+    ? t.fileChatDemoStatus
+    : chat.starting
+      ? t.startingTurn
+      : chat.active
+        ? chat.job?.ticket.sessionId !== sessions.selected?.id
+          ? t.otherSessionTurn
+          : chat.stopRequested
+            ? t.stopWaiting
+            : t.streaming
+        : allowsAttempt(providerStatus)
+          ? ''
+          : t.chatUnavailable
   const welcomeIndex =
     Array.from(sessions.selected?.id ?? '').reduce(
       (hash, character) => (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0,
@@ -610,7 +627,18 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             />
           </Suspense>
         )}
-        <div className="main-scroll" tabIndex={0} aria-busy={busy} hidden={workspaceTab !== 'chat'}>
+        <div
+          className="main-scroll"
+          tabIndex={0}
+          aria-busy={busy}
+          hidden={workspaceTab !== 'chat'}
+          ref={mainScroll}
+          onScroll={(event) => {
+            const el = event.currentTarget
+            const away = el.scrollHeight - el.scrollTop - el.clientHeight > 120
+            setShowScrollDown((prev) => (prev === away ? prev : away))
+          }}
+        >
           {!file && (
             <>
               {showWelcome && (
@@ -705,7 +733,29 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           )}
         </div>
         <section className="composer-dock" aria-label={t.composer} hidden={workspaceTab !== 'chat'}>
+          {showScrollDown && (
+            <button
+              type="button"
+              className="scroll-down"
+              aria-label={t.scrollToBottom}
+              onClick={() => {
+                const el = mainScroll.current
+                if (!el) return
+                const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+                el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+              }}
+            >
+              <ChevronDown size={17} />
+            </button>
+          )}
           <div className="composer-box" aria-busy={attachmentBusy}>
+            <div
+              className="composer-progress"
+              data-on={chat.starting || chat.active ? '' : undefined}
+              aria-hidden="true"
+            >
+              <i />
+            </div>
             <div className="composer-context">
               <span className="device-context">
                 <Monitor size={13} />
@@ -723,7 +773,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 <ChevronDown size={11} />
               </button>
             </div>
-            {chat.error && (
+            {/* The stale-file verdict is silenced here on purpose: a reviewed-file
+                send self-heals with a refreshed copy (see useChatTurn), and the
+                backend still blocks any send it cannot verify. */}
+            {chat.error && chat.error !== 'file_changed' && (
               <div className="composer-error">
                 <p role="alert">{t[`error_${chat.error}`]}</p>
                 {chat.recovering && (
@@ -733,19 +786,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 )}
               </div>
             )}
-            {chat.stopError && (
+            {chat.stopError && chat.stopError !== 'file_changed' && (
               <p role="alert" className="composer-error">
                 {t[`error_${chat.stopError}`]}
               </p>
             )}
-            {chat.job?.error && (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
-              <div className="composer-error">
-                <p role="alert">{t[`error_${chat.job.error}`]}</p>
-                <button className="text-action" onClick={chat.retry}>
-                  {chat.job.outcome ? t.retryAck : t.resumeTurn}
-                </button>
-              </div>
-            )}
+            {chat.job?.error &&
+              chat.job.error !== 'file_changed' &&
+              (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
+                <div className="composer-error">
+                  <p role="alert">{t[`error_${chat.job.error}`]}</p>
+                  <button className="text-action" onClick={chat.retry}>
+                    {chat.job.outcome ? t.retryAck : t.resumeTurn}
+                  </button>
+                </div>
+              )}
             <input
               ref={attachmentInput}
               type="file"
@@ -802,7 +857,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                           if (!event.target.checked) setReviewProject(null)
                         }}
                       />
-                      {t.projectReadOptIn}
+                      <span className="sr-only">{t.projectReadOptIn}</span>
                     </label>
                     {readProject === project.id && (
                       <label className="project-read-opt-in">
@@ -814,7 +869,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                             setReviewProject(event.target.checked ? project.id : null)
                           }
                         />
-                        {t.projectReviewOptIn}
+                        <span className="sr-only">{t.projectReviewOptIn}</span>
                       </label>
                     )}
                   </>
@@ -893,7 +948,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                       className="icon-button send-button"
                       disabled={!canSend}
                       aria-label={t.send}
-                      title={fileChatDemo ? t.send : canSend ? t.sendAttempt : t.chatUnavailable}
+                      title={canSend ? t.send : t.chatUnavailable}
                       onClick={() => void sendDraft()}
                     >
                       <Send size={16} />
@@ -903,22 +958,12 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               </div>
             </div>
           </div>
-          <div className="composer-footnote" id="chat-availability">
-            <span className="status-dot" />
-            {fileChatDemo
-              ? t.fileChatDemoStatus
-              : chat.starting
-                ? t.startingTurn
-                : chat.active
-                  ? chat.job?.ticket.sessionId !== sessions.selected?.id
-                    ? t.otherSessionTurn
-                    : chat.stopRequested
-                      ? t.stopWaiting
-                      : t.streaming
-                  : allowsAttempt(providerStatus)
-                    ? t.sendAttempt
-                    : t.chatUnavailable}
-          </div>
+          {availabilityNote ? (
+            <div className="composer-footnote" id="chat-availability">
+              <span className="status-dot" />
+              {availabilityNote}
+            </div>
+          ) : null}
         </section>
       </main>
       <div className="panel-slot right-panel-slot">

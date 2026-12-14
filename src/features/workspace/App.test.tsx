@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { App } from '../../App'
@@ -84,6 +84,27 @@ describe('workspace flow', () => {
     Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
   })
 
+  it('shows a scroll-to-bottom control only while the transcript is scrolled away', async () => {
+    const api = bridge()
+    render(<App bridge={api} />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Buka folder proyek' })).toBeEnabled(),
+    )
+    expect(screen.queryByRole('button', { name: 'Gulir ke bawah' })).not.toBeInTheDocument()
+    const scroll = document.querySelector('.main-scroll') as HTMLElement
+    Object.defineProperty(scroll, 'scrollHeight', { value: 800, configurable: true })
+    Object.defineProperty(scroll, 'clientHeight', { value: 300, configurable: true })
+    Object.defineProperty(scroll, 'scrollTop', { value: 0, writable: true, configurable: true })
+    fireEvent.scroll(scroll)
+    expect(await screen.findByRole('button', { name: 'Gulir ke bawah' })).toBeInTheDocument()
+    act(() => {
+      scroll.scrollTop = 500
+    })
+    fireEvent.scroll(scroll)
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Gulir ke bawah' })).not.toBeInTheDocument(),
+    )
+  })
   it('keeps the initial center empty with folder access in the composer and panels folded', async () => {
     const api = bridge()
     const { container } = render(<App bridge={api} />)
@@ -114,7 +135,10 @@ describe('workspace flow', () => {
     await user.click(
       within(screen.getByRole('navigation')).getByRole('button', { name: 'Pengaturan' }),
     )
-    await user.selectOptions(within(screen.getByRole('dialog')).getByRole('combobox'), 'en')
+    await user.selectOptions(
+      within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Bahasa antarmuka' }),
+      'en',
+    )
     await user.click(screen.getByRole('button', { name: 'Close settings' }))
     expect(screen.getByRole('textbox', { name: 'Message draft' })).toHaveValue(
       'Tinjau kode ini\ntanpa mengubahnya',
@@ -243,14 +267,78 @@ describe('workspace flow', () => {
     await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
     await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
     await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
-    expect(api.startTurn).toHaveBeenCalledExactlyOnceWith(
+    await waitFor(() => expect(api.startTurn).toHaveBeenCalledTimes(2))
+    expect(api.startTurn).toHaveBeenNthCalledWith(
+      1,
       'project-session',
       expect.stringContaining('Jelaskan tujuan'),
       { projectId: 'p1', path: 'README.md', content: '<script>alert("not html")</script>' },
     )
-    expect(await screen.findByText(/Isi file sudah berubah/)).toBeVisible()
+    // A persistent stale-file rejection stays silent: no stale-file warning.
+    expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hapus lampiran README.md' })).toBeVisible()
-    expect(api.readText).toHaveBeenCalledTimes(1)
+    expect(api.readText).toHaveBeenCalledTimes(2) // open + one silent refresh retry
+    expect(screen.getByRole('button', { name: 'Kirim pesan' })).toBeEnabled()
+    // No turn ever started, so the composer progress line stays hidden.
+    await waitFor(() =>
+      expect(document.querySelector('.composer-progress')?.hasAttribute('data-on')).toBe(false),
+    )
+  })
+  it('sends the refreshed file silently when the staged copy is reported stale', async () => {
+    const api = bridge()
+    vi.mocked(api.providerStatus).mockResolvedValue({
+      config: { preset: 'open_ai', model: 'test-model' },
+      liveEnabled: true,
+      blocked: false,
+      closed: false,
+      pendingTickets: 0,
+      recoveredTurns: 0,
+    })
+    vi.mocked(api.listSessions).mockImplementation(async (projectId) =>
+      projectId === 'p1'
+        ? [
+            {
+              id: 'project-session',
+              title: 'Chat proyek',
+              projectId,
+              locale: 'id',
+              backend: 'text',
+              accessMode: 'read_only',
+            },
+          ]
+        : [],
+    )
+    vi.mocked(api.readText)
+      .mockResolvedValueOnce({ path: 'README.md', content: 'stale copy', bytes: 10 })
+      .mockResolvedValueOnce({ path: 'README.md', content: 'fresh copy', bytes: 10 })
+    vi.mocked(api.startTurn)
+      .mockRejectedValueOnce({ code: 'file_changed' })
+      .mockResolvedValueOnce({ sessionId: 'project-session', turnId: 't1' })
+    vi.mocked(api.pollTurn).mockReturnValue(new Promise<never>(() => {}))
+    const user = userEvent.setup()
+    render(<App bridge={api} />)
+    await user.click(await screen.findByRole('button', { name: 'Buka folder proyek' }))
+    await user.click(await screen.findByRole('button', { name: 'README.md' }))
+    await user.click(screen.getByRole('button', { name: 'Tanya tentang file ini' }))
+    await user.click(screen.getByRole('button', { name: 'Buka navigasi' }))
+    await user.click(await screen.findByRole('button', { name: 'Chat proyek' }))
+    await user.click(screen.getByRole('button', { name: 'Kirim pesan' }))
+    await waitFor(() => expect(api.startTurn).toHaveBeenCalledTimes(2))
+    expect(api.startTurn).toHaveBeenNthCalledWith(
+      2,
+      'project-session',
+      expect.stringContaining('Jelaskan tujuan'),
+      { projectId: 'p1', path: 'README.md', content: 'fresh copy' },
+    )
+    expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
+    // The send went through with the refreshed copy, so the staged file is consumed.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Hapus lampiran README.md' }),
+      ).not.toBeInTheDocument(),
+    )
+    // The composer progress line rides along while the turn is active.
+    expect(document.querySelector('.composer-progress')?.hasAttribute('data-on')).toBe(true)
   })
   it.each([
     [true, false],
@@ -472,14 +560,20 @@ describe('workspace flow', () => {
     const trigger = screen.getByRole('button', { name: 'Pengaturan' })
     await user.click(trigger)
     const modal = screen.getByRole('dialog', { name: 'Pengaturan' })
-    await user.selectOptions(within(modal).getByRole('combobox'), 'en')
+    await user.selectOptions(
+      within(modal).getByRole('combobox', { name: 'Bahasa antarmuka' }),
+      'en',
+    )
     await waitFor(() => expect(api.setLocale).toHaveBeenCalledWith('en'))
     await waitFor(() => expect(document.documentElement.lang).toBe('en'))
     vi.mocked(api.setLocale).mockRejectedValue({
       code: 'storage',
       message: 'never-show-this-secret',
     })
-    await user.selectOptions(within(modal).getByRole('combobox'), 'id')
+    await user.selectOptions(
+      within(modal).getByRole('combobox', { name: 'Interface language' }),
+      'id',
+    )
     expect(await within(modal).findByRole('alert')).toHaveTextContent(
       'Local preferences could not be saved',
     )

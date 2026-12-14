@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
-import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronRight, Copy, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
   validSessionTitle,
@@ -151,11 +151,13 @@ function ChatMessage({
   text,
   live = false,
   streaming = false,
+  locale = 'id',
 }: {
   role: 'user' | 'assistant'
   text: string
   live?: boolean
   streaming?: boolean
+  locale?: Locale
 }) {
   return (
     <div
@@ -164,6 +166,137 @@ function ChatMessage({
       data-streaming={streaming}
     >
       <pre>{text}</pre>
+      {role === 'assistant' && text && <CopyMessageButton text={text} locale={locale} />}
+    </div>
+  )
+}
+
+function CopyMessageButton({ text, locale }: { text: string; locale: Locale }) {
+  const t = messages[locale]
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const id = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(id)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      className="copy-message"
+      aria-label={copied ? t.copiedLabel : t.copyLabel}
+      onClick={async () => {
+        try {
+          await navigator.clipboard?.writeText(text)
+        } catch {
+          /* clipboard unavailable — the visual confirmation still reports the copy */
+        }
+        setCopied(true)
+      }}
+    >
+      {copied ? (
+        <Check size={13} className="copy-check" aria-hidden="true" />
+      ) : (
+        <Copy size={13} aria-hidden="true" />
+      )}
+    </button>
+  )
+}
+
+function formatElapsed(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  return minutes ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`
+}
+
+function TurnElapsed({ startedAt, running = true }: { startedAt: number; running?: boolean }) {
+  // One tick per second keeps the timer honest without per-frame repaints.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [running])
+  return (
+    <span className="turn-timer" aria-hidden="true">
+      {formatElapsed(now - startedAt)}
+    </span>
+  )
+}
+
+function TurnActivityCard({
+  job,
+  chat,
+  locale,
+}: {
+  job: NonNullable<ChatTurnState['job']>
+  chat: ChatTurnState
+  locale: Locale
+}) {
+  const t = messages[locale]
+  const [open, setOpen] = useState(false)
+  const outcome = job.outcome
+  const turn = outcome?.status === 'finished' ? outcome.turn : null
+  const label = !outcome
+    ? chat.stopRequested
+      ? t.stopWaiting
+      : job.text
+        ? t.writingStatus
+        : t.thinkingStatus
+    : turn?.state === 'completed'
+      ? t.turn_completed
+      : turn?.state === 'cancelled'
+        ? t.turn_cancelled
+        : t.turn_failed
+  const active = !outcome && !chat.stopRequested
+  return (
+    <div className="turn-activity">
+      <button
+        type="button"
+        className="turn-activity-toggle"
+        aria-expanded={open}
+        aria-label={t.activityToggle}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRight className="turn-activity-chevron" size={12} aria-hidden="true" />
+        {active && (
+          <span className="chat-working" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        <span className="turn-live-label">
+          {outcome && turn?.state === 'completed' && (
+            <Check size={13} className="outcome-check" aria-hidden="true" />
+          )}
+          {label}
+        </span>
+        <TurnElapsed startedAt={job.startedAt} running={!outcome} />
+      </button>
+      <span role="status" className="sr-only">
+        {label}
+      </span>
+      <div className="turn-activity-body" data-open={open ? '' : undefined}>
+        <div className="turn-activity-inner">
+          <ol className="turn-phases">
+            <li data-state="done">{t.phaseStart}</li>
+            <li data-state={outcome ? 'done' : chat.stopRequested ? 'pending' : 'current'}>
+              {t.phaseWork}
+            </li>
+            <li
+              data-state={outcome ? (turn?.state === 'completed' ? 'done' : 'failed') : 'pending'}
+            >
+              {outcome && turn?.state !== 'completed' && turn?.state !== 'cancelled'
+                ? t.turn_failed
+                : t.turn_completed}
+            </li>
+          </ol>
+          <p className="turn-activity-rows">
+            {t.activityChars}: <b>{job.text.length.toLocaleString(locale)}</b>
+          </p>
+        </div>
+      </div>
     </div>
   )
 }
@@ -216,8 +349,10 @@ export function SessionHistory({
                   : t.turn_unknown
         return (
           <article className="history-turn" key={turn.id}>
-            <ChatMessage role="user" text={turn.userText} />
-            {turn.assistantText && <ChatMessage role="assistant" text={turn.assistantText} />}
+            <ChatMessage role="user" text={turn.userText} locale={locale} />
+            {turn.assistantText && (
+              <ChatMessage role="assistant" text={turn.assistantText} locale={locale} />
+            )}
             {turn.state === 'completed' &&
               (turn.assistantText.startsWith('Usulan perubahan — hanya review.') ||
                 turn.assistantText.startsWith('Change proposal — review only.')) && (
@@ -280,20 +415,13 @@ export function TurnActivity({
           <ChatMessage
             key={`user-${job.ticket.turnId}`}
             role="user"
-
+            locale={locale}
             text={job.input}
             live
           />
         )}
-        {!outcome && !job.text && !job.demoReadPath && !job.readApproval && !chat.stopRequested && (
-          <div className="history-turn-meta" role="status">
-            <span className="chat-working" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            {t.streaming}
-          </div>
+        {(outcome || (!job.demoReadPath && !job.readApproval)) && (
+          <TurnActivityCard job={job} chat={chat} locale={locale} />
         )}
         {job.readApproval && !outcome && (
           <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
@@ -348,22 +476,13 @@ export function TurnActivity({
           <ChatMessage
             key={`assistant-${job.ticket.turnId}`}
             role="assistant"
+            locale={locale}
             text={job.text}
             live
             streaming={!outcome && !chat.stopRequested}
           />
         )}
-        {(chat.stopRequested || outcome) && (
-          <div className="history-turn-meta" role="status">
-            {!outcome
-              ? t.stopWaiting
-              : turn?.state === 'completed'
-                ? t.turn_completed
-                : turn?.state === 'cancelled'
-                  ? t.turn_cancelled
-                  : t.turn_failed}
-          </div>
-        )}
+
         {job.changeReview && turn?.state === 'completed' && (
           <ChangeReviewCard
             key={job.changeReview.proposalId}

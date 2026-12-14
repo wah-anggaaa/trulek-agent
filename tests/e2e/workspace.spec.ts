@@ -93,7 +93,10 @@ async function maxPixelDelta(page: Page, first: Buffer, second: Buffer) {
 }
 async function selectLocale(page: Page, locale: 'id' | 'en') {
   await page.locator('.main-navigation [aria-controls="settings-dialog"]').click()
-  await page.getByRole('dialog').getByRole('combobox').selectOption(locale)
+  await page
+    .getByRole('dialog')
+    .getByRole('combobox', { name: /^(Bahasa antarmuka|Interface language)$/ })
+    .selectOption(locale)
   await page.keyboard.press('Escape')
   await waitForFiniteMotion(page)
 }
@@ -611,7 +614,7 @@ for (const width of [900, 1568]) {
     }
     await modal.getByRole('button', { name: 'Tutup pengaturan' }).focus()
     await page.keyboard.press('Shift+Tab')
-    await expect(modal.getByRole('combobox')).toBeFocused()
+    await expect(modal.getByRole('combobox').last()).toBeFocused()
     await page.locator('.left-toggle').evaluate((el: HTMLButtonElement) => el.focus())
     expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
       true,
@@ -621,7 +624,9 @@ for (const width of [900, 1568]) {
         .violations,
     ).toEqual([])
     if (width === 900) await evidence(page, 'settings_id')
-    await modal.getByRole('combobox').selectOption('en')
+    await modal
+      .getByRole('combobox', { name: /^(Bahasa antarmuka|Interface language)$/ })
+      .selectOption('en')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
     expect(
@@ -677,7 +682,10 @@ for (const width of [900, 1568]) {
     await evidence(page, width === 900 ? 'sidebar_footer_compact' : 'sidebar_footer')
     await trigger.click()
     await expect(page.getByRole('dialog', { name: 'Pengaturan' })).toBeVisible()
-    await page.getByRole('dialog').getByRole('combobox').selectOption('en')
+    await page
+      .getByRole('dialog')
+      .getByRole('combobox', { name: /^(Bahasa antarmuka|Interface language)$/ })
+      .selectOption('en')
     await page.keyboard.press('Escape')
     const englishTrigger = page.getByRole('button', { name: 'Settings', exact: true })
     await expect(englishTrigger).toBeFocused()
@@ -1550,6 +1558,11 @@ for (const width of [900, 1568]) {
                 case 'start_turn':
                   if (args.projectFile) {
                     Reflect.set(window, 'reviewedProjectFile', args.projectFile)
+                    Reflect.set(
+                      window,
+                      'reviewedStarts',
+                      (Number(Reflect.get(window, 'reviewedStarts')) || 0) + 1,
+                    )
                     throw { code: 'file_changed' }
                   }
                   state.turns.push(String(args.text))
@@ -1790,9 +1803,10 @@ for (const width of [900, 1568]) {
       await page
         .getByRole('button', { name: en ? 'Send message' : 'Kirim pesan', exact: true })
         .click()
-      await expect(page.getByRole('alert')).toContainText(
-        en ? 'This file changed.' : 'Isi file sudah berubah.',
-      )
+      // The stale-file verdict never nags: one silent refresh retry happens behind
+      // the scenes (still rejected by this contract stub) and no warning renders.
+      await page.waitForFunction(() => Number(Reflect.get(window, 'reviewedStarts') ?? 0) >= 2)
+      await expect(page.getByRole('alert')).toHaveCount(0)
       expect(await page.evaluate(() => Reflect.get(window, 'reviewedProjectFile'))).toMatchObject({
         projectId: 'homepage-project',
         path: 'index.html',
@@ -1890,7 +1904,7 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await card.getByRole('button', { name: 'Izinkan baca' }).click()
   const diff = page.getByRole('region', { name: 'Usulan diff · Simulasi' })
   const turn = page.locator('.live-turn')
-  await expect(turn.locator('.chat-message-assistant + [role="status"]')).toHaveText('Selesai')
+  await expect(turn.locator('.turn-activity [role="status"]')).toHaveText('Selesai')
   await expect(turn.locator('.chat-message-assistant h2')).toHaveCount(0)
   await expect(diff).toContainText('+# Loka Studio')
   await expect(page.locator('.live-turn')).toContainText('Tidak ada file yang diubah.')

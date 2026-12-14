@@ -12,6 +12,12 @@
   --green: #a0b99b;
   --copper: #d19b72;
   color-scheme: dark;
+  /* Motion tokens: one easing family and one speed multiplier (--motion).
+     Durations scale with calc() so the in-app speed setting and reduced
+     motion can slow or stop everything from a single place. */
+  --motion: 1;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 }
 * {
   box-sizing: border-box;
@@ -1757,12 +1763,12 @@ select {
   padding: 4px 0;
 }
 .chat-message[data-live='true'] {
-  animation: chat-message-enter 180ms ease-out both;
+  animation: chat-message-enter calc(280ms * var(--motion, 1)) var(--ease-out) both;
 }
 @keyframes chat-message-enter {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -1775,6 +1781,280 @@ select {
   gap: 8px;
   min-height: 17px;
 }
+.turn-live-meta {
+  flex-wrap: wrap;
+}
+.turn-live-label {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+}
+/* Shimmer sweep rides on transform only (the compositor), never on mask or
+   background position: those repaint the page every frame (Antigravity lesson). */
+.turn-live-label::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 42%, rgb(226 233 218 / 14%) 50%, transparent 58%);
+  transform: translateX(-120%);
+  animation: turn-shimmer calc(2.4s * var(--motion, 1)) var(--ease-in-out) infinite;
+}
+@keyframes turn-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  55%,
+  100% {
+    transform: translateX(220%);
+  }
+}
+.turn-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+.turn-activity {
+  margin: 2px 0 6px;
+}
+.turn-activity-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background calc(160ms * var(--motion, 1)) var(--ease-out);
+}
+.turn-activity-toggle:hover {
+  background: rgb(231 225 216 / 6%);
+}
+.turn-activity-chevron {
+  flex-shrink: 0;
+  opacity: 0.6;
+  transition: transform calc(260ms * var(--motion, 1)) var(--ease-out);
+}
+.turn-activity-toggle[aria-expanded='true'] .turn-activity-chevron {
+  transform: rotate(90deg);
+}
+.turn-activity-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows calc(320ms * var(--motion, 1)) var(--ease-out);
+}
+.turn-activity-body[data-open] {
+  grid-template-rows: 1fr;
+}
+.turn-activity-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.turn-phases {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.turn-phases li {
+  position: relative;
+  padding-left: 17px;
+}
+.turn-phases li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid #6b665d;
+}
+.turn-phases li[data-state='done']::before {
+  background: var(--green);
+  border-color: var(--green);
+}
+.turn-phases li[data-state='failed']::before {
+  background: var(--copper);
+  border-color: var(--copper);
+}
+.turn-phases li[data-state='current'] {
+  color: #e7e1d8;
+}
+.turn-phases li[data-state='current']::before {
+  border-color: var(--green);
+}
+.turn-phases li[data-state='current']::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--green);
+  animation: phase-ring calc(1.8s * var(--motion, 1)) var(--ease-out) infinite;
+}
+@keyframes phase-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.turn-activity-rows {
+  margin: 6px 0 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.turn-activity-rows b {
+  color: #cfc9be;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.send-button svg {
+  animation: icon-pop calc(220ms * var(--motion, 1)) var(--ease-out) both;
+}
+@keyframes icon-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+.send-button {
+  transition:
+    transform calc(160ms * var(--motion, 1)) var(--ease-out),
+    background calc(160ms * var(--motion, 1)) var(--ease-out),
+    border-color calc(160ms * var(--motion, 1)) var(--ease-out);
+}
+.send-button:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.send-button:disabled {
+  transform: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.copy-message {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: rgb(32 30 27 / 85%);
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity calc(200ms * var(--motion, 1)) var(--ease-out),
+    transform calc(200ms * var(--motion, 1)) var(--ease-out),
+    color calc(160ms * var(--motion, 1)) var(--ease-out);
+}
+.chat-message:hover .copy-message,
+.copy-message:focus-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.copy-message:hover {
+  color: #e7e1d8;
+  border-color: var(--border);
+}
+.copy-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: check-draw calc(360ms * var(--motion, 1)) var(--ease-out) forwards;
+}
+.outcome-check {
+  color: var(--green);
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.outcome-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: check-draw calc(420ms * var(--motion, 1)) var(--ease-out) forwards;
+}
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.scroll-down {
+  position: absolute;
+  top: -44px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: #232220ee;
+  color: var(--muted);
+  cursor: pointer;
+  box-shadow: 0 6px 18px #0006;
+  animation: scroll-down-in calc(220ms * var(--motion, 1)) var(--ease-out) both;
+  transition:
+    color calc(160ms * var(--motion, 1)) var(--ease-out),
+    transform calc(160ms * var(--motion, 1)) var(--ease-out);
+}
+.scroll-down:hover {
+  color: #e7e1d8;
+  transform: translateY(-2px);
+}
+@keyframes scroll-down-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.attachment-list li {
+  animation: chip-in calc(220ms * var(--motion, 1)) var(--ease-out) both;
+}
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
 .chat-working {
   display: inline-flex;
   gap: 3px;
@@ -1785,13 +2065,25 @@ select {
   height: 4px;
   border-radius: 50%;
   background: #b5c6a9;
-  animation: chat-working-pulse 1s ease-in-out infinite alternate;
+  animation: chat-dot-rise calc(1.4s * var(--motion, 1)) var(--ease-out) infinite;
 }
 .chat-working i:nth-child(2) {
-  animation-delay: 120ms;
+  animation-delay: calc(0.14s * var(--motion, 1));
 }
 .chat-working i:nth-child(3) {
-  animation-delay: 240ms;
+  animation-delay: calc(0.28s * var(--motion, 1));
+}
+@keyframes chat-dot-rise {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.35;
+  }
+  35% {
+    transform: translateY(-3px) scale(1);
+    opacity: 1;
+  }
 }
 .chat-message[data-streaming='true'] pre::after {
   content: '';
@@ -1801,21 +2093,89 @@ select {
   margin-left: 3px;
   background: #b5c6a9;
   vertical-align: -0.1em;
-  animation: chat-working-pulse 600ms ease-in-out infinite alternate;
+  animation: chat-caret-blink calc(1s * var(--motion, 1)) var(--ease-in-out) infinite alternate;
 }
-@keyframes chat-working-pulse {
+@keyframes chat-caret-blink {
   from {
-    opacity: 0.35;
+    opacity: 0.25;
   }
   to {
     opacity: 1;
   }
 }
+.composer-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 20px 20px 0 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(300ms * var(--motion, 1)) var(--ease-out);
+}
+.composer-progress[data-on] {
+  opacity: 1;
+}
+.composer-progress i {
+  position: absolute;
+  inset: 0;
+  width: 30%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #b5c6a9 50%, transparent);
+  transform: translateX(-110%);
+  animation: composer-progress-slide calc(1.6s * var(--motion, 1)) var(--ease-in-out) infinite;
+}
+.composer-progress:not([data-on]) i {
+  animation: none;
+}
+@keyframes composer-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(430%);
+  }
+}
+/* Hidden tabs: pause running animations in place so they resume in step
+   instead of jumping (scoped selectors, never a global * rule). */
+[data-motion-paused] .chat-working i,
+[data-motion-paused] .turn-live-label::after,
+[data-motion-paused] .composer-progress i,
+[data-motion-paused] .turn-phases li[data-state='current']::after,
+[data-motion-paused] .chat-message[data-streaming='true'] pre::after,
+[data-motion-paused] .send-button svg,
+[data-motion-paused] .scroll-down,
+[data-motion-paused] .attachment-list li {
+  animation-play-state: paused;
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-message[data-live='true'],
   .chat-working i,
-  .chat-message[data-streaming='true'] pre::after {
+  .chat-message[data-streaming='true'] pre::after,
+  .turn-live-label::after,
+  .composer-progress i,
+  .turn-phases li[data-state='current']::after,
+  .send-button svg,
+  .copy-check path,
+  .outcome-check path,
+  .scroll-down,
+  .attachment-list li {
     animation: none;
+  }
+  .copy-check path,
+  .outcome-check path {
+    stroke-dashoffset: 0;
+  }
+  .composer-progress,
+  .turn-activity-body,
+  .turn-activity-chevron,
+  .turn-activity-toggle,
+  .send-button,
+  .copy-message,
+  .scroll-down {
+    transition: none;
   }
 }
 
