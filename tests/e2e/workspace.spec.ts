@@ -3,29 +3,39 @@ import AxeBuilder from '@axe-core/playwright'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 
+// Screenshot naming convention: `YYYY-MM-DD — Area — Kondisi — Bahasa — Mode.png`.
 const screenshotTitles: Record<string, string> = {
-  'workspace_web-preview_id_empty': 'Awal ID',
-  'workspace_web-preview_id_reader': 'Pembaca Berkas ID',
-  'workspace_web-preview_id_error': 'Pesan Kesalahan ID',
-  'workspace_web-preview_id_collapsed': 'Pembaca Berkas Compact',
-  'workspace_web-preview_en_empty': 'Awal EN',
-  'workspace_web-preview_en_reader': 'Pembaca Berkas EN',
-  'chat-shell_web-preview_id_reference-size': 'Tampilan Awal',
-  'chat-shell_web-preview_en_draft-compact': 'Draf Compact EN',
-  'floating-panels_both-open_compact': 'Panel Terbuka Compact',
-  'panel_mid-close': 'Panel Mengecil',
-  footer_unified_compact: 'Panel Menyatu Compact',
-  footer_unified_reader: 'Panel Menyatu dan Berkas',
-  settings_id: 'Pengaturan Floating ID',
-  settings_en: 'Pengaturan Floating EN',
+  'workspace_web-preview_id_empty': 'Workspace — Tampilan Awal — ID',
+  'workspace_web-preview_id_reader': 'Workspace — Pembaca Berkas — ID',
+  'workspace_web-preview_id_error': 'Workspace — Pesan Kesalahan — ID',
+  'workspace_web-preview_id_collapsed': 'Workspace — Pembaca Berkas Ringkas — ID',
+  'workspace_web-preview_en_empty': 'Workspace — Tampilan Awal — EN',
+  'workspace_web-preview_en_reader': 'Workspace — Pembaca Berkas — EN',
+  'chat-shell_web-preview_id_reference-size': 'Chat — Tampilan Awal — ID',
+  'chat-shell_web-preview_en_draft-compact': 'Chat — Draf Ringkas — EN',
+  'floating-panels_both-open_compact': 'Panel — Proyek dan Konteks Terbuka — ID',
+  'panel_mid-close': 'Panel — Posisi Menutup — ID',
+  footer_unified_compact: 'Panel — Footer Menyatu Ringkas — ID',
+  footer_unified_reader: 'Panel — Footer Menyatu dengan Berkas — ID',
+  settings_id: 'Pengaturan — Dialog Melayang — ID',
+  settings_en: 'Pengaturan — Dialog Melayang — EN',
+  sidebar_footer_compact: 'Sidebar — Footer Ringkas — ID',
+  sidebar_footer: 'Sidebar — Footer — ID',
+  provider_model_saved_en: 'Pengaturan — Provider dan Model Tersimpan — EN',
+  native_off_id: 'Pengaturan — Koneksi Native Tidak Aktif — ID',
+  project_sessions_id: 'Sesi — Daftar Sesi Lokal Proyek — ID',
+  demo_streaming_id: 'Demo — Respons Mengalir — ID',
+  demo_read_approval_id: 'Demo — Persetujuan Baca — ID',
+  attachment_composer_id: 'Chat — Lampiran di Composer — ID',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
   await mkdir(process.env.EVIDENCE_DIR, { recursive: true })
+  const date = new Date().toISOString().slice(0, 10)
   await page.screenshot({
     path: path.join(
       process.env.EVIDENCE_DIR,
-      `TRULEK - R14 - ${screenshotTitles[name] ?? name}.png`,
+      `${date} — ${screenshotTitles[name] ?? name} — Preview Web.png`,
     ),
     fullPage: true,
   })
@@ -664,7 +674,7 @@ for (const width of [900, 1568]) {
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([])
-    await evidence(page, width === 900 ? 'Sidebar Bawah Compact' : 'Sidebar Bawah')
+    await evidence(page, width === 900 ? 'sidebar_footer_compact' : 'sidebar_footer')
     await trigger.click()
     await expect(page.getByRole('dialog', { name: 'Pengaturan' })).toBeVisible()
     await page.getByRole('dialog').getByRole('combobox').selectOption('en')
@@ -735,7 +745,7 @@ for (const width of [900, 1568]) {
         en ? 'The connection is untested.' : 'Koneksi belum diuji.',
       )
       await expect(model).toHaveValue('deepseek-chat')
-      if (width === 1568 && en) await evidence(page, 'Provider Model Tersimpan EN')
+      if (width === 1568 && en) await evidence(page, 'provider_model_saved_en')
       await model.fill('unsaved-model')
       await page.keyboard.press('Escape')
       expect(await page.locator('main').boundingBox()).toEqual(before)
@@ -754,7 +764,7 @@ for (const width of [900, 1568]) {
         }),
       ).toBeVisible()
       await expect(modal.locator('input[type=password]')).toHaveCount(0)
-      if (width === 900 && !en) await evidence(page, 'Koneksi Native Nonaktif ID')
+      if (width === 900 && !en) await evidence(page, 'native_off_id')
       await modal.getByRole('button', { name: 'Provider & Model', exact: true }).click()
       await modal
         .getByRole('button', {
@@ -810,7 +820,7 @@ for (const width of [900, 1568]) {
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([])
-    if (width === 1568) await evidence(page, 'Sesi Lokal Proyek')
+    if (width === 1568) await evidence(page, 'project_sessions_id')
     await page.getByRole('combobox', { name: 'Sesi untuk' }).selectOption('none')
     await expect(page.locator('.session-row')).toHaveText('Tanpa proyek pertama')
     await page.getByRole('button', { name: 'Tanpa proyek pertama', exact: true }).click()
@@ -1280,7 +1290,7 @@ for (const width of [900, 1568]) {
         await page.screenshot({
           path: path.join(
             process.env.R20_EVIDENCE_DIR,
-            `TRULEK - R20 - ${label} ${locale.toUpperCase()} - IPC Sintetis.png`,
+            `${new Date().toISOString().slice(0, 10)} — Pengaturan — ${label} — ${locale.toUpperCase()} — IPC Sintetis.png`,
           ),
         })
       }
@@ -1443,7 +1453,7 @@ for (const locale of ['id', 'en'] as const)
         await page.screenshot({
           path: path.join(
             process.env.R21_EVIDENCE_DIR,
-            `TRULEK - R21 - Shell Manual ${locale.toUpperCase()} - IPC Sintetis.png`,
+            `${new Date().toISOString().slice(0, 10)} — Pengaturan — Shell Manual — ${locale.toUpperCase()} — IPC Sintetis.png`,
           ),
         })
       }
@@ -1659,6 +1669,7 @@ for (const width of [900, 1568]) {
         }),
       ).toBe(true)
       await expect(page.locator('.composer-privacy')).toHaveCount(0)
+      if (width === 1568 && !en) await evidence(page, 'attachment_composer_id')
       if (process.env.COMPOSER_EVIDENCE && width === 1568 && !en) {
         await page.screenshot({ path: process.env.COMPOSER_EVIDENCE })
       }
@@ -1688,7 +1699,7 @@ for (const width of [900, 1568]) {
         await page.screenshot({
           path: path.join(
             process.env.R22_EVIDENCE_DIR,
-            `TRULEK - R22 - Lampiran dan Changes ${locale.toUpperCase()} - IPC Sintetis.png`,
+            `${new Date().toISOString().slice(0, 10)} — Chat — Lampiran dan Perubahan — ${locale.toUpperCase()} — IPC Sintetis.png`,
           ),
         })
       }
@@ -1757,7 +1768,7 @@ for (const width of [900, 1568]) {
         await page.screenshot({
           path: path.join(
             process.env.R22_EVIDENCE_DIR,
-            `TRULEK - R22 - Terminal ${locale.toUpperCase()} - IPC Sintetis.png`,
+            `${new Date().toISOString().slice(0, 10)} — Terminal — Sesi Aktif — ${locale.toUpperCase()} — IPC Sintetis.png`,
           ),
         })
       page.once('dialog', (dialog) => dialog.accept())
@@ -1794,7 +1805,10 @@ for (const width of [900, 1568]) {
       if (!en && width === 1568 && process.env.DEMO_EVIDENCE_DIR) {
         await mkdir(process.env.DEMO_EVIDENCE_DIR, { recursive: true })
         await page.screenshot({
-          path: path.join(process.env.DEMO_EVIDENCE_DIR, 'File Berubah.png'),
+          path: path.join(
+            process.env.DEMO_EVIDENCE_DIR,
+            `${new Date().toISOString().slice(0, 10)} — Demo — File Berubah — ID — Simulasi.png`,
+          ),
         })
       }
       expect(
@@ -1822,6 +1836,7 @@ test('opt-in file-chat mock streams, stops, and keeps partial output in session 
     'data-streaming',
     'true',
   )
+  await evidence(page, 'demo_streaming_id')
   const sides = await page.locator('.live-turn .history-turn').evaluate((turn) => {
     const bounds = turn.getBoundingClientRect()
     const user = turn.querySelector('.chat-message-user')!.getBoundingClientRect()
@@ -1865,6 +1880,7 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await send.click()
   await expect(card).toContainText('README.md')
   await expect(page.locator('.demo-tool-card pre')).toHaveCount(0)
+  await evidence(page, 'demo_read_approval_id')
   await card.getByRole('button', { name: 'Tolak' }).click()
   await expect(page.locator('.live-turn pre').last()).toContainText('README.md tidak dibaca.')
   await expect(page.locator('.demo-tool-card pre')).toHaveCount(0)
@@ -1880,7 +1896,12 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await expect(page.locator('.live-turn')).toContainText('Tidak ada file yang diubah.')
   if (process.env.DEMO_EVIDENCE_DIR) {
     await mkdir(process.env.DEMO_EVIDENCE_DIR, { recursive: true })
-    await page.screenshot({ path: path.join(process.env.DEMO_EVIDENCE_DIR, 'Usulan Diff.png') })
+    await page.screenshot({
+      path: path.join(
+        process.env.DEMO_EVIDENCE_DIR,
+        `${new Date().toISOString().slice(0, 10)} — Demo — Usulan Diff — ID — Simulasi.png`,
+      ),
+    })
   }
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
   await expect(page.locator('.code-content')).toContainText('# Loka\n')
@@ -1893,7 +1914,10 @@ test('demo reviews a diff, applies only after explicit approval, and checks the 
   await expect(diff).toContainText('Pemeriksaan contoh lulus')
   if (process.env.DEMO_EVIDENCE_DIR) {
     await page.screenshot({
-      path: path.join(process.env.DEMO_EVIDENCE_DIR, 'Terapkan dan Cek.png'),
+      path: path.join(
+        process.env.DEMO_EVIDENCE_DIR,
+        `${new Date().toISOString().slice(0, 10)} — Demo — Terapkan dan Cek — ID — Simulasi.png`,
+      ),
     })
   }
   await page.getByRole('button', { name: 'README.md', exact: true }).click()
