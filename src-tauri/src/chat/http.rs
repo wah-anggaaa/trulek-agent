@@ -2487,7 +2487,10 @@ mod additional_tests {
         w.join().unwrap();
         assert_eq!(turn.state, "completed");
         assert_eq!(turn.assistant_text, "local model works");
-        assert_eq!(db.turn(&turn.id).unwrap().assistant_text, "local model works");
+        assert_eq!(
+            db.turn(&turn.id).unwrap().assistant_text,
+            "local model works"
+        );
     }
     fn native_fixture(protocol: Protocol) -> String {
         if protocol == Protocol::Anthropic {
