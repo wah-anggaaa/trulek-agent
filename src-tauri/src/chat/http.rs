@@ -2216,7 +2216,10 @@ mod tests {
         })
         .unwrap();
         w.join().unwrap();
-        let detail = format!("error_code={:?} text={:?}", turn.error_code, turn.assistant_text);
+        let detail = format!(
+            "error_code={:?} text={:?}",
+            turn.error_code, turn.assistant_text
+        );
         assert_eq!(turn.state, "cancelled", "{detail}");
         assert_eq!(turn.error_code.as_deref(), Some("cancelled"));
         assert_eq!(turn.assistant_text, "half");
