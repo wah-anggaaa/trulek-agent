@@ -11,7 +11,7 @@
 - **Sesi/riwayat:** jendela 250 baris sesi (paging lanjutan), riwayat 200 turn / 2 MiB yang mengutamakan suffix terbaru, kursor konsisten, tanpa duplikasi.
 - **UI:** shell referensi ID/EN, panel dapat dilipat, Settings melayang, aksesibilitas keyboard + axe, reduced-motion.
 
-Bukti: seluruh check lokal hijau (Vitest, SQL/ACL/recovery Python, test runner Node, format/lint/typecheck/build, lisensi, audit). Bukti native = CI Windows/Linux (test Rust, PTY/ConPTY, Clippy ketat, paket NSIS/DEB/AppImage terkunci) — lihat run CI terbaru di README. Screenshot bukti ada di Drive `trulek-ss` (semua berwatermark sintetis).
+Bukti: seluruh check lokal hijau (Vitest 131, SQL/ACL/recovery Python 35, test runner Node 6, format/lint/typecheck/build, lisensi, audit); E2E browser 46/46. Bukti native batch ini: [CI 49280174328](https://github.com/wah-anggaaa/trulek-agent/actions/runs/49280174328) pada commit `c10c2f5` lulus enam job (test Rust headless + native Windows/Linux termasuk fault-injection terminal & workspace besar, Clippy ketat, audit, paket NSIS/DEB/AppImage terkunci). Screenshot bukti ada di Drive `trulek-ss` (semua berwatermark sintetis).
 
 ## Gerbang yang belum lewat
 
