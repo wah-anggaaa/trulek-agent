@@ -1,6 +1,6 @@
 //! Bounded backend HTTP adapter selected by native desktop startup.
 //! Supported provider protocols may use the single host-defined read_file tool.
-//! Tests alone can inject a loopback endpoint with a hard-coded synthetic key.
+//! Tests alone carry synthetic keys; loopback endpoints come only from user-approved custom config.
 use super::{
     credentials::CredentialLease,
     provider::{Chunk, Context, Control, Failure, Provider, TextStream},
@@ -362,7 +362,7 @@ fn produce(
     let control = &sender.control;
     control.check()?;
     let pin = if custom {
-        Some(resolve_public(&endpoint)?)
+        Some(resolve_and_pin(&endpoint)?)
     } else {
         None
     };
@@ -988,48 +988,26 @@ fn produce_models(lease: CredentialLease, control: &JobControl) -> Result<Vec<St
     auth.set_sensitive(true);
     read_models(endpoint, auth, control, preset)
 }
-/// Validate resolved addresses, then PIN the entire allowed answer set into reqwest.
-/// No second DNS lookup/redirect/proxy can rebind the key to loopback/private hosts.
-fn public_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !(a == 0
-                || a == 10
-                || a == 127
-                || a >= 224
-                || (a == 100 && (64..=127).contains(&b))
-                || (a == 169 && b == 254)
-                || (a == 172 && (16..=31).contains(&b))
-                || (a == 192
-                    && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
-                || (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100)))
-                || (a == 203 && b == 0 && c == 113))
-        }
-        IpAddr::V6(ip) => {
-            let s = ip.segments();
-            // Conservative global-unicast only; exclude IETF special-purpose and documentation.
-            (s[0] & 0xe000) == 0x2000
-                && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
-                && s[0] != 0x2002
-                && !(s[0] == 0x3fff && s[1] < 0x1000)
-        }
-    }
-}
-fn resolve_public(endpoint: &Url) -> Result<(String, Vec<std::net::SocketAddr>), Failure> {
+/// Resolve once, then PIN the entire allowed answer set into reqwest so no second
+/// DNS lookup/redirect/proxy can rebind the key. Reference endpoint policy: any
+/// user-approved host, including loopback and private networks for local models.
+fn resolve_and_pin(endpoint: &Url) -> Result<(String, Vec<std::net::SocketAddr>), Failure> {
     use std::net::ToSocketAddrs;
     let host = endpoint.host_str().ok_or(Failure::Protocol)?;
-    let addresses: Vec<_> = (
-        host,
-        endpoint.port_or_known_default().ok_or(Failure::Protocol)?,
-    )
-        .to_socket_addrs()
-        .map_err(|_| Failure::Io)?
-        .take(17)
-        .collect();
-    if addresses.is_empty() || addresses.len() > 16 || addresses.iter().any(|a| !public_ip(a.ip()))
-    {
+    let port = endpoint.port_or_known_default().ok_or(Failure::Protocol)?;
+    let literal = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<std::net::IpAddr>();
+    let addresses: Vec<_> = match literal {
+        Ok(ip) => vec![std::net::SocketAddr::new(ip, port)],
+        Err(_) => (host, port)
+            .to_socket_addrs()
+            .map_err(|_| Failure::Io)?
+            .take(17)
+            .collect(),
+    };
+    if addresses.is_empty() || addresses.len() > 16 {
         return Err(Failure::Protocol);
     }
     Ok((host.into(), addresses))
@@ -1043,7 +1021,7 @@ fn read_models(
     use super::provider::ProviderPreset;
     control.check()?;
     let pin = if preset == ProviderPreset::Custom {
-        Some(resolve_public(&endpoint)?)
+        Some(resolve_and_pin(&endpoint)?)
     } else {
         None
     };
@@ -1388,28 +1366,18 @@ mod tests {
         }
     }
     #[test]
-    fn custom_dns_filter_rejects_private_mapped_reserved_addresses() {
-        for ip in [
-            "127.0.0.1",
-            "10.1.2.3",
-            "169.254.169.254",
-            "100.64.0.1",
-            "172.16.0.1",
-            "192.168.1.1",
-            "198.18.0.1",
-            "224.1.1.1",
-            "0.0.0.0",
-            "::1",
-            "::ffff:8.8.8.8",
-            "fc00::1",
-            "fe80::1",
-            "2001:db8::1",
-            "2002::1",
+    fn custom_dns_resolution_pins_local_and_remote_literals() {
+        for (url, socket) in [
+            ("http://127.0.0.1:8080/v1", "127.0.0.1:8080"),
+            ("http://[::1]:11434/v1", "[::1]:11434"),
+            ("https://192.168.1.10/v1", "192.168.1.10:443"),
+            ("https://10.1.2.3:8443/v1", "10.1.2.3:8443"),
         ] {
-            assert!(!public_ip(ip.parse().unwrap()), "{ip}");
+            let expected: std::net::SocketAddr = socket.parse().unwrap();
+            let (host, addresses) = resolve_and_pin(&Url::parse(url).unwrap()).unwrap();
+            assert_eq!(addresses, [expected], "{url}");
+            assert!(!host.is_empty());
         }
-        assert!(public_ip("8.8.8.8".parse().unwrap()));
-        assert!(public_ip("2606:4700:4700::1111".parse().unwrap()));
     }
     #[test]
     fn catalog_ids_are_bounded_validated_sorted_and_deduplicated() {
