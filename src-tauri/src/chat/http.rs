@@ -2336,7 +2336,9 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["started", "failed"]);
-        assert!(matches!(&events[1].kind, EventKind::TurnFailed { code } if *code == "provider_rate_limit"));
+        assert!(
+            matches!(&events[1].kind, EventKind::TurnFailed { code } if *code == "provider_rate_limit")
+        );
     }
     #[test]
     fn mock_constructor_is_loopback_only() {
