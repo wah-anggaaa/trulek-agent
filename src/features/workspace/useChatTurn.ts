@@ -236,10 +236,21 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     setError(null)
     try {
       // Revalidate for every explicit send. Stale displayed policy cannot authorize it.
+      // This pre-flight cannot create a ticket, so its failures stay plain errors and
+      // never trigger pending-ticket discovery.
       if (!demo) {
-        const status = await bridge.providerStatus()
+        let status
+        try {
+          status = await bridge.providerStatus()
+        } catch (cause) {
+          if (isCurrent()) setError(errorCode(cause))
+          return false
+        }
         if (!isCurrent()) return false
-        if (!allowsAttempt(status)) throw { code: 'provider_unavailable' }
+        if (!allowsAttempt(status)) {
+          if (isCurrent()) setError('provider_unavailable')
+          return false
+        }
       }
       const ticket =
         reviewed && bridge.environment === 'native'

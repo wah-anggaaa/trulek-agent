@@ -196,3 +196,17 @@ UI/IPC kini memakainya untuk Apply satu file pada Windows/Linux. Integrasi utama
 tetapi parent-path/external-writer race, metadata Unix ACL/xattr, hasil tidak pasti dan
 recovery crash masih menghalangi klaim safe/general-release Apply. Installed smoke tetap
 belum dilakukan.
+
+## Roadmap jangka panjang (setelah alur inti produksi)
+
+Dipindahkan ke sini dari dokumen rencana induk lama di Drive (14 Des 2026) agar tidak hilang saat dokumentasi Drive dirapikan. Semua tahap berikut **belum dimulai** dan tetap butuh acceptance criteria rinci sebelum implementasi:
+
+1. Edit/modes: tool tulis multi-file, mode Plan/Act, approval, diff review, cancel process-tree.
+2. MCP: stdio + Streamable HTTP, OAuth, katalog, konfigurasi manual/impor.
+3. Skills: `SKILL.md`, progressive disclosure, impor lokal/GitHub.
+4. Plugin DSH/Cordis: host/runtime/services/lifecycle/distribusi.
+5. Browser first-party: CDP, profil khusus, approval.
+6. OpenCode SDK: runtime/auth/event/stop PoC Windows–Linux.
+7. Git penuh: diff/tes proyek/preview otomatis (paralel setelah single-agent stabil).
+
+Urutan ini dapat berubah atas keputusan pengguna; prioritas tetap pada [alur produksi di atas](#prioritas-lanjutan-yang-diminta).
