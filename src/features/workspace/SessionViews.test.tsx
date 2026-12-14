@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TurnActivity } from './SessionViews'
 import { createPreviewBridge } from '../../lib/preview'
@@ -71,12 +72,12 @@ describe('live turn motion state', () => {
       <TurnActivity bridge={createPreviewBridge()} chat={chat} locale="id" sessionId="s1" />,
     )
     expect(screen.getByRole('status')).toHaveTextContent('Berpikir…')
-    expect(screen.getByRole('status')).toHaveTextContent('0s')
+    expect(container.querySelector('.turn-timer')).toHaveTextContent('0s')
     expect(container.querySelectorAll('.chat-working i')).toHaveLength(3)
     act(() => {
       vi.advanceTimersByTime(65_000)
     })
-    expect(screen.getByRole('status')).toHaveTextContent('1m 05s')
+    expect(container.querySelector('.turn-timer')).toHaveTextContent('1m 05s')
   })
 
   it('switches to the writing status while text streams', () => {
@@ -95,7 +96,35 @@ describe('live turn motion state', () => {
     expect(screen.queryByText('Berpikir…')).not.toBeInTheDocument()
   })
 
-  it('labels a completed turn and hides the live indicator', () => {
+  it('expands and collapses the activity details on click', async () => {
+    const user = userEvent.setup()
+    const chat = chatState({
+      ticket,
+      input: 'halo',
+      text: 'Halo dunia',
+      sequence: 1,
+      outcome: null,
+      acknowledged: false,
+      error: null,
+      startedAt: Date.now(),
+    })
+    const { container } = render(
+      <TurnActivity bridge={createPreviewBridge()} chat={chat} locale="id" sessionId="s1" />,
+    )
+    const toggle = screen.getByRole('button', { name: 'Detail aktivitas' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelector('.turn-activity-body')?.hasAttribute('data-open')).toBe(false)
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(container.querySelector('.turn-activity-body')?.hasAttribute('data-open')).toBe(true)
+    expect(screen.getByText('Dimulai')).toBeVisible()
+    expect(screen.getByText('Bekerja')).toBeVisible()
+    expect(container.querySelector('.turn-activity-rows')).toHaveTextContent('10')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('labels a completed turn and freezes the activity card', () => {
     const chat = chatState({
       ticket,
       input: 'halo',
@@ -106,9 +135,11 @@ describe('live turn motion state', () => {
       error: null,
       startedAt: Date.now(),
     })
-    render(<TurnActivity bridge={createPreviewBridge()} chat={chat} locale="id" sessionId="s1" />)
-    expect(screen.getByText('Selesai')).toBeVisible()
+    const { container } = render(
+      <TurnActivity bridge={createPreviewBridge()} chat={chat} locale="id" sessionId="s1" />,
+    )
+    expect(container.querySelector('.turn-live-label')).toHaveTextContent('Selesai')
     expect(screen.queryByText(/Berpikir|Menulis/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/\d+s/)).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.turn-phases li[data-state="done"]')).toHaveLength(3)
   })
 })

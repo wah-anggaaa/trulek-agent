@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
-import { Check, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, ChevronRight, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
   validSessionTitle,
@@ -175,17 +175,90 @@ function formatElapsed(ms: number) {
   return minutes ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`
 }
 
-function TurnElapsed({ startedAt }: { startedAt: number }) {
+function TurnElapsed({ startedAt, running = true }: { startedAt: number; running?: boolean }) {
   // One tick per second keeps the timer honest without per-frame repaints.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    if (!running) return
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
-  }, [])
+  }, [running])
   return (
     <span className="turn-timer" aria-hidden="true">
       {formatElapsed(now - startedAt)}
     </span>
+  )
+}
+
+function TurnActivityCard({
+  job,
+  chat,
+  locale,
+}: {
+  job: NonNullable<ChatTurnState['job']>
+  chat: ChatTurnState
+  locale: Locale
+}) {
+  const t = messages[locale]
+  const [open, setOpen] = useState(false)
+  const outcome = job.outcome
+  const turn = outcome?.status === 'finished' ? outcome.turn : null
+  const label = !outcome
+    ? chat.stopRequested
+      ? t.stopWaiting
+      : job.text
+        ? t.writingStatus
+        : t.thinkingStatus
+    : turn?.state === 'completed'
+      ? t.turn_completed
+      : turn?.state === 'cancelled'
+        ? t.turn_cancelled
+        : t.turn_failed
+  const active = !outcome && !chat.stopRequested
+  return (
+    <div className="turn-activity">
+      <button
+        type="button"
+        className="turn-activity-toggle"
+        aria-expanded={open}
+        aria-label={t.activityToggle}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronRight className="turn-activity-chevron" size={12} aria-hidden="true" />
+        {active && (
+          <span className="chat-working" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        <span className="turn-live-label">{label}</span>
+        <TurnElapsed startedAt={job.startedAt} running={!outcome} />
+      </button>
+      <span role="status" className="sr-only">
+        {label}
+      </span>
+      <div className="turn-activity-body" data-open={open ? '' : undefined}>
+        <div className="turn-activity-inner">
+          <ol className="turn-phases">
+            <li data-state="done">{t.phaseStart}</li>
+            <li data-state={outcome ? 'done' : chat.stopRequested ? 'pending' : 'current'}>
+              {t.phaseWork}
+            </li>
+            <li
+              data-state={outcome ? (turn?.state === 'completed' ? 'done' : 'failed') : 'pending'}
+            >
+              {outcome && turn?.state !== 'completed' && turn?.state !== 'cancelled'
+                ? t.turn_failed
+                : t.turn_completed}
+            </li>
+          </ol>
+          <p className="turn-activity-rows">
+            {t.activityChars}: <b>{job.text.length.toLocaleString(locale)}</b>
+          </p>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -306,16 +379,8 @@ export function TurnActivity({
             live
           />
         )}
-        {!outcome && !chat.stopRequested && !job.demoReadPath && !job.readApproval && (
-          <div className="history-turn-meta turn-live-meta" role="status">
-            <span className="chat-working" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="turn-live-label">{job.text ? t.writingStatus : t.thinkingStatus}</span>
-            <TurnElapsed startedAt={job.startedAt} />
-          </div>
+        {(outcome || (!job.demoReadPath && !job.readApproval)) && (
+          <TurnActivityCard job={job} chat={chat} locale={locale} />
         )}
         {job.readApproval && !outcome && (
           <div className="demo-tool-card" role="group" aria-label={t.projectReadWaiting}>
@@ -375,17 +440,7 @@ export function TurnActivity({
             streaming={!outcome && !chat.stopRequested}
           />
         )}
-        {(chat.stopRequested || outcome) && (
-          <div className="history-turn-meta" role="status">
-            {!outcome
-              ? t.stopWaiting
-              : turn?.state === 'completed'
-                ? t.turn_completed
-                : turn?.state === 'cancelled'
-                  ? t.turn_cancelled
-                  : t.turn_failed}
-          </div>
-        )}
+
         {job.changeReview && turn?.state === 'completed' && (
           <ChangeReviewCard
             key={job.changeReview.proposalId}
