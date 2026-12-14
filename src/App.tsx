@@ -857,7 +857,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                           if (!event.target.checked) setReviewProject(null)
                         }}
                       />
-                      {t.projectReadOptIn}
+                      <span className="sr-only">{t.projectReadOptIn}</span>
                     </label>
                     {readProject === project.id && (
                       <label className="project-read-opt-in">
@@ -869,7 +869,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                             setReviewProject(event.target.checked ? project.id : null)
                           }
                         />
-                        {t.projectReviewOptIn}
+                        <span className="sr-only">{t.projectReviewOptIn}</span>
                       </label>
                     )}
                   </>
