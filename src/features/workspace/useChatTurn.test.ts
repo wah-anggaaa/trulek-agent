@@ -291,6 +291,26 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     expect(bridge.pollTurn).toHaveBeenCalledWith(ticket)
     expect(hook.result.current.locked).toBe(true)
   })
+  it('treats a deterministic pre-ticket rejection as a plain error without pending-ticket discovery', async () => {
+    const bridge = api()
+    // No start reply is ever issued, so no ticket can exist: discovery is unwarranted.
+    vi.mocked(bridge.providerStatus).mockRejectedValue({ code: 'unavailable' })
+    const hook = await ready(bridge)
+    await act(async () => expect(await hook.result.current.start('s1', 'hello')).toBe(false))
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+    expect(bridge.pendingTurns).toHaveBeenCalledTimes(1) // mount discovery only
+    expect(hook.result.current.error).toBe('unavailable')
+    expect(hook.result.current.recovering).toBe(false)
+    expect(hook.result.current.locked).toBe(false)
+    // A blocked policy verdict is equally deterministic.
+    vi.mocked(bridge.providerStatus).mockResolvedValue({ ...status, blocked: true })
+    await act(async () => expect(await hook.result.current.start('s1', 'hello')).toBe(false))
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+    expect(bridge.pendingTurns).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.error).toBe('provider_unavailable')
+    expect(hook.result.current.recovering).toBe(false)
+    expect(hook.result.current.locked).toBe(false)
+  })
   it('ignores a delayed Stop failure from an earlier turn after the next turn starts', async () => {
     const bridge = api(),
       first = deferred<TurnPoll>()
