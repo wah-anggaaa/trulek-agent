@@ -28,6 +28,7 @@ pub struct SnapshotInfo {
     pub time_ms: i64,
 }
 
+#[derive(Clone)]
 pub struct CheckpointStore {
     root: PathBuf,
 }
