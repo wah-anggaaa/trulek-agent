@@ -1377,6 +1377,7 @@ mod tests {
             root_generation: Arc::new(AtomicU64::new(0)),
             shutting_down: Arc::new(AtomicBool::new(false)),
             checkpoints: CheckpointStore::new(temp.path().join("checkpoints")),
+            worktrees: WorktreeStore::new(temp.path().join("worktrees")),
         }));
         let roots = service.lock().unwrap().workspace_snapshot("old").unwrap();
         let (release, wait) = std::sync::mpsc::channel();
