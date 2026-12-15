@@ -2781,3 +2781,112 @@ test.describe('plan mode (mock-native, not native planner)', () => {
     expect(after.writes).toEqual([])
   })
 })
+
+function checkpointScenario() {
+  return (options: { gitRequired?: boolean } = {}) => {
+    const project = { id: 'cp-project', name: 'Checkpoint Project', path: '/synthetic/cp-fixture' }
+    const original = 'isi asli él \\n marker-akhir'
+    const state = {
+      file: 'konten hasil edit — belum dipulihkan',
+      restoreCalls: [] as { snapshotId: string }[],
+    }
+    Reflect.set(window, 'checkpointContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return []
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'list_directory':
+            return {
+              entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
+              truncated: false,
+              skippedEntries: 0,
+            }
+          case 'read_text':
+            return { path: 'notes.txt', bytes: state.file.length, content: state.file }
+          case 'checkpoint_list':
+            if (options.gitRequired) throw { code: 'git_required' }
+            return [
+              { id: 'snap-b', label: 'Apply notes.txt', timeMs: 1796900001000 },
+              { id: 'snap-a', label: 'Apply main.rs', timeMs: 1796900000000 },
+            ]
+          case 'checkpoint_restore':
+            state.restoreCalls.push({ snapshotId: String(args.snapshotId) })
+            state.file = original
+            return ['notes.txt']
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('change-history checkpoints (mock-native, not native git)', () => {
+  test('restore returns the exact snapshotted bytes through the history panel', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(checkpointScenario(), {})
+    await page.goto('/')
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Berkas', exact: true }).click()
+    await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+    await expect(page.getByText('konten hasil edit — belum dipulihkan')).toBeVisible()
+
+    // The restore button lives in the change-history panel, newest checkpoint first.
+    await page.getByRole('tab', { name: 'Riwayat Perubahan', exact: true }).click()
+    const items = page.getByRole('listitem')
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toContainText('Apply notes.txt')
+    await expect(items.nth(1)).toContainText('Apply main.rs')
+    await items.first().getByRole('button', { name: 'Pulihkan', exact: true }).click()
+    await expect(page.getByText('File dipulihkan sesuai snapshot.')).toBeVisible()
+    const state = await page.evaluate(() => {
+      const contract = Reflect.get(window, 'checkpointContract') as {
+        restoreCalls: { snapshotId: string }[]
+      }
+      return { restoreCalls: contract.restoreCalls }
+    })
+    expect(state.restoreCalls).toEqual([{ snapshotId: 'snap-b' }])
+
+    // Reopening the file serves the restored bytes exactly as snapshotted.
+    await page.getByRole('tab', { name: 'Berkas', exact: true }).click()
+    await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+    await expect(page.getByText('isi asli él \\n marker-akhir')).toBeVisible()
+  })
+
+  test('non-git folders show the clear fitur-butuh-git message', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(checkpointScenario(), { gitRequired: true })
+    await page.goto('/')
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Riwayat Perubahan', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(
+      'Fitur ini membutuhkan Git pada folder proyek ini.',
+    )
+    await expect(page.getByRole('button', { name: 'Pulihkan', exact: true })).toHaveCount(0)
+  })
+})
