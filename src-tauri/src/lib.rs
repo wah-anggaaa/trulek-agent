@@ -3,6 +3,7 @@ pub mod audit;
 pub mod changes;
 pub mod chat;
 pub mod error;
+pub mod gate;
 pub mod permissions;
 pub mod shell;
 pub mod storage;
