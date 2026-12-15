@@ -390,7 +390,7 @@ export function AuditPanel({
       )}
       {exportNotice === 'cancelled' && <p role="status">{t.auditExportCancelled}</p>}
       {!busy && !error && !entries.length && <p>{t.auditEmpty}</p>}
-      <ol className="activity-list">
+      <ol className="audit-list">
         {entries.map((entry) => (
           <li key={entry.seq}>
             <time dateTime={new Date(entry.timeMs).toISOString()}>

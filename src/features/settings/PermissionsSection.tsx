@@ -89,7 +89,7 @@ function RuleList({
       {busy && <p role="status">{t.loading}</p>}
       {error && <p role="alert">{t[`error_${error}`]}</p>}
       {!busy && !rules.length && <p>{t.permissionsEmpty}</p>}
-      <ul className="activity-list" aria-label={title}>
+      <ul className="rules-list" aria-label={title}>
         {rules.map((rule) => (
           <li key={rule.id}>
             <span>{rule.action}</span>

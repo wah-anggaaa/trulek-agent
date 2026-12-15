@@ -133,7 +133,9 @@ async fn save_command_rules(
     rules: crate::permissions::RuleSet,
 ) -> Result<()> {
     task(app, move |s| {
-        rules.validate().map_err(|_| AppError::new("invalid_request"))?;
+        rules
+            .validate()
+            .map_err(|_| AppError::new("invalid_request"))?;
         s.storage.save_command_rules(scope.as_deref(), &rules)
     })
     .await
