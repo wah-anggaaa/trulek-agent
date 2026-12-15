@@ -320,8 +320,15 @@ mod tests {
     fn targets_are_truncated_and_rows_validated() {
         let (_, mut db) = open();
         let long = "x".repeat(MAX_TARGET_CHARS + 100);
-        db.record_audit(Actor::User, Action::Write, &long, Decision::Allow, None, true)
-            .unwrap();
+        db.record_audit(
+            Actor::User,
+            Action::Write,
+            &long,
+            Decision::Allow,
+            None,
+            true,
+        )
+        .unwrap();
         let jsonl = db.export_audit_jsonl().unwrap();
         let entry: AuditEntry = serde_json::from_str(jsonl.lines().next().unwrap()).unwrap();
         assert_eq!(entry.target.chars().count(), MAX_TARGET_CHARS);
