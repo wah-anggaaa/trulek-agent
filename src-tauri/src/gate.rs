@@ -92,7 +92,10 @@ impl CommandGate {
     ) -> FeedOutcome {
         let mut out = FeedOutcome::default();
         if self.pending_by_terminal.contains_key(terminal_id) {
-            self.held.entry(terminal_id.to_string()).or_default().push_str(data);
+            self.held
+                .entry(terminal_id.to_string())
+                .or_default()
+                .push_str(data);
             return out;
         }
         let state = self.terminals.entry(terminal_id.to_string()).or_default();
@@ -140,13 +143,17 @@ impl CommandGate {
                             command: submit.line,
                             rule_id,
                         };
-                        self.pending_by_terminal.insert(terminal_id.into(), pending.id.clone());
+                        self.pending_by_terminal
+                            .insert(terminal_id.into(), pending.id.clone());
                         self.pending.insert(pending.id.clone(), pending.clone());
                         out.pending = Some(pending);
                         // Hold the rest of the chunk until the decision.
                         let rest: String = chars[index..].iter().collect();
                         if !rest.is_empty() {
-                            self.held.entry(terminal_id.to_string()).or_default().push_str(&rest);
+                            self.held
+                                .entry(terminal_id.to_string())
+                                .or_default()
+                                .push_str(&rest);
                         }
                         return out;
                     }
