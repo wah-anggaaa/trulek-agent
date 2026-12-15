@@ -4,6 +4,7 @@ import {
   errorCode,
   type ActivityEntry,
   type AuditEntry,
+  type CheckpointSnapshot,
   type ErrorCode,
   type Locale,
   type Project,
@@ -401,6 +402,106 @@ export function AuditPanel({
             <span>{entry.target}</span>
             <span>{entry.decision}</span>
             <span>{entry.ok ? '✓' : '×'}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+type CheckpointPanelProps = {
+  bridge: WorkspaceBridge
+  project: Project | null
+  locale: Locale
+  active: boolean
+}
+export function CheckpointPanel(props: CheckpointPanelProps) {
+  // Retire cached snapshots and in-flight requests at every project boundary.
+  return <ProjectCheckpointPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectCheckpointPanel({ bridge, project, locale, active }: CheckpointPanelProps) {
+  const t = messages[locale]
+  const [snapshots, setSnapshots] = useState<CheckpointSnapshot[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [restored, setRestored] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const generation = useRef(0)
+  useEffect(() => {
+    const counter = generation
+    const token = ++counter.current
+    if (!active || !project) return
+    void Promise.resolve().then(async () => {
+      if (token !== counter.current) return
+      setBusy(true)
+      setError(null)
+      try {
+        const rows = bridge.checkpointList ? await bridge.checkpointList(project.id) : []
+        if (token === counter.current) setSnapshots(rows)
+      } catch (cause) {
+        if (token === counter.current) setError(errorCode(cause))
+      } finally {
+        if (token === counter.current) setBusy(false)
+      }
+    })
+    return () => {
+      counter.current++
+    }
+  }, [active, project, bridge, revision])
+  async function restore(snapshotId: string) {
+    if (busy || !project || !bridge.checkpointRestore) return
+    const token = generation.current
+    setBusy(true)
+    setError(null)
+    setRestored(false)
+    try {
+      await bridge.checkpointRestore(project.id, snapshotId)
+      if (token === generation.current) {
+        setRestored(true)
+        setRevision((value) => value + 1)
+      }
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      if (token === generation.current) setBusy(false)
+    }
+  }
+  return (
+    <section
+      hidden={!active}
+      className="project-panel-content"
+      aria-label={t.historyTitle}
+      aria-busy={busy}
+    >
+      <p>{t.historyHint}</p>
+      <button
+        className="text-action"
+        disabled={busy || !project}
+        onClick={() => {
+          setRestored(false)
+          setRevision((value) => value + 1)
+        }}
+      >
+        {t.refreshActivity}
+      </button>
+      {!project && <p>{t.noProject}</p>}
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {restored && !busy && <p role="status">{t.historyRestored}</p>}
+      {!busy && !error && project && !snapshots.length && <p>{t.historyEmpty}</p>}
+      <ol className="checkpoint-list">
+        {snapshots.map((snapshot) => (
+          <li key={snapshot.id}>
+            <time dateTime={new Date(snapshot.timeMs).toISOString()}>
+              {new Date(snapshot.timeMs).toLocaleString(locale)}
+            </time>
+            <span>{snapshot.label}</span>
+            <button
+              className="text-action"
+              disabled={busy || !bridge.checkpointRestore}
+              onClick={() => void restore(snapshot.id)}
+            >
+              {t.historyRestore}
+            </button>
           </li>
         ))}
       </ol>

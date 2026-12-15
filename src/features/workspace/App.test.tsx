@@ -546,7 +546,7 @@ describe('workspace flow', () => {
     expect(left).toHaveAttribute('aria-expanded', 'false')
     expect(right).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Draf tetap ada')
-    expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
+    expect(screen.getByRole('tab', { name: /^Perubahan$/ })).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Preview/ })).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeEnabled()
   })

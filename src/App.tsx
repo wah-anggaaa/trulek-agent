@@ -34,6 +34,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  History,
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
@@ -42,6 +43,7 @@ import {
   PreviewPanel,
   ActivityPanel,
   AuditPanel,
+  CheckpointPanel,
 } from './features/workspace/ProjectPanels'
 import { CommandApproval } from './features/workspace/CommandApproval'
 import {
@@ -72,7 +74,7 @@ import {
   type WorkspaceBridge,
 } from './lib/contracts'
 
-type ContextTab = 'files' | 'changes' | 'preview' | 'activity' | 'audit'
+type ContextTab = 'files' | 'changes' | 'history' | 'preview' | 'activity' | 'audit'
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
@@ -1010,6 +1012,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               [
                 { id: 'files', label: t.files, icon: FileText },
                 { id: 'changes', label: t.changes, icon: GitCompareArrows },
+                { id: 'history', label: t.historyTitle, icon: History },
                 { id: 'preview', label: t.projectPreview, icon: AppWindow },
                 { id: 'activity', label: t.activity, icon: Activity },
                 { id: 'audit', label: t.auditTitle, icon: ShieldCheck },
@@ -1145,6 +1148,19 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               project={project}
               locale={locale}
               active={filesPanel && contextTab === 'changes'}
+            />
+          </div>
+          <div
+            id="history-content"
+            role="tabpanel"
+            aria-labelledby="history-tab"
+            hidden={contextTab !== 'history'}
+          >
+            <CheckpointPanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'history'}
             />
           </div>
           <div

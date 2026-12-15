@@ -283,7 +283,7 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
     expect(c.y + c.height).toBeLessThan(640)
     expect(c.width).toBeLessThan(initial.width)
   }).toPass()
-  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
+  await expect(page.getByRole('tab', { name: /^Perubahan$/ })).toBeEnabled()
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
       .violations,

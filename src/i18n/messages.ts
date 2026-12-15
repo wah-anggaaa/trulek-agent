@@ -23,6 +23,11 @@ const id = {
   changeHint:
     'Status Git dan diff tracked terhadap HEAD. File untracked hanya tampil di status; kontennya dapat dibuka lewat Berkas. Tidak ada staging, commit, atau pengubahan file.',
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
+  historyTitle: 'Riwayat Perubahan',
+  historyHint: 'Snapshot per langkah Apply. Pulihkan mengembalikan isi file persis saat snapshot.',
+  historyEmpty: 'Belum ada snapshot. Snapshot dibuat otomatis setiap perubahan diterapkan.',
+  historyRestore: 'Pulihkan',
+  historyRestored: 'File dipulihkan sesuai snapshot.',
   projectReviewDisclosure:
     'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
   changePreflightCheck: 'Periksa ulang snapshot (baca saja)',
@@ -447,6 +452,12 @@ const en: Record<MessageKey, string> = {
   changeHint:
     'Git status and tracked diff against HEAD. Untracked files appear in status only; open their content through Files. No staging, commits, or file changes.',
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
+  historyTitle: 'Change History',
+  historyHint:
+    'One checkpoint per applied change. Restore returns file bytes exactly as snapshotted.',
+  historyEmpty: 'No checkpoints yet. Each applied change creates one automatically.',
+  historyRestore: 'Restore',
+  historyRestored: 'Files restored from the checkpoint.',
   projectReviewDisclosure:
     'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
   changePreflightCheck: 'Recheck snapshot (read-only)',
