@@ -9,7 +9,8 @@
 use crate::permissions::{classify_command, ActionKind, Decision, LineTracker, RuleSet};
 use std::collections::HashMap;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PendingCommand {
     pub id: String,
     pub terminal_id: String,
