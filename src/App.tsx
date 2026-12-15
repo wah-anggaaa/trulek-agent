@@ -129,11 +129,15 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null)
-  const chat = useChatTurn(bridge)
+  const chat = useChatTurn(bridge, sessions.selected?.id ?? null)
   const acceptTurn = sessions.acceptTurn
+  const pendingCompletions = chat.completions
+  const drainCompletions = chat.drainCompletions
   useEffect(() => {
-    if (chat.completion) acceptTurn(chat.completion)
-  }, [chat.completion, acceptTurn])
+    if (!pendingCompletions.length) return
+    for (const done of pendingCompletions) acceptTurn(done)
+    drainCompletions()
+  }, [pendingCompletions, acceptTurn, drainCompletions])
   // Project memory loads automatically with the session: TRULEK.md/AGENTS.md is
   // read without any user input and rides along with every turn as context.
   const memoryProjectId = project?.id ?? null
@@ -356,19 +360,37 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const t = messages[locale]
   // The idle "connection not verified" nag is gone on purpose; only real,
   // transient statuses remain visible below the composer.
+  const otherRunning = Object.keys(chat.jobs).some(
+    (id) => id !== sessions.selected?.id && chat.statusFor(id) === 'running',
+  )
+  // A job error is surfaced per session: the focused session shows its own in
+  // the turn activity; any other session's failed job is surfaced in the
+  // composer so it can be resumed without silently disappearing on switch.
+  const surfacedJob =
+    chat.job?.error &&
+    chat.job.error !== 'file_changed' &&
+    (file || chat.job.ticket.sessionId !== sessions.selected?.id)
+      ? chat.job
+      : (Object.values(chat.jobs).find(
+          (entry) =>
+            entry.error &&
+            entry.error !== 'file_changed' &&
+            entry.ticket.sessionId !== sessions.selected?.id,
+        ) ?? null)
+  const surfacedError = surfacedJob?.error ?? null
   const availabilityNote = fileChatDemo
     ? t.fileChatDemoStatus
     : chat.starting
       ? t.startingTurn
       : chat.active
-        ? chat.job?.ticket.sessionId !== sessions.selected?.id
+        ? chat.stopRequested
+          ? t.stopWaiting
+          : t.streaming
+        : otherRunning
           ? t.otherSessionTurn
-          : chat.stopRequested
-            ? t.stopWaiting
-            : t.streaming
-        : allowsAttempt(providerStatus)
-          ? ''
-          : t.chatUnavailable
+          : allowsAttempt(providerStatus)
+            ? ''
+            : t.chatUnavailable
   const welcomeIndex =
     Array.from(sessions.selected?.id ?? '').reduce(
       (hash, character) => (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0,
@@ -380,7 +402,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     !sessions.historyError &&
     sessions.turns.length === 0 &&
     !chat.starting &&
-    (!chat.job || chat.job.ticket.sessionId !== sessions.selected?.id)
+    !chat.job
 
   useEffect(() => {
     document.documentElement.lang = locale
@@ -605,6 +627,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             locale={locale}
             project={project}
             projectless={projectlessSessions}
+            chat={chat}
             onScopeChange={(value) => {
               setProjectContext(null)
               setProjectlessSessions(value)
@@ -852,16 +875,17 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 {t[`error_${chat.stopError}`]}
               </p>
             )}
-            {chat.job?.error &&
-              chat.job.error !== 'file_changed' &&
-              (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
-                <div className="composer-error">
-                  <p role="alert">{t[`error_${chat.job.error}`]}</p>
-                  <button className="text-action" onClick={chat.retry}>
-                    {chat.job.outcome ? t.retryAck : t.resumeTurn}
-                  </button>
-                </div>
-              )}
+            {surfacedJob && surfacedError && (
+              <div className="composer-error">
+                <p role="alert">{t[`error_${surfacedError}`]}</p>
+                <button
+                  className="text-action"
+                  onClick={() => chat.retry(surfacedJob.ticket.sessionId)}
+                >
+                  {surfacedJob.outcome ? t.retryAck : t.resumeTurn}
+                </button>
+              </div>
+            )}
             <input
               ref={attachmentInput}
               type="file"

@@ -533,4 +533,89 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
       hook.unmount()
     }
   })
+
+  it('runs two sessions concurrently without leaking text between them', async () => {
+    const bridge = api()
+    vi.mocked(bridge.startTurn).mockImplementation(async (sessionId) => ({
+      sessionId,
+      turnId: `t-${sessionId}`,
+    }))
+    vi.mocked(bridge.pollTurn).mockImplementation(async (key) => {
+      const label = key.sessionId === 's1' ? 'ALPHA' : 'BETA'
+      return {
+        events: [
+          {
+            ...key,
+            sequence: 1,
+            kind: { type: 'text_delta' as const, text: label },
+          },
+        ],
+        outcome: {
+          status: 'finished' as const,
+          turn: {
+            ...turn,
+            id: key.turnId,
+            sessionId: key.sessionId,
+            assistantText: label,
+          },
+        },
+      }
+    })
+    const hook = await ready(bridge)
+    await act(async () => {
+      expect(await hook.result.current.start('s1', 'one')).toBe(true)
+    })
+    await act(async () => {
+      expect(await hook.result.current.start('s2', 'two')).toBe(true)
+    })
+    await waitFor(() => expect(hook.result.current.statusFor('s1')).toBe('done'))
+    await waitFor(() => expect(hook.result.current.statusFor('s2')).toBe('done'))
+    expect(hook.result.current.jobs['s1']?.text).toBe('ALPHA')
+    expect(hook.result.current.jobs['s2']?.text).toBe('BETA')
+    expect(hook.result.current.completions.map((done) => done.sessionId).sort()).toEqual([
+      's1',
+      's2',
+    ])
+    hook.unmount()
+  })
+
+  it('focuses the requested session even while another session runs', async () => {
+    const bridge = api()
+    vi.mocked(bridge.startTurn).mockImplementation(async (sessionId) => ({
+      sessionId,
+      turnId: `t-${sessionId}`,
+    }))
+    vi.mocked(bridge.pollTurn).mockImplementation(async (key) => {
+      const label = key.sessionId === 's1' ? 'ALPHA' : 'BETA'
+      return {
+        events: [
+          {
+            ...key,
+            sequence: 1,
+            kind: { type: 'text_delta' as const, text: label },
+          },
+        ],
+        outcome: null,
+      }
+    })
+    const hook = renderHook(({ focus }: { focus: string | null }) => useChatTurn(bridge, focus), {
+      initialProps: { focus: 's2' as string | null },
+    })
+    await waitFor(() => expect(hook.result.current.recovering).toBe(false))
+    await act(async () => {
+      await hook.result.current.start('s1', 'one')
+    })
+    await act(async () => {
+      await hook.result.current.start('s2', 'two')
+    })
+    await waitFor(() => expect(hook.result.current.jobs['s2']?.text).toBe('BETA'))
+    expect(hook.result.current.job?.ticket.sessionId).toBe('s2')
+    expect(hook.result.current.job?.text).toBe('BETA')
+    expect(hook.result.current.statusFor('s1')).toBe('running')
+    hook.rerender({ focus: 's1' })
+    expect(hook.result.current.job?.ticket.sessionId).toBe('s1')
+    expect(hook.result.current.job?.text).toBe('ALPHA')
+    expect(hook.result.current.statusFor('s2')).toBe('running')
+    hook.unmount()
+  })
 })

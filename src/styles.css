@@ -1625,6 +1625,22 @@ select {
   border-top: 1px solid #49443d;
   border-bottom: 1px solid #49443d;
 }
+.session-status {
+  margin-left: auto;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #49443d;
+  color: #f4f3f1;
+}
+.session-status-done {
+  background: #2c4a2e;
+}
+.session-status-error {
+  background: #5c2c2c;
+}
 .git-row {
   display: flex;
   gap: 6px;

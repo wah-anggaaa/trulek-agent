@@ -30,6 +30,8 @@ function chatState(
 ): ChatTurnState {
   return {
     job,
+    jobs: job ? { [job.ticket.sessionId]: job } : {},
+    focusSessionId: job?.ticket.sessionId ?? null,
     starting: false,
     recovering: false,
     error: null,
@@ -45,6 +47,9 @@ function chatState(
     stop: vi.fn(),
     retry: vi.fn(),
     rediscover: vi.fn(),
+    statusFor: vi.fn(),
+    completions: [],
+    drainCompletions: vi.fn(),
     active: !!job && !job.outcome,
     locked: false,
     completion: job?.outcome?.status === 'finished' ? job.outcome.turn : null,
