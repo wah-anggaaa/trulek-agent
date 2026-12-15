@@ -17,7 +17,7 @@ pub struct Changes {
     pub diff: String,
     pub diff_unavailable: bool,
 }
-fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
+pub(crate) fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
     let root = root.canonicalize()?;
     for directory in paths.filter(|p| p.is_absolute()) {
         let candidate = directory.join(if cfg!(windows) { "git.exe" } else { "git" });
@@ -46,7 +46,12 @@ fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathB
     }
     Err(AppError::new("unavailable"))
 }
-fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String]) -> Result<String> {
+pub(crate) fn git_with(
+    executable: &Path,
+    root: &Path,
+    args: &[&str],
+    overrides: &[String],
+) -> Result<String> {
     let mut command = Command::new(executable);
     command
         .args([
