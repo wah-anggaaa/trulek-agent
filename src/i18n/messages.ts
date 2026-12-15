@@ -23,6 +23,11 @@ const id = {
   changeHint:
     'Status Git dan diff tracked terhadap HEAD. File untracked hanya tampil di status; kontennya dapat dibuka lewat Berkas. Tidak ada staging, commit, atau pengubahan file.',
   changeNoHead: 'Belum ada HEAD; menampilkan diff staged yang tersedia.',
+  changesSelectLine:
+    'Klik baris diff untuk menulis komentar. Komentar menjadi konteks turn berikutnya lalu dikosongkan.',
+  changesCommentFor: 'Komentar untuk baris ini',
+  changesAddComment: 'Tambahkan komentar',
+  changesRemoveComment: 'Hapus komentar',
   historyTitle: 'Riwayat Perubahan',
   historyHint: 'Snapshot per langkah Apply. Pulihkan mengembalikan isi file persis saat snapshot.',
   historyEmpty: 'Belum ada snapshot. Snapshot dibuat otomatis setiap perubahan diterapkan.',
@@ -461,6 +466,11 @@ const en: Record<MessageKey, string> = {
   changeHint:
     'Git status and tracked diff against HEAD. Untracked files appear in status only; open their content through Files. No staging, commits, or file changes.',
   changeNoHead: 'No HEAD yet; showing the available staged diff.',
+  changesSelectLine:
+    'Click a diff line to write a comment. Comments ride with the next turn as context, then clear.',
+  changesCommentFor: 'Comment for this line',
+  changesAddComment: 'Add comment',
+  changesRemoveComment: 'Remove comment',
   historyTitle: 'Change History',
   historyHint:
     'One checkpoint per applied change. Restore returns file bytes exactly as snapshotted.',

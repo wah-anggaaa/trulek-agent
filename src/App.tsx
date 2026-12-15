@@ -51,6 +51,7 @@ import { CommandApproval } from './features/workspace/CommandApproval'
 import {
   readAttachments,
   attachmentPrompt,
+  commentPrompt,
   projectFileAttachment,
   MAX_PROJECT_ATTACHMENT_BYTES,
   type TextAttachment,
@@ -67,6 +68,7 @@ import {
   errorCode,
   allowsAttempt,
   validInput,
+  type DiffComment,
   type Entry,
   type ErrorCode,
   type Locale,
@@ -119,6 +121,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [reviewProject, setReviewProject] = useState<string | null>(null)
   const [planProject, setPlanProject] = useState<string | null>(null)
   const [projectMemory, setProjectMemory] = useState<MemoryFile | null>(null)
+  const [commentStore, setCommentStore] = useState<{
+    projectId: string
+    items: DiffComment[]
+  } | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -165,6 +171,23 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     !attachmentBusy &&
     !chat.locked &&
     !file
+  const diffComments =
+    commentStore && commentStore.projectId === (project?.id ?? null) ? commentStore.items : []
+  function addDiffComment(comment: DiffComment) {
+    const projectId = project?.id ?? null
+    if (!projectId) return
+    setCommentStore((current) => ({
+      projectId,
+      items: [...((current && current.projectId === projectId && current.items) || []), comment],
+    }))
+  }
+  function removeDiffComment(id: string) {
+    setCommentStore((current) =>
+      current && current.projectId === (project?.id ?? null)
+        ? { ...current, items: current.items.filter((item) => item.id !== id) }
+        : current,
+    )
+  }
   async function sendDraft() {
     if (!canSend || !sessions.selected || attachmentLock.current) return
     const text = draft,
@@ -172,7 +195,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     const reviewed =
       projectContext && bridge.environment === 'native'
         ? {
-            draft: attachmentPrompt(text, attachments),
+            draft: commentPrompt(attachmentPrompt(text, attachments), diffComments),
             file: {
               projectId: projectContext.projectId,
               path: projectContext.name,
@@ -193,7 +216,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     if (
       await chat.start(
         sessions.selected.id,
-        attachmentPrompt(text, files),
+        commentPrompt(attachmentPrompt(text, files), diffComments),
         reviewed,
         requestRead,
         requestReview,
@@ -202,6 +225,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
       )
     ) {
       setDraft((current) => (current === text ? '' : current))
+      setCommentStore(null)
       setProjectContext((current) =>
         current && files.some((sent) => sent.id === current.id) ? null : current,
       )
@@ -1197,6 +1221,9 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               project={project}
               locale={locale}
               active={filesPanel && contextTab === 'changes'}
+              comments={diffComments}
+              onAddComment={addDiffComment}
+              onRemoveComment={removeDiffComment}
             />
           </div>
           <div

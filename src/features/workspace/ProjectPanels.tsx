@@ -5,6 +5,7 @@ import {
   type ActivityEntry,
   type AuditEntry,
   type CheckpointSnapshot,
+  type DiffComment,
   type ErrorCode,
   type Locale,
   type MemoryFile,
@@ -13,23 +14,37 @@ import {
   type TextFile,
   type WorkspaceBridge,
 } from '../../lib/contracts'
+import { parseDiffLines, type DiffLine } from './diffLines'
 type ChangesPanelProps = {
   bridge: WorkspaceBridge
   project: Project | null
   locale: Locale
   active: boolean
+  comments?: DiffComment[]
+  onAddComment?: (comment: DiffComment) => void
+  onRemoveComment?: (id: string) => void
 }
 export function ChangesPanel(props: ChangesPanelProps) {
   // Retire cached output AND pending requests at every project boundary,
   // including transitions while the panel is hidden or has no project.
   return <ProjectChangesPanel key={props.project?.id ?? 'no-project'} {...props} />
 }
-function ProjectChangesPanel({ bridge, project, locale, active }: ChangesPanelProps) {
+function ProjectChangesPanel({
+  bridge,
+  project,
+  locale,
+  active,
+  comments = [],
+  onAddComment,
+  onRemoveComment,
+}: ChangesPanelProps) {
   const t = messages[locale],
     [value, setValue] = useState<ProjectChanges | null>(null),
     [error, setError] = useState<ErrorCode | null>(null),
     [busy, setBusy] = useState(false),
-    [revision, setRevision] = useState(0)
+    [revision, setRevision] = useState(0),
+    [selected, setSelected] = useState<number | null>(null),
+    [draft, setDraft] = useState('')
   useEffect(() => {
     let alive = true
     if (!active || !project) return
@@ -51,6 +66,21 @@ function ProjectChangesPanel({ bridge, project, locale, active }: ChangesPanelPr
       alive = false
     }
   }, [active, project, bridge, revision])
+  const rows = value ? parseDiffLines(value.diff) : []
+  function submit(row: DiffLine) {
+    const text = draft.trim()
+    if (!text || !onAddComment) return
+    onAddComment({
+      id: crypto.randomUUID(),
+      diffLine: row.index,
+      path: row.path,
+      line: row.line,
+      source: row.text,
+      text,
+    })
+    setDraft('')
+    setSelected(null)
+  }
   return (
     <section hidden={!active} className="project-panel-content" aria-label={t.changes}>
       <p>{t.changeHint}</p>
@@ -64,13 +94,61 @@ function ProjectChangesPanel({ bridge, project, locale, active }: ChangesPanelPr
       {!project && <p>{t.noProject}</p>}
       {busy && <p role="status">{t.loading}</p>}
       {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {value && rows.length > 0 && <p>{t.changesSelectLine}</p>}
       {value && (
         <>
           <pre className="project-status">{value.status || t.changeEmpty}</pre>
           {value.diffUnavailable && <p>{t.changeNoHead}</p>}
-          <pre className="project-diff" tabIndex={0} aria-label="Git diff">
-            {value.diff}
-          </pre>
+          <div className="project-diff diff-lines" role="group" aria-label="Git diff">
+            {rows.map((row) => {
+              const rowComments = comments.filter((comment) => comment.diffLine === row.index)
+              return (
+                <div key={row.index} className="diff-line-row">
+                  <button
+                    type="button"
+                    className="diff-line"
+                    aria-pressed={selected === row.index}
+                    onClick={() => {
+                      setSelected(selected === row.index ? null : row.index)
+                      setDraft('')
+                    }}
+                  >
+                    {row.text || ' '}
+                  </button>
+                  {selected === row.index && (
+                    <div className="diff-comment-form">
+                      <textarea
+                        aria-label={t.changesCommentFor}
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="text-action"
+                        disabled={!draft.trim() || !onAddComment}
+                        onClick={() => submit(row)}
+                      >
+                        {t.changesAddComment}
+                      </button>
+                    </div>
+                  )}
+                  {rowComments.map((comment) => (
+                    <div key={comment.id} className="diff-comment">
+                      <span>{comment.text}</span>
+                      <button
+                        type="button"
+                        className="text-action"
+                        disabled={!onRemoveComment}
+                        onClick={() => onRemoveComment?.(comment.id)}
+                      >
+                        {t.changesRemoveComment}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            })}
+          </div>
         </>
       )}
     </section>

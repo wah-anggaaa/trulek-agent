@@ -367,6 +367,14 @@ export type ProjectChanges = { status: string; diff: string; diffUnavailable: bo
 export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
 export type CheckpointSnapshot = { id: string; label: string; timeMs: number }
 export type MemoryFile = { path: string; content: string }
+export type DiffComment = {
+  id: string
+  diffLine: number
+  path: string | null
+  line: number | null
+  source: string
+  text: string
+}
 export type CommandRule = {
   id: string
   action: 'command' | 'write'
