@@ -2890,3 +2890,259 @@ test.describe('change-history checkpoints (mock-native, not native git)', () => 
     await expect(page.getByRole('button', { name: 'Pulihkan', exact: true })).toHaveCount(0)
   })
 })
+
+type ReviewContract = {
+  turnRequests: Record<string, unknown>[]
+  memoryLoads: number
+  memorySaves: number
+  gitCalls: { command: string; args: Record<string, unknown> }[]
+  prUrl: string
+}
+
+function reviewScenario() {
+  return () => {
+    const project = { id: 'rv-project', name: 'Review Project', path: '/synthetic/review-fixture' }
+    const session = {
+      id: 'rv-session',
+      title: 'Review session',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state: ReviewContract = {
+      turnRequests: [],
+      memoryLoads: 0,
+      memorySaves: 0,
+      gitCalls: [],
+      prUrl: 'https://github.com/contoh/proyek/pull/42',
+    }
+    Reflect.set(window, 'reviewContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'create_session':
+            return session
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return []
+          case 'project_changes':
+            return {
+              status: ' M notes.txt',
+              diffUnavailable: false,
+              diff: [
+                'diff --git a/notes.txt b/notes.txt',
+                '--- a/notes.txt',
+                '+++ b/notes.txt',
+                '@@ -1,2 +1,2 @@',
+                '-isi asli',
+                '+isi baru lebih panjang dari sebelumnya',
+                ' tetap ada',
+              ].join('\n'),
+            }
+          case 'memory_load':
+            state.memoryLoads += 1
+            return {
+              path: 'TRULEK.md',
+              content: 'Aturan proyek:\n- jangan ubah berkas rahasia.txt',
+            }
+          case 'memory_save':
+            state.memorySaves += 1
+            return
+          case 'git_branch':
+          case 'git_commit':
+          case 'git_push':
+          case 'pr_create':
+            state.gitCalls.push({ command, args })
+            if (command === 'git_commit') return 'sha123abc'
+            if (command === 'pr_create') return state.prUrl
+            return
+          case 'start_turn':
+            state.turnRequests.push(args)
+            return { sessionId: session.id, turnId: 'rv-turn' }
+          case 'poll_turn': {
+            const request = state.turnRequests[state.turnRequests.length - 1] ?? {}
+            const turnText = String(request.text ?? '')
+            const memory = String(request.memory ?? '')
+            let reply = 'Baik, saya lanjutkan.'
+            if (memory.includes('jangan ubah berkas')) {
+              reply = 'Saya tidak menyentuh rahasia.txt sesuai aturan proyek.'
+            }
+            if (turnText.includes('Review comments on the diff')) {
+              const block = turnText.split('Review comments on the diff')[1] ?? ''
+              const line = block.split('\n').find((row) => row.startsWith('- ')) ?? ''
+              const comment = line.split(': ').pop() ?? ''
+              reply = `Komentar diterapkan: ${comment}`
+            }
+            return {
+              events: [
+                {
+                  ...args,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: reply },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: 'rv-turn',
+                  sessionId: session.id,
+                  ordinal: 1,
+                  state: 'completed',
+                  userText: String(request.text ?? ''),
+                  assistantText: reply,
+                  errorCode: null,
+                },
+              },
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+async function reviewState(page: Page) {
+  return page.evaluate(() => {
+    const state = Reflect.get(window, 'reviewContract') as ReviewContract
+    return {
+      turnTexts: state.turnRequests.map((row) => String(row.text ?? '')),
+      memories: state.turnRequests.map((row) => String(row.memory ?? '')),
+      memoryLoads: state.memoryLoads,
+      gitCalls: state.gitCalls,
+    }
+  })
+}
+
+test.describe('full review loop (mock-native, not native git)', () => {
+  test('diff → comment → commit → PR in one pass', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+
+    // 1. Comment on a diff line; the comment anchors under its line.
+    await page
+      .getByRole('button', { name: '+isi baru lebih panjang dari sebelumnya', exact: true })
+      .click()
+    await page.getByRole('textbox', { name: 'Komentar untuk baris ini' }).fill('buat lebih pendek')
+    await page.getByRole('button', { name: 'Tambahkan komentar', exact: true }).click()
+    await expect(page.getByText('buat lebih pendek', { exact: true })).toBeVisible()
+
+    // 2. The next turn receives the comment as context and reacts to it.
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tolong perbaiki')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Komentar diterapkan: buat lebih pendek')).toBeVisible()
+    await expect(page.getByText('buat lebih pendek', { exact: true })).toHaveCount(0)
+
+    // 3. Branch and commit from the UI; an empty commit message is refused.
+    const commitButton = page.getByRole('button', { name: 'Buat commit', exact: true })
+    await expect(commitButton).toBeDisabled()
+    await page.getByRole('textbox', { name: 'Nama branch' }).fill('fitur/review')
+    await page.getByRole('button', { name: 'Buat branch', exact: true }).click()
+    await expect(page.getByText('Branch dibuat.')).toBeVisible()
+    await page.getByRole('textbox', { name: 'Pesan commit' }).fill('perbaiki sesuai komentar')
+    await expect(commitButton).toBeEnabled()
+    await commitButton.click()
+    await expect(page.getByText('Commit dibuat: sha123abc')).toBeVisible()
+
+    // 4. Buka PR calls the remote seam and shows the PR URL. Merge stays out.
+    await page.getByRole('textbox', { name: 'Judul PR' }).fill('Perbaikan review')
+    await page.getByRole('button', { name: 'Buka PR', exact: true }).click()
+    await expect(
+      page.getByText('PR dibuat: https://github.com/contoh/proyek/pull/42'),
+    ).toBeVisible()
+
+    const state = await reviewState(page)
+    expect(state.turnTexts[0]).toContain('buat lebih pendek')
+    expect(state.memories[0]).toContain('jangan ubah berkas rahasia.txt')
+    expect(state.gitCalls).toEqual([
+      { command: 'git_branch', args: { projectId: 'rv-project', name: 'fitur/review' } },
+      {
+        command: 'git_commit',
+        args: { projectId: 'rv-project', message: 'perbaiki sesuai komentar' },
+      },
+      {
+        command: 'pr_create',
+        args: {
+          projectId: 'rv-project',
+          title: 'Perbaikan review',
+          body: '',
+          base: '',
+        },
+      },
+    ])
+  })
+
+  test('project memory is read automatically and steers the turn', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+
+    // Loaded without any user input: the Memori Proyek tab already shows the rules.
+    await expect.poll(async () => (await reviewState(page)).memoryLoads).toBeGreaterThan(0)
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Memori Proyek', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Memori Proyek' })).toHaveValue(
+      'Aturan proyek:\n- jangan ubah berkas rahasia.txt',
+    )
+
+    // The rules ride with the turn and the agent follows them.
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('rapikan proyek')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(
+      page.getByText('Saya tidak menyentuh rahasia.txt sesuai aturan proyek.'),
+    ).toBeVisible()
+    const state = await reviewState(page)
+    expect(state.memories[0]).toContain('jangan ubah berkas rahasia.txt')
+    expect(state.turnTexts[0]).toBe('rapikan proyek')
+  })
+
+  test('an empty commit message is rejected before Git runs', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    const commitButton = page.getByRole('button', { name: 'Buat commit', exact: true })
+    await expect(commitButton).toBeDisabled()
+    await page.getByRole('textbox', { name: 'Pesan commit' }).fill('   ')
+    await expect(commitButton).toBeDisabled()
+    const state = await reviewState(page)
+    expect(state.gitCalls).toEqual([])
+  })
+})
