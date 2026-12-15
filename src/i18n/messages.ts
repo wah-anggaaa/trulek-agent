@@ -28,6 +28,11 @@ const id = {
   historyEmpty: 'Belum ada snapshot. Snapshot dibuat otomatis setiap perubahan diterapkan.',
   historyRestore: 'Pulihkan',
   historyRestored: 'File dipulihkan sesuai snapshot.',
+  memoryTitle: 'Memori Proyek',
+  memoryHint:
+    'TRULEK.md (atau AGENTS.md) dibaca otomatis sebagai aturan dan keputusan proyek. Simpan menulis TRULEK.md.',
+  memorySave: 'Simpan memori',
+  memorySaved: 'Memori tersimpan.',
   projectReviewDisclosure:
     'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
   changePreflightCheck: 'Periksa ulang snapshot (baca saja)',
@@ -462,6 +467,11 @@ const en: Record<MessageKey, string> = {
   historyEmpty: 'No checkpoints yet. Each applied change creates one automatically.',
   historyRestore: 'Restore',
   historyRestored: 'Files restored from the checkpoint.',
+  memoryTitle: 'Project Memory',
+  memoryHint:
+    'TRULEK.md (or AGENTS.md) is read automatically as the project rules and decisions. Saving writes TRULEK.md.',
+  memorySave: 'Save memory',
+  memorySaved: 'Memory saved.',
   projectReviewDisclosure:
     'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
   changePreflightCheck: 'Recheck snapshot (read-only)',

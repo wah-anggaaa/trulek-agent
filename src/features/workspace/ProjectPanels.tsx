@@ -7,6 +7,7 @@ import {
   type CheckpointSnapshot,
   type ErrorCode,
   type Locale,
+  type MemoryFile,
   type Project,
   type ProjectChanges,
   type TextFile,
@@ -505,6 +506,96 @@ function ProjectCheckpointPanel({ bridge, project, locale, active }: CheckpointP
           </li>
         ))}
       </ol>
+    </section>
+  )
+}
+type MemoryPanelProps = {
+  bridge: WorkspaceBridge
+  project: Project | null
+  locale: Locale
+  active: boolean
+  memory: MemoryFile | null
+  onSaved: (memory: MemoryFile) => void
+}
+export function MemoryPanel(props: MemoryPanelProps) {
+  // Retire cached drafts and pending saves at every project boundary.
+  return <ProjectMemoryPanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectMemoryPanel({
+  bridge,
+  project,
+  locale,
+  active,
+  memory,
+  onSaved,
+}: MemoryPanelProps) {
+  const t = messages[locale]
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [saved, setSaved] = useState(false)
+  const generation = useRef(0)
+  useEffect(() => {
+    const counter = generation
+    const token = ++counter.current
+    void Promise.resolve().then(() => {
+      if (token !== counter.current) return
+      setDraft(memory?.content ?? '')
+    })
+    return () => {
+      counter.current++
+    }
+  }, [memory])
+  async function save() {
+    if (busy || !project || !bridge.memorySave) return
+    const token = generation.current
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      await bridge.memorySave(project.id, draft)
+      if (token === generation.current) {
+        // Saving always writes the canonical TRULEK.md entry point.
+        onSaved({ path: 'TRULEK.md', content: draft })
+        setSaved(true)
+      }
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      if (token === generation.current) setBusy(false)
+    }
+  }
+  return (
+    <section
+      hidden={!active}
+      className="project-panel-content"
+      aria-label={t.memoryTitle}
+      aria-busy={busy}
+    >
+      <p>{t.memoryHint}</p>
+      {!project && <p>{t.noProject}</p>}
+      {project && (
+        <textarea
+          className="memory-editor"
+          aria-label={t.memoryTitle}
+          value={draft}
+          disabled={busy || !bridge.memorySave}
+          onChange={(event) => {
+            setDraft(event.target.value)
+            setSaved(false)
+          }}
+        />
+      )}
+      <button
+        className="text-action"
+        disabled={busy || !project || !bridge.memorySave}
+        onClick={() => void save()}
+      >
+        {t.memorySave}
+      </button>
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {saved && !busy && <p role="status">{t.memorySaved}</p>}
     </section>
   )
 }

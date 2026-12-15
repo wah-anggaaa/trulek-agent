@@ -366,6 +366,7 @@ export type TerminalPoll = {
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
 export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
 export type CheckpointSnapshot = { id: string; label: string; timeMs: number }
+export type MemoryFile = { path: string; content: string }
 export type CommandRule = {
   id: string
   action: 'command' | 'write'
@@ -441,6 +442,7 @@ export interface WorkspaceBridge {
     requestProjectRead?: boolean,
     requestChangeReview?: boolean,
     requestPlan?: boolean,
+    memory?: string,
   ): Promise<TurnTicket>
   decidePlan?(ticket: TurnTicket, approve: boolean): Promise<TurnPlan>
   decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
@@ -464,6 +466,8 @@ export interface WorkspaceBridge {
   saveCommandRules?(scope: string | null, rules: CommandRuleSet): Promise<void>
   checkpointList?(projectId: string): Promise<CheckpointSnapshot[]>
   checkpointRestore?(projectId: string, snapshotId: string): Promise<string[]>
+  memoryLoad?(projectId: string): Promise<MemoryFile | null>
+  memorySave?(projectId: string, content: string): Promise<void>
   pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {

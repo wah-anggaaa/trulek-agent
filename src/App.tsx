@@ -9,6 +9,7 @@ import {
 import {
   ArrowRight,
   ArrowUp,
+  BookOpen,
   Check,
   ChevronRight,
   Monitor,
@@ -44,6 +45,7 @@ import {
   ActivityPanel,
   AuditPanel,
   CheckpointPanel,
+  MemoryPanel,
 } from './features/workspace/ProjectPanels'
 import { CommandApproval } from './features/workspace/CommandApproval'
 import {
@@ -68,13 +70,14 @@ import {
   type Entry,
   type ErrorCode,
   type Locale,
+  type MemoryFile,
   type Project,
   type ProviderStatus,
   type TextFile,
   type WorkspaceBridge,
 } from './lib/contracts'
 
-type ContextTab = 'files' | 'changes' | 'history' | 'preview' | 'activity' | 'audit'
+type ContextTab = 'files' | 'changes' | 'history' | 'memory' | 'preview' | 'activity' | 'audit'
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
@@ -115,6 +118,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [readProject, setReadProject] = useState<string | null>(null)
   const [reviewProject, setReviewProject] = useState<string | null>(null)
   const [planProject, setPlanProject] = useState<string | null>(null)
+  const [projectMemory, setProjectMemory] = useState<MemoryFile | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -124,6 +128,27 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   useEffect(() => {
     if (chat.completion) acceptTurn(chat.completion)
   }, [chat.completion, acceptTurn])
+  // Project memory loads automatically with the session: TRULEK.md/AGENTS.md is
+  // read without any user input and rides along with every turn as context.
+  const memoryProjectId = project?.id ?? null
+  useEffect(() => {
+    const load = bridge.memoryLoad
+    let live = true
+    void Promise.resolve().then(async () => {
+      let loaded: MemoryFile | null = null
+      if (memoryProjectId && load) {
+        try {
+          loaded = (await load(memoryProjectId)) ?? null
+        } catch {
+          loaded = null
+        }
+      }
+      if (live) setProjectMemory(loaded)
+    })
+    return () => {
+      live = false
+    }
+  }, [bridge, memoryProjectId])
   const contextFiles = projectContext ? [...attachments, projectContext] : attachments
   const fileChatDemo = bridge.environment === 'fixture' && bridge.fileChatDemo === true
   const canUseFileChat = bridge.environment === 'native' || fileChatDemo
@@ -173,6 +198,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         requestRead,
         requestReview,
         requestPlan,
+        projectMemory?.content,
       )
     ) {
       setDraft((current) => (current === text ? '' : current))
@@ -1035,6 +1061,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 { id: 'files', label: t.files, icon: FileText },
                 { id: 'changes', label: t.changes, icon: GitCompareArrows },
                 { id: 'history', label: t.historyTitle, icon: History },
+                { id: 'memory', label: t.memoryTitle, icon: BookOpen },
                 { id: 'preview', label: t.projectPreview, icon: AppWindow },
                 { id: 'activity', label: t.activity, icon: Activity },
                 { id: 'audit', label: t.auditTitle, icon: ShieldCheck },
@@ -1183,6 +1210,21 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               project={project}
               locale={locale}
               active={filesPanel && contextTab === 'history'}
+            />
+          </div>
+          <div
+            id="memory-content"
+            role="tabpanel"
+            aria-labelledby="memory-tab"
+            hidden={contextTab !== 'memory'}
+          >
+            <MemoryPanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'memory'}
+              memory={projectMemory}
+              onSaved={setProjectMemory}
             />
           </div>
           <div

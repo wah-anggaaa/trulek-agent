@@ -29,6 +29,7 @@ pub enum Operation {
     ProjectChanges,
     OpenProjectPreview,
     SetShellPreferences,
+    MemorySave,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

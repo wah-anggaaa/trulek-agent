@@ -333,16 +333,34 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
       ).toBe(true)
     })
     expect(bridge.readText).toHaveBeenCalledExactlyOnceWith('p1', 'src/index.html')
-    expect(bridge.startTurn).toHaveBeenNthCalledWith(1, 's1', 'explain', {
-      projectId: 'p1',
-      path: 'src/index.html',
-      content: 'stale content',
-    })
-    expect(bridge.startTurn).toHaveBeenNthCalledWith(2, 's1', 'explain', {
-      projectId: 'p1',
-      path: 'src/index.html',
-      content: 'fresh content',
-    })
+    expect(bridge.startTurn).toHaveBeenNthCalledWith(
+      1,
+      's1',
+      'explain',
+      {
+        projectId: 'p1',
+        path: 'src/index.html',
+        content: 'stale content',
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    )
+    expect(bridge.startTurn).toHaveBeenNthCalledWith(
+      2,
+      's1',
+      'explain',
+      {
+        projectId: 'p1',
+        path: 'src/index.html',
+        content: 'fresh content',
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    )
     expect(hook.result.current.error).toBeNull()
     expect(bridge.pendingTurns).toHaveBeenCalledTimes(1) // mount discovery only
   })
@@ -414,7 +432,15 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
     await act(async () =>
       expect(await hook.result.current.start('s1', 'Explain', undefined, true)).toBe(true),
     )
-    expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith('s1', 'Explain', undefined, true)
+    expect(bridge.startTurn).toHaveBeenCalledExactlyOnceWith(
+      's1',
+      'Explain',
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+    )
     await waitFor(() => expect(hook.result.current.job?.readApproval?.paths).toEqual(['README.md']))
     let consent!: Promise<void>
     act(() => {
@@ -471,6 +497,8 @@ describe('renderer turn lifecycle (injected IPC only, never real inference)', ()
       undefined,
       true,
       true,
+      undefined,
+      undefined,
     )
   })
   it('retains a backend-owned proposal through ack, but refuses metadata from another turn', async () => {

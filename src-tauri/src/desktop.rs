@@ -15,6 +15,7 @@ use crate::{
     storage::{Project, Snapshot, Storage},
     workspace::{
         checkpoint::{apply_label, CheckpointStore, SnapshotInfo},
+        memory::{self, MemoryFile},
         DirectoryListing, TextFile, Workspace,
     },
 };
@@ -732,6 +733,7 @@ async fn start_turn(
     project_file: Option<ReviewedProjectFile>,
     request_project_read: Option<bool>,
     request_change_review: Option<bool>,
+    memory: Option<String>,
 ) -> Result<TurnTicket> {
     recorded(
         app.clone(),
@@ -762,6 +764,10 @@ async fn start_turn(
                 .await?
             } else {
                 text
+            };
+            let text = match memory {
+                Some(memory) => memory::prepare_memory_prompt(&text, &memory)?,
+                None => text,
             };
             chat_task(app, move |c| match roots {
                 Some(roots) => c.start_read_mode(
@@ -1009,6 +1015,32 @@ async fn checkpoint_restore(
     filesystem_task(app, move || checkpoints.restore(&root, &snapshot_id)).await
 }
 #[tauri::command]
+async fn memory_load(app: tauri::AppHandle, project_id: String) -> Result<Option<MemoryFile>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    filesystem_task(app, move || Ok(memory::load_memory(&root))).await
+}
+#[tauri::command]
+async fn memory_save(app: tauri::AppHandle, project_id: String, content: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::MemorySave,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || memory::save_memory(&root, &content)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
     recorded(
         app.clone(),
@@ -1158,6 +1190,8 @@ pub fn run() {
             decide_change_apply,
             checkpoint_list,
             checkpoint_restore,
+            memory_load,
+            memory_save,
             stop_turn,
             poll_turn,
             acknowledge_turn

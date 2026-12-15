@@ -228,6 +228,7 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     requestProjectRead = false,
     requestChangeReview = false,
     requestPlan = false,
+    memory?: string,
   ): Promise<boolean> {
     if (
       (requestChangeReview && (!requestProjectRead || !!reviewed)) ||
@@ -265,26 +266,58 @@ export function useChatTurn(bridge: WorkspaceBridge) {
       async function requestTicket() {
         if (reviewed && bridge.environment === 'native') {
           try {
-            return await bridge.startTurn(sessionId, reviewed.draft, reviewed.file)
+            return await bridge.startTurn(
+              sessionId,
+              reviewed.draft,
+              reviewed.file,
+              undefined,
+              undefined,
+              undefined,
+              memory,
+            )
           } catch (cause) {
             // A definite `file_changed` verdict arrives before any ticket exists, so
             // re-reading the file and resending once is safe (discover-never-resend
             // only governs uncertain outcomes). Refresh silently instead of nagging.
             if (errorCode(cause) !== 'file_changed') throw cause
             const fresh = await bridge.readText(reviewed.file.projectId, reviewed.file.path)
-            return await bridge.startTurn(sessionId, reviewed.draft, {
-              ...reviewed.file,
-              content: fresh.content,
-            })
+            return await bridge.startTurn(
+              sessionId,
+              reviewed.draft,
+              {
+                ...reviewed.file,
+                content: fresh.content,
+              },
+              undefined,
+              undefined,
+              undefined,
+              memory,
+            )
           }
         }
         return requestProjectRead && bridge.environment === 'native'
           ? requestChangeReview
-            ? await bridge.startTurn(sessionId, text, undefined, true, true)
+            ? await bridge.startTurn(sessionId, text, undefined, true, true, undefined, memory)
             : requestPlan
-              ? await bridge.startTurn(sessionId, text, undefined, true, false, true)
-              : await bridge.startTurn(sessionId, text, undefined, true)
-          : await bridge.startTurn(sessionId, text)
+              ? await bridge.startTurn(sessionId, text, undefined, true, false, true, memory)
+              : await bridge.startTurn(
+                  sessionId,
+                  text,
+                  undefined,
+                  true,
+                  undefined,
+                  undefined,
+                  memory,
+                )
+          : await bridge.startTurn(
+              sessionId,
+              text,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              memory,
+            )
       }
       const ticket = await requestTicket()
       if (!isCurrent()) {

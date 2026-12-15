@@ -16,6 +16,7 @@ import type {
   TerminalPoll,
   ProjectChanges,
   Locale,
+  MemoryFile,
   Project,
   Snapshot,
   TextFile,
@@ -66,7 +67,15 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
-  startTurn: (sessionId, text, projectFile, requestProjectRead, requestChangeReview, requestPlan) =>
+  startTurn: (
+    sessionId,
+    text,
+    projectFile,
+    requestProjectRead,
+    requestChangeReview,
+    requestPlan,
+    memory,
+  ) =>
     invoke<TurnTicket>('start_turn', {
       sessionId,
       text,
@@ -74,6 +83,7 @@ const nativeBridge: WorkspaceBridge = {
       ...(requestProjectRead ? { requestProjectRead: true } : {}),
       ...(requestChangeReview ? { requestChangeReview: true } : {}),
       ...(requestPlan ? { requestPlan: true } : {}),
+      ...(memory ? { memory } : {}),
     }),
   decidePlan: (ticket, approve) => invoke<TurnPlan>('decide_plan', { ...ticket, approve }),
   decideProjectRead: (ticket, requestId, approve) =>
@@ -99,6 +109,8 @@ const nativeBridge: WorkspaceBridge = {
   checkpointList: (projectId) => invoke<CheckpointSnapshot[]>('checkpoint_list', { projectId }),
   checkpointRestore: (projectId, snapshotId) =>
     invoke<string[]>('checkpoint_restore', { projectId, snapshotId }),
+  memoryLoad: (projectId) => invoke<MemoryFile | null>('memory_load', { projectId }),
+  memorySave: (projectId, content) => invoke<void>('memory_save', { projectId, content }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {

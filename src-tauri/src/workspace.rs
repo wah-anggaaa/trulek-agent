@@ -1,4 +1,5 @@
 pub mod checkpoint;
+pub mod memory;
 pub mod staging;
 use crate::error::{AppError, Result};
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
