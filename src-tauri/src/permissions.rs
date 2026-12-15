@@ -440,7 +440,12 @@ mod tests {
     #[test]
     fn every_shell_segment_is_classified() {
         let set = RuleSet::default();
-        for line in ["make && rm -rf build", "rm -rf / ; ls", "ls ; git push", "ls & curl x"] {
+        for line in [
+            "make && rm -rf build",
+            "rm -rf / ; ls",
+            "ls ; git push",
+            "ls & curl x",
+        ] {
             let hit = set.resolve(ActionKind::Command, line, classify_command(line));
             assert_eq!(hit.decision, Decision::Ask, "{line}");
         }
