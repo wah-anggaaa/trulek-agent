@@ -146,6 +146,9 @@ impl WorktreeStore {
             project_root,
             &["worktree", "list", "--porcelain"],
         )?;
+        // Windows may hand back 8.3 short names where git prints the long form
+        // (or the reverse), so membership is decided on canonical paths.
+        let base_cmp = base.canonicalize().unwrap_or_else(|_| base.clone());
         let mut infos = Vec::new();
         for block in raw.split("\n\n") {
             let mut path: Option<String> = None;
@@ -169,7 +172,8 @@ impl WorktreeStore {
                 continue;
             };
             let parsed = PathBuf::from(&path);
-            if parsed.parent() != Some(base.as_path()) {
+            let normalized = parsed.canonicalize().unwrap_or_else(|_| parsed.clone());
+            if normalized.parent() != Some(base_cmp.as_path()) {
                 continue;
             }
             let Some(name) = parsed.file_name().and_then(|n| n.to_str()) else {
