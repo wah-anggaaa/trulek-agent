@@ -2435,6 +2435,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await page.addInitScript(gateScenario())
     await page.goto('/')
     await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+    await page.locator('.terminal-session-title').click()
     const screen = page.locator('.terminal-workspace .xterm')
     await expect(screen).toBeVisible()
     const dialog = page.getByRole('dialog', { name: 'Persetujuan perintah' })
