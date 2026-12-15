@@ -4,6 +4,7 @@ import { CredentialControls } from './CredentialControls'
 import { PermissionsSection } from './PermissionsSection'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Bell,
   Gauge,
   Globe2,
   Info,
@@ -14,6 +15,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { applyMotion, readMotion, type MotionSpeed } from '../../lib/motion'
+import { notificationsEnabled, setNotificationsEnabled } from '../../lib/notify'
 import { messages } from '../../i18n/messages'
 import {
   errorCode,
@@ -57,6 +59,7 @@ export function SettingsContent({
   const t = messages[locale]
   const [search, setSearch] = useState('')
   const [motion, setMotion] = useState<MotionSpeed>(() => readMotion())
+  const [notifyOn, setNotifyOn] = useState(() => notificationsEnabled())
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [editor, setEditor] = useState<ProviderConfig>(emptyConfig)
   const [pending, setPending] = useState(false)
@@ -265,6 +268,25 @@ export function SettingsContent({
                 </select>
               </label>
               <p>{t.speedNote}</p>
+            </section>
+            <section className="settings-section">
+              <h4>{t.notifyTitle}</h4>
+              <p>{t.notifyNote}</p>
+              <label className="settings-language settings-row">
+                <span>
+                  <Bell size={16} />
+                  {t.notifyToggle}
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={notifyOn}
+                  onChange={(event) => {
+                    setNotifyOn(event.target.checked)
+                    setNotificationsEnabled(event.target.checked)
+                  }}
+                />
+              </label>
             </section>
             <section className="settings-section">
               <h4>{t.readOnlyPolicy}</h4>

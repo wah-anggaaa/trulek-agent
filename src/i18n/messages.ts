@@ -46,6 +46,12 @@ const id = {
   worktreeOpen: 'Buka sebagai proyek',
   worktreeRemove: 'Hapus',
   worktreeEmpty: 'Belum ada worktree untuk proyek ini.',
+  notifyTitle: 'Notifikasi',
+  notifyNote:
+    'Notifikasi OS muncul saat tugas selesai atau menunggu persetujuan. Tidak ada yang dikirim tanpa izin Anda.',
+  notifyToggle: 'Notifikasi tugas',
+  notifyDone: 'Tugas selesai',
+  notifyApproval: 'Menunggu persetujuan Anda',
   gitTitle: 'Aksi Git',
   gitHint:
     'Branch dan commit memakai repo Git proyek. Push dan "Buka PR" butuh remote serta GitHub CLI (gh); merge selalu butuh persetujuan terpisah.',
@@ -518,6 +524,12 @@ const en: Record<MessageKey, string> = {
   worktreeOpen: 'Open as project',
   worktreeRemove: 'Remove',
   worktreeEmpty: 'No worktrees for this project yet.',
+  notifyTitle: 'Notifications',
+  notifyNote:
+    'OS notifications appear when a task finishes or waits for your approval. Nothing is sent without your permission.',
+  notifyToggle: 'Task notifications',
+  notifyDone: 'Task finished',
+  notifyApproval: 'Waiting for your approval',
   gitTitle: 'Git Actions',
   gitHint:
     'Branch and commit use the project Git repository. Push and "Open PR" need a remote plus the GitHub CLI (gh); merging always needs separate explicit approval.',

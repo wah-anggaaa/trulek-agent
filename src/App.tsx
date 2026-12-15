@@ -40,6 +40,7 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
+import { notify } from './lib/notify'
 import {
   ChangesPanel,
   PreviewPanel,
@@ -138,9 +139,14 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const drainCompletions = chat.drainCompletions
   useEffect(() => {
     if (!pendingCompletions.length) return
-    for (const done of pendingCompletions) acceptTurn(done)
+    const labels = messages[locale]
+    for (const done of pendingCompletions) {
+      acceptTurn(done)
+      // OS notification opt-in: one per finished turn, foreground or not.
+      notify(labels.notifyDone, done.assistantText.slice(0, 120) || done.userText.slice(0, 120))
+    }
     drainCompletions()
-  }, [pendingCompletions, acceptTurn, drainCompletions])
+  }, [pendingCompletions, acceptTurn, drainCompletions, locale])
   // Project memory loads automatically with the session: TRULEK.md/AGENTS.md is
   // read without any user input and rides along with every turn as context.
   const memoryProjectId = project?.id ?? null

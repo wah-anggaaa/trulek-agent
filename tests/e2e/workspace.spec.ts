@@ -618,7 +618,10 @@ for (const width of [900, 1568]) {
     }
     await modal.getByRole('button', { name: 'Tutup pengaturan' }).focus()
     await page.keyboard.press('Shift+Tab')
-    await expect(modal.getByRole('combobox').last()).toBeFocused()
+    // Backwards wrap lands on the dialog's last focusable: the notifications switch.
+    await expect(
+      modal.getByRole('switch', { name: /^(Notifikasi tugas|Task notifications)$/ }),
+    ).toBeFocused()
     await page.locator('.left-toggle').evaluate((el: HTMLButtonElement) => el.focus())
     expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
       true,
@@ -3287,5 +3290,179 @@ test.describe('worktree isolation (mock-native, not native git)', () => {
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
         .violations,
     ).toEqual([])
+  })
+})
+
+function notificationScenario() {
+  return () => {
+    const created: { title: string; body?: string }[] = []
+    const state = {
+      created,
+      permissionRequests: 0,
+      showCommand: false,
+      starts: 0,
+      ticket: { sessionId: 'nt-session', turnId: '' },
+    }
+    Reflect.set(window, 'notificationContract', state)
+    Reflect.set(window, 'isTauri', true)
+    class StubNotification {
+      static permission = 'granted'
+      static requestPermission = () => {
+        state.permissionRequests += 1
+        return Promise.resolve('granted')
+      }
+      constructor(title: string, options?: { body?: string }) {
+        created.push({ title, body: options?.body })
+      }
+    }
+    ;(window as unknown as { Notification: unknown }).Notification = StubNotification
+    // The task must keep running and notify while the tab is not focused.
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'hidden',
+      configurable: true,
+    })
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [], lastProjectId: null }
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-notify-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'list_sessions':
+            return [
+              {
+                id: 'nt-session',
+                title: 'Sesi notifikasi',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return state.showCommand
+              ? [
+                  {
+                    id: 'cmd-1',
+                    terminalId: 'term-1',
+                    command: 'rm -rf build',
+                    ruleId: null,
+                  },
+                ]
+              : []
+          case 'command_decide':
+            state.showCommand = false
+            return true
+          case 'start_turn':
+            state.starts += 1
+            state.showCommand = true
+            state.ticket = { sessionId: 'nt-session', turnId: `nt-${state.starts}` }
+            return state.ticket
+          case 'poll_turn': {
+            const ticket = state.ticket
+            return {
+              events: [
+                {
+                  ...ticket,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: 'selesai' },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: ticket.turnId,
+                  sessionId: ticket.sessionId,
+                  ordinal: state.starts,
+                  state: 'completed',
+                  userText: `tugas ${state.starts}`,
+                  assistantText: 'Selesai tersembunyi',
+                  errorCode: null,
+                },
+              },
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('os notifications (stubbed Notification, never real)', () => {
+  test('notify on finish and on pending approval, and the settings toggle cuts them off', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(notificationScenario())
+    await page.goto('/')
+    expect(await page.evaluate(() => document.hidden)).toBe(true)
+
+    // The OS notification toggle lives in Settings and is off by default.
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    const modal = page.getByRole('dialog', { name: 'Pengaturan' })
+    await modal.getByRole('button', { name: 'Umum', exact: true }).click()
+    await modal.getByRole('switch', { name: 'Notifikasi tugas' }).check()
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).click()
+
+    // A turn that finishes while the tab is hidden notifies once, and a command
+    // waiting for approval notifies too; either notification can land first.
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Sesi notifikasi', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas 1')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Selesai tersembunyi')).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: 'Persetujuan perintah' })
+    await expect(dialog).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, 'notificationContract').created.length))
+      .toBeGreaterThanOrEqual(2)
+    const titles = await page.evaluate(() =>
+      Reflect.get(window, 'notificationContract').created.map(
+        (row: { title: string }) => row.title,
+      ),
+    )
+    expect([...titles].sort()).toEqual(['Menunggu persetujuan Anda', 'Tugas selesai'])
+    expect(
+      await page.evaluate(() => Reflect.get(window, 'notificationContract').permissionRequests),
+    ).toBe(1)
+    await dialog.getByRole('button', { name: 'Izinkan', exact: true }).click()
+
+    // The toggle off in Settings silences both kinds again.
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    await modal.getByRole('button', { name: 'Umum', exact: true }).click()
+    await modal.getByRole('switch', { name: 'Notifikasi tugas' }).uncheck()
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas 2')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Selesai tersembunyi')).toHaveCount(2)
+    await page.getByRole('dialog', { name: 'Persetujuan perintah' }).waitFor()
+    await page.waitForTimeout(1200)
+    expect(
+      await page.evaluate(() => Reflect.get(window, 'notificationContract').created.length),
+    ).toBe(2)
+    await page
+      .getByRole('dialog', { name: 'Persetujuan perintah' })
+      .getByRole('button', { name: 'Tolak', exact: true })
+      .click()
   })
 })
