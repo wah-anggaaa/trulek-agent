@@ -2,6 +2,7 @@ pub mod activity;
 pub mod changes;
 pub mod chat;
 pub mod error;
+pub mod permissions;
 pub mod shell;
 pub mod storage;
 pub mod terminal;
