@@ -173,6 +173,53 @@ export type ChangeReview = {
   after: string
   status: 'pending' | 'accepted' | 'rejected'
 }
+export type PlanStep = {
+  id: string
+  text: string
+  path: string | null
+  state: 'pending' | 'active' | 'done' | 'failed'
+}
+export type TurnPlan = {
+  planId: string
+  sessionId: string
+  turnId: string
+  steps: PlanStep[]
+  status: 'proposed' | 'approved' | 'rejected' | 'executing' | 'completed'
+}
+export function validPlan(value: unknown, ticket: TurnTicket): value is TurnPlan {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  if (
+    !['planId', 'sessionId', 'turnId'].every(
+      (key) =>
+        typeof row[key] === 'string' &&
+        (row[key] as string).length > 0 &&
+        (row[key] as string).length <= 64,
+    )
+  )
+    return false
+  if (row.sessionId !== ticket.sessionId || row.turnId !== ticket.turnId) return false
+  if (
+    !['proposed', 'approved', 'rejected', 'executing', 'completed'].includes(row.status as string)
+  )
+    return false
+  if (!Array.isArray(row.steps) || row.steps.length < 1 || row.steps.length > 16) return false
+  return (row.steps as unknown[]).every((step) => {
+    if (!step || typeof step !== 'object') return false
+    const entry = step as Record<string, unknown>
+    return (
+      typeof entry.id === 'string' &&
+      entry.id.length > 0 &&
+      entry.id.length <= 64 &&
+      typeof entry.text === 'string' &&
+      entry.text.length > 0 &&
+      new TextEncoder().encode(entry.text as string).length <= 512 &&
+      (entry.path === null ||
+        (typeof entry.path === 'string' && (entry.path as string).length <= 4096)) &&
+      ['pending', 'active', 'done', 'failed'].includes(entry.state as string)
+    )
+  })
+}
 export function validChangeReview(value: unknown, ticket: TurnTicket): value is ChangeReview {
   if (!value || typeof value !== 'object') return false
   const row = value as Record<string, unknown>
@@ -254,6 +301,7 @@ export function validChangePreflight(
 export type TurnPoll = {
   changeReview?: ChangeReview
   readApproval?: ReadApproval
+  plan?: TurnPlan
   events: TurnEvent[]
   outcome: Completion | null
   demoReadPath?: string
@@ -392,7 +440,9 @@ export interface WorkspaceBridge {
     projectFile?: ReviewedProjectFile,
     requestProjectRead?: boolean,
     requestChangeReview?: boolean,
+    requestPlan?: boolean,
   ): Promise<TurnTicket>
+  decidePlan?(ticket: TurnTicket, approve: boolean): Promise<TurnPlan>
   decideProjectRead?(ticket: TurnTicket, requestId: string, approve: boolean): Promise<void>
   preflightChangeReview?(ticket: TurnTicket, proposalId: string): Promise<ChangePreflight>
   getChangeReview?(ticket: TurnTicket): Promise<ChangeReview | null>

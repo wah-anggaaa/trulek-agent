@@ -58,6 +58,10 @@ const id = {
     'Hasil Apply tidak diketahui. Jangan ulangi otomatis; periksa file dan panel Git sebelum mencoba lagi.',
   projectReviewOptIn: 'Minta usulan perubahan untuk review saja — tidak menulis file',
   projectReadOptIn: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
+  projectPlanOptIn: 'Mode Rencana — riset read-only lalu rencana sebelum eksekusi',
+  planTitle: 'Rencana',
+  planApprove: 'Setujui rencana',
+  planDecided: 'Rencana disetujui; eksekusi berjalan.',
   projectReadWaiting: 'Persetujuan baca file proyek',
   projectReadFiles: 'Daftar file yang diminta AI',
   projectReadDisclosure:
@@ -487,6 +491,10 @@ const en: Record<MessageKey, string> = {
     'Apply outcome is unknown. Do not retry automatically; inspect the file and Git panel first.',
   projectReviewOptIn: 'Request a change proposal for review only — no file writes',
   projectReadOptIn: 'Allow AI to request up to four project files for this task',
+  projectPlanOptIn: 'Plan mode — read-only research, plan first, execute after approval',
+  planTitle: 'Plan',
+  planApprove: 'Approve plan',
+  planDecided: 'Plan approved; execution ran.',
   projectReadWaiting: 'Project file read approval',
   projectReadFiles: 'Files requested by AI',
   projectReadDisclosure:

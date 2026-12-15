@@ -114,6 +114,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [draft, setDraft] = useState('')
   const [readProject, setReadProject] = useState<string | null>(null)
   const [reviewProject, setReviewProject] = useState<string | null>(null)
+  const [planProject, setPlanProject] = useState<string | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
@@ -160,8 +161,10 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
       readProject === project.id &&
       sessions.selected.projectId === project.id
     const requestReview = requestRead && reviewProject === project?.id
+    const requestPlan = requestRead && !requestReview && planProject === project?.id
     setReadProject(null)
     setReviewProject(null)
+    setPlanProject(null)
     if (
       await chat.start(
         sessions.selected.id,
@@ -169,6 +172,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
         reviewed,
         requestRead,
         requestReview,
+        requestPlan,
       )
     ) {
       setDraft((current) => (current === text ? '' : current))
@@ -861,23 +865,41 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                         disabled={chat.locked || busy}
                         onChange={(event) => {
                           setReadProject(event.target.checked ? project.id : null)
-                          if (!event.target.checked) setReviewProject(null)
+                          if (!event.target.checked) {
+                            setReviewProject(null)
+                            setPlanProject(null)
+                          }
                         }}
                       />
                       <span className="sr-only">{t.projectReadOptIn}</span>
                     </label>
                     {readProject === project.id && (
-                      <label className="project-read-opt-in">
-                        <input
-                          type="checkbox"
-                          checked={reviewProject === project.id}
-                          disabled={chat.locked || busy}
-                          onChange={(event) =>
-                            setReviewProject(event.target.checked ? project.id : null)
-                          }
-                        />
-                        <span className="sr-only">{t.projectReviewOptIn}</span>
-                      </label>
+                      <>
+                        <label className="project-read-opt-in">
+                          <input
+                            type="checkbox"
+                            checked={reviewProject === project.id}
+                            disabled={chat.locked || busy}
+                            onChange={(event) => {
+                              setReviewProject(event.target.checked ? project.id : null)
+                              if (event.target.checked) setPlanProject(null)
+                            }}
+                          />
+                          <span className="sr-only">{t.projectReviewOptIn}</span>
+                        </label>
+                        <label className="project-read-opt-in">
+                          <input
+                            type="checkbox"
+                            checked={planProject === project.id}
+                            disabled={chat.locked || busy}
+                            onChange={(event) => {
+                              setPlanProject(event.target.checked ? project.id : null)
+                              if (event.target.checked) setReviewProject(null)
+                            }}
+                          />
+                          <span className="sr-only">{t.projectPlanOptIn}</span>
+                        </label>
+                      </>
                     )}
                   </>
                 )}

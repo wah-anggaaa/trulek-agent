@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
+import { PlanCard } from './PlanCard'
 import { Check, ChevronRight, Copy, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
@@ -489,6 +490,16 @@ export function TurnActivity({
             bridge={bridge}
             ticket={job.ticket}
             initial={job.changeReview}
+            ready={job.acknowledged}
+            locale={locale}
+          />
+        )}
+        {job.plan && turn?.state === 'completed' && (
+          <PlanCard
+            key={job.plan.planId}
+            bridge={bridge}
+            ticket={job.ticket}
+            initial={job.plan}
             ready={job.acknowledged}
             locale={locale}
           />

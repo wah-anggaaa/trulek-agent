@@ -2591,3 +2591,193 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     expect(state.audit).not.toContain('write:notes.txt:allow')
   })
 })
+
+type PlanStepRow = { id: string; text: string; path: string | null; state: string }
+type PlanContract = {
+  writes: string[]
+  decisions: boolean[]
+  turnRequests: Record<string, unknown>[]
+  plan: {
+    planId: string
+    sessionId: string
+    turnId: string
+    status: string
+    steps: PlanStepRow[]
+  }
+}
+
+function planScenario() {
+  return () => {
+    const project = { id: 'plan-project', name: 'Plan Project', path: '/synthetic/plan-fixture' }
+    const session = {
+      id: 'plan-session',
+      title: 'Plan session',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state: PlanContract = {
+      writes: [],
+      decisions: [],
+      turnRequests: [],
+      plan: {
+        planId: 'plan-1',
+        sessionId: session.id,
+        turnId: 'plan-turn',
+        status: 'proposed',
+        steps: [
+          { id: 's1', text: 'Baca konfigurasi proyek', path: 'config.json', state: 'pending' },
+          { id: 's2', text: 'Tambah fungsi pembantu', path: 'helper.ts', state: 'pending' },
+          { id: 's3', text: 'Jalankan pemeriksaan', path: null, state: 'pending' },
+        ],
+      },
+    }
+    Reflect.set(window, 'planContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'create_session':
+            return session
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'start_turn':
+            state.turnRequests.push(args)
+            return { sessionId: session.id, turnId: 'plan-turn' }
+          case 'poll_turn':
+            return {
+              events: [
+                {
+                  ...args,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: 'Rencana siap — tinjau langkah berikut.' },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: 'plan-turn',
+                  sessionId: session.id,
+                  ordinal: 1,
+                  state: 'completed',
+                  userText: 'Rapikan proyek',
+                  assistantText: 'Rencana siap — tinjau langkah berikut.',
+                  errorCode: null,
+                },
+              },
+              plan: JSON.parse(JSON.stringify(state.plan)),
+            }
+          case 'acknowledge_turn':
+            return
+          case 'decide_project_read':
+            return
+          case 'decide_plan': {
+            state.decisions.push(args.approve === true)
+            state.plan.status = 'completed'
+            state.plan.steps = state.plan.steps.map((step) => ({ ...step, state: 'done' }))
+            return JSON.parse(JSON.stringify(state.plan))
+          }
+          case 'request_change_apply':
+          case 'decide_change_apply':
+            state.writes.push(command)
+            throw { code: 'invalid_state' }
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+async function planState(page: Page) {
+  return page.evaluate(() => {
+    const state = Reflect.get(window, 'planContract') as {
+      writes: string[]
+      decisions: boolean[]
+      turnRequests: Record<string, unknown>[]
+    }
+    return {
+      writes: state.writes,
+      decisions: state.decisions,
+      planRequests: state.turnRequests.map((row) => row.requestPlan === true),
+      readRequests: state.turnRequests.map((row) => row.requestProjectRead === true),
+      reviewRequests: state.turnRequests.map((row) => row.requestChangeReview === true),
+    }
+  })
+}
+
+test.describe('plan mode (mock-native, not native planner)', () => {
+  test('plan mode stays read-only and runs the checklist only after approval', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(planScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Plan session', exact: true }).click()
+    await page
+      .getByRole('checkbox', {
+        name: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
+      })
+      .check()
+    await page
+      .getByRole('checkbox', {
+        name: 'Mode Rencana — riset read-only lalu rencana sebelum eksekusi',
+      })
+      .check()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Rapikan proyek')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+
+    // The plan renders as a checklist while no write has been requested at all.
+    const checklist = page.getByRole('list').filter({ hasText: 'Baca konfigurasi proyek' })
+    await expect(checklist.getByRole('listitem')).toHaveCount(3)
+    await expect(
+      page.getByRole('checkbox', { name: 'Baca konfigurasi proyek', exact: true }),
+    ).not.toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Jalankan pemeriksaan', exact: true }),
+    ).not.toBeChecked()
+    const before = await planState(page)
+    expect(before.writes).toEqual([])
+    expect(before.decisions).toEqual([])
+    expect(before.planRequests).toEqual([true])
+    expect(before.readRequests).toEqual([true])
+    expect(before.reviewRequests).toEqual([false])
+
+    // Approval is the only switch: execution runs and the checklist updates.
+    await page.getByRole('button', { name: 'Setujui rencana', exact: true }).click()
+    await expect(page.getByText('Rencana disetujui; eksekusi berjalan.')).toBeVisible()
+    await expect(
+      page.getByRole('checkbox', { name: 'Baca konfigurasi proyek', exact: true }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Tambah fungsi pembantu', exact: true }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Jalankan pemeriksaan', exact: true }),
+    ).toBeChecked()
+    const after = await planState(page)
+    expect(after.decisions).toEqual([true])
+    expect(after.writes).toEqual([])
+  })
+})

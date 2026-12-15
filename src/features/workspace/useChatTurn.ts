@@ -4,6 +4,7 @@ import {
   errorCode,
   validInput,
   validChangeReview,
+  validPlan,
   type ChangeReview,
   type Completion,
   type ReadApproval,
@@ -12,6 +13,7 @@ import {
   type DemoCheckResult,
   type ErrorCode,
   type ReviewedProjectFile,
+  type TurnPlan,
   type TurnTicket,
   type WorkspaceBridge,
 } from '../../lib/contracts'
@@ -26,6 +28,7 @@ type Job = {
   error: ErrorCode | null
   startedAt: number
   changeReview?: ChangeReview
+  plan?: TurnPlan
   readApproval?: ReadApproval
   demoReadPath?: string
   demoDiff?: DemoDiff
@@ -133,6 +136,9 @@ export function useChatTurn(bridge: WorkspaceBridge) {
             if (result.changeReview && !validChangeReview(result.changeReview, current.ticket))
               throw { code: 'invalid_state' }
             current.changeReview = result.changeReview
+            if (result.plan && !validPlan(result.plan, current.ticket))
+              throw { code: 'invalid_state' }
+            current.plan = result.plan
 
             const request = result.outcome ? undefined : result.readApproval
             if (
@@ -221,9 +227,11 @@ export function useChatTurn(bridge: WorkspaceBridge) {
     reviewed?: { draft: string; file: ReviewedProjectFile },
     requestProjectRead = false,
     requestChangeReview = false,
+    requestPlan = false,
   ): Promise<boolean> {
     if (
       (requestChangeReview && (!requestProjectRead || !!reviewed)) ||
+      (requestPlan && (!requestProjectRead || requestChangeReview || !!reviewed)) ||
       admission.current ||
       recovering ||
       (latest.current && !latest.current.acknowledged) ||
@@ -273,7 +281,9 @@ export function useChatTurn(bridge: WorkspaceBridge) {
         return requestProjectRead && bridge.environment === 'native'
           ? requestChangeReview
             ? await bridge.startTurn(sessionId, text, undefined, true, true)
-            : await bridge.startTurn(sessionId, text, undefined, true)
+            : requestPlan
+              ? await bridge.startTurn(sessionId, text, undefined, true, false, true)
+              : await bridge.startTurn(sessionId, text, undefined, true)
           : await bridge.startTurn(sessionId, text)
       }
       const ticket = await requestTicket()
