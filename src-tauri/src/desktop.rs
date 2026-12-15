@@ -13,7 +13,10 @@ use crate::{
     },
     error::{AppError, Result},
     storage::{Project, Snapshot, Storage},
-    workspace::{DirectoryListing, TextFile, Workspace},
+    workspace::{
+        checkpoint::{apply_label, CheckpointStore, SnapshotInfo},
+        DirectoryListing, TextFile, Workspace,
+    },
 };
 use std::{
     collections::HashMap,
@@ -30,6 +33,7 @@ struct Service {
     roots: Arc<HashMap<String, Workspace>>,
     root_generation: Arc<AtomicU64>,
     shutting_down: Arc<AtomicBool>,
+    checkpoints: CheckpointStore,
 }
 impl Service {
     fn workspace_snapshot(&self, project_id: &str) -> Result<Arc<HashMap<String, Workspace>>> {
@@ -932,6 +936,11 @@ async fn decide_change_apply(
         })
         .await?;
     }
+    let snapshot_root = roots
+        .get(&request_result.project_id)
+        .map(|workspace| workspace.root.clone());
+    let snapshot_label = apply_label(&request_result.path);
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
     let decision_roots = roots.clone();
     let candidate = chat_task(app.clone(), move |chat| {
         chat.decide_change_apply(&request, approve, &decision_roots)
@@ -944,7 +953,7 @@ async fn decide_change_apply(
             return Err(AppError::new("backend_closed"));
         }
         filesystem_task(app.clone(), move || {
-            candidate.apply_guarded(&roots, || {
+            let result = candidate.apply_guarded(&roots, || {
                 if generation_check.load(Ordering::Acquire) != expected_generation {
                     return Err(AppError::new("outside_workspace"));
                 }
@@ -952,7 +961,13 @@ async fn decide_change_apply(
                     return Err(AppError::new("backend_closed"));
                 }
                 Ok(())
-            })
+            });
+            // Best-effort shadow snapshot of the published step: the write has
+            // already happened, so a missing git binary must not flip the result.
+            if let (true, Some(root)) = (result.is_ok(), snapshot_root) {
+                let _ = checkpoints.snapshot(&root, &snapshot_label);
+            }
+            result
         })
         .await?;
         true
@@ -968,6 +983,30 @@ async fn decide_change_apply(
         path: request_result.path,
         applied,
     })
+}
+#[tauri::command]
+async fn checkpoint_list(app: tauri::AppHandle, project_id: String) -> Result<Vec<SnapshotInfo>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
+    filesystem_task(app, move || checkpoints.list(&root)).await
+}
+#[tauri::command]
+async fn checkpoint_restore(
+    app: tauri::AppHandle,
+    project_id: String,
+    snapshot_id: String,
+) -> Result<Vec<String>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
+    filesystem_task(app, move || checkpoints.restore(&root, &snapshot_id)).await
 }
 #[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
@@ -1051,6 +1090,7 @@ pub fn run() {
                         roots: Arc::new(HashMap::new()),
                         root_generation: Arc::new(AtomicU64::new(0)),
                         shutting_down: shutting_down.clone(),
+                        checkpoints: CheckpointStore::new(data.join("checkpoints")),
                     },
                     chat,
                 ))
@@ -1116,6 +1156,8 @@ pub fn run() {
             decide_change_review,
             request_change_apply,
             decide_change_apply,
+            checkpoint_list,
+            checkpoint_restore,
             stop_turn,
             poll_turn,
             acknowledge_turn
@@ -1160,6 +1202,7 @@ mod tests {
             )])),
             root_generation: Arc::new(AtomicU64::new(0)),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            checkpoints: CheckpointStore::new(temp.path().join("checkpoints")),
         }));
         let roots = service.lock().unwrap().workspace_snapshot("old").unwrap();
         let (release, wait) = std::sync::mpsc::channel();

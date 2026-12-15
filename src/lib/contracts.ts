@@ -43,6 +43,7 @@ export type ErrorCode =
   | 'credential_unavailable'
   | 'credential_locked'
   | 'credential_denied'
+  | 'git_required'
   | 'credential_storage'
   | 'credential_corrupt'
   | 'credential_origin_mismatch'
@@ -316,6 +317,7 @@ export type TerminalPoll = {
 }
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
 export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
+export type CheckpointSnapshot = { id: string; label: string; timeMs: number }
 export type CommandRule = {
   id: string
   action: 'command' | 'write'
@@ -410,6 +412,8 @@ export interface WorkspaceBridge {
   exportAuditLog?(): Promise<string | null>
   commandRules?(scope: string | null): Promise<CommandRuleSet>
   saveCommandRules?(scope: string | null, rules: CommandRuleSet): Promise<void>
+  checkpointList?(projectId: string): Promise<CheckpointSnapshot[]>
+  checkpointRestore?(projectId: string, snapshotId: string): Promise<string[]>
   pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {
@@ -457,4 +461,5 @@ const ERROR_CODES: ErrorCode[] = [
   'credential_corrupt',
   'credential_origin_mismatch',
   'credential_revoked',
+  'git_required',
 ]

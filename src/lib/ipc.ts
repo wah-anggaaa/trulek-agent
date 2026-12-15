@@ -7,6 +7,7 @@ import type {
   ApplyResult,
   ActivityEntry,
   AuditEntry,
+  CheckpointSnapshot,
   CommandRuleSet,
   PendingCommand,
   ShellSettings,
@@ -92,6 +93,9 @@ const nativeBridge: WorkspaceBridge = {
   exportAuditLog: () => invoke<string | null>('export_audit_log'),
   commandRules: (scope) => invoke<CommandRuleSet>('command_rules', { scope }),
   saveCommandRules: (scope, rules) => invoke<void>('save_command_rules', { scope, rules }),
+  checkpointList: (projectId) => invoke<CheckpointSnapshot[]>('checkpoint_list', { projectId }),
+  checkpointRestore: (projectId, snapshotId) =>
+    invoke<string[]>('checkpoint_restore', { projectId, snapshotId }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {

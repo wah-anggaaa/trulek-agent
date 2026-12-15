@@ -419,6 +419,7 @@ const id = {
   error_io: 'Operasi tidak dapat diselesaikan. Periksa folder lalu coba lagi.',
   error_unavailable: 'Backend desktop tidak tersedia dalam preview web.',
   error_busy: 'Penyimpanan sedang sibuk. Coba lagi.',
+  error_git_required: 'Fitur ini membutuhkan Git pada folder proyek ini.',
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
@@ -836,6 +837,7 @@ const en: Record<MessageKey, string> = {
   error_io: 'The operation could not be completed. Check the folder and try again.',
   error_unavailable: 'The desktop backend is not available in the web preview.',
   error_busy: 'Storage is busy. Try again.',
+  error_git_required: 'This feature needs Git in the project folder.',
 }
 export const messages = { id, en }
 

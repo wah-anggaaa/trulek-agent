@@ -21,6 +21,7 @@ const AUTHOR_NAME: &str = "trulek-checkpoint";
 const AUTHOR_EMAIL: &str = "checkpoint@trulek.local";
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SnapshotInfo {
     pub id: String,
     pub label: String,
@@ -340,6 +341,18 @@ fn path_arg(path: &Path) -> Result<&str> {
         .ok_or_else(|| AppError::new("invalid_request"))
 }
 
+/// Snapshot label for an applied change: "Apply <path>" with control
+/// characters stripped and the length capped to the label budget.
+pub fn apply_label(path: &str) -> String {
+    let cleaned: String = path
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let label = format!("Apply {cleaned}");
+    let label = label.trim();
+    label.chars().take(MAX_LABEL_CHARS).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,5 +511,31 @@ mod tests {
         assert_eq!(read_tracked, b"old\n");
         let read_added = std::fs::read(root.join("added.txt")).expect("a");
         assert_eq!(read_added, b"mine\n");
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn apply_label_strips_control_chars_and_caps_length() {
+        assert_eq!(apply_label("notes.txt"), "Apply notes.txt");
+        assert_eq!(apply_label("a\nb\tc"), "Apply a b c");
+        let long = "x".repeat(400);
+        let label = apply_label(&long);
+        assert!(label.chars().count() <= MAX_LABEL_CHARS);
+        assert!(label.starts_with("Apply "));
+    }
+
+    #[test]
+    fn snapshot_info_serializes_camel_case() {
+        let info = SnapshotInfo {
+            id: "abc1234".to_owned(),
+            label: "Apply x".to_owned(),
+            time_ms: 7,
+        };
+        let json = serde_json::to_string(&info).expect("json");
+        assert_eq!(json, r#"{"id":"abc1234","label":"Apply x","timeMs":7}"#);
     }
 }
