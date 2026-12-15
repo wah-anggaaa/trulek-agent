@@ -1,4 +1,5 @@
 pub mod checkpoint;
+pub mod git_ops;
 pub mod memory;
 pub mod staging;
 use crate::error::{AppError, Result};

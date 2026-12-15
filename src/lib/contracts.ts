@@ -44,6 +44,8 @@ export type ErrorCode =
   | 'credential_locked'
   | 'credential_denied'
   | 'git_required'
+  | 'git_failed'
+  | 'gh_required'
   | 'credential_storage'
   | 'credential_corrupt'
   | 'credential_origin_mismatch'
@@ -476,6 +478,10 @@ export interface WorkspaceBridge {
   checkpointRestore?(projectId: string, snapshotId: string): Promise<string[]>
   memoryLoad?(projectId: string): Promise<MemoryFile | null>
   memorySave?(projectId: string, content: string): Promise<void>
+  gitBranch?(projectId: string, name: string): Promise<void>
+  gitCommit?(projectId: string, message: string): Promise<string>
+  gitPush?(projectId: string): Promise<void>
+  prCreate?(projectId: string, title: string, body: string, base: string): Promise<string>
   pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {
@@ -524,4 +530,6 @@ const ERROR_CODES: ErrorCode[] = [
   'credential_origin_mismatch',
   'credential_revoked',
   'git_required',
+  'git_failed',
+  'gh_required',
 ]

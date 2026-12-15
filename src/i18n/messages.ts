@@ -38,6 +38,21 @@ const id = {
     'TRULEK.md (atau AGENTS.md) dibaca otomatis sebagai aturan dan keputusan proyek. Simpan menulis TRULEK.md.',
   memorySave: 'Simpan memori',
   memorySaved: 'Memori tersimpan.',
+  gitTitle: 'Aksi Git',
+  gitHint:
+    'Branch dan commit memakai repo Git proyek. Push dan "Buka PR" butuh remote serta GitHub CLI (gh); merge selalu butuh persetujuan terpisah.',
+  gitBranchName: 'Nama branch',
+  gitBranch: 'Buat branch',
+  gitCommitMessage: 'Pesan commit',
+  gitCommit: 'Buat commit',
+  gitPush: 'Push ke origin',
+  gitPrTitle: 'Judul PR',
+  gitPrBase: 'Branch dasar PR (opsional)',
+  gitPr: 'Buka PR',
+  gitBranchDone: 'Branch dibuat.',
+  gitCommitDone: 'Commit dibuat:',
+  gitPushDone: 'Push selesai.',
+  gitPrDone: 'PR dibuat:',
   projectReviewDisclosure:
     'Review saja: salinan file asli dan usulan akan tersimpan sebagai teks di riwayat chat lokal. Ini bukan izin Apply, menulis file, atau menjalankan command.',
   changePreflightCheck: 'Periksa ulang snapshot (baca saja)',
@@ -439,6 +454,8 @@ const id = {
   error_unavailable: 'Backend desktop tidak tersedia dalam preview web.',
   error_busy: 'Penyimpanan sedang sibuk. Coba lagi.',
   error_git_required: 'Fitur ini membutuhkan Git pada folder proyek ini.',
+  error_git_failed: 'Operasi Git gagal. Periksa status repo dan identitas Git Anda lalu coba lagi.',
+  error_gh_required: 'Fitur ini membutuhkan GitHub CLI (gh) yang terpasang dan login.',
 } as const
 export type MessageKey = keyof typeof id
 const en: Record<MessageKey, string> = {
@@ -482,6 +499,21 @@ const en: Record<MessageKey, string> = {
     'TRULEK.md (or AGENTS.md) is read automatically as the project rules and decisions. Saving writes TRULEK.md.',
   memorySave: 'Save memory',
   memorySaved: 'Memory saved.',
+  gitTitle: 'Git Actions',
+  gitHint:
+    'Branch and commit use the project Git repository. Push and "Open PR" need a remote plus the GitHub CLI (gh); merging always needs separate explicit approval.',
+  gitBranchName: 'Branch name',
+  gitBranch: 'Create branch',
+  gitCommitMessage: 'Commit message',
+  gitCommit: 'Create commit',
+  gitPush: 'Push to origin',
+  gitPrTitle: 'PR title',
+  gitPrBase: 'PR base branch (optional)',
+  gitPr: 'Open PR',
+  gitBranchDone: 'Branch created.',
+  gitCommitDone: 'Commit created:',
+  gitPushDone: 'Push finished.',
+  gitPrDone: 'PR opened:',
   projectReviewDisclosure:
     'Review only: copies of the original file and proposal will be stored as text in local chat history. This does not authorize Apply, file writes, or commands.',
   changePreflightCheck: 'Recheck snapshot (read-only)',
@@ -877,6 +909,9 @@ const en: Record<MessageKey, string> = {
   error_unavailable: 'The desktop backend is not available in the web preview.',
   error_busy: 'Storage is busy. Try again.',
   error_git_required: 'This feature needs Git in the project folder.',
+  error_git_failed:
+    'The Git operation failed. Check the repository state and your Git identity, then try again.',
+  error_gh_required: 'This feature needs the GitHub CLI (gh), installed and logged in.',
 }
 export const messages = { id, en }
 

@@ -15,7 +15,8 @@ use crate::{
     storage::{Project, Snapshot, Storage},
     workspace::{
         checkpoint::{apply_label, CheckpointStore, SnapshotInfo},
-        memory::{self, MemoryFile},
+        git_ops, memory,
+        memory::MemoryFile,
         DirectoryListing, TextFile, Workspace,
     },
 };
@@ -1041,6 +1042,80 @@ async fn memory_save(app: tauri::AppHandle, project_id: String, content: String)
     .await
 }
 #[tauri::command]
+async fn git_branch(app: tauri::AppHandle, project_id: String, name: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitBranch,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::create_branch(&root, &name)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn git_commit(app: tauri::AppHandle, project_id: String, message: String) -> Result<String> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitCommit,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::commit(&root, &message)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn git_push(app: tauri::AppHandle, project_id: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitPush,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::push(&root)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn pr_create(
+    app: tauri::AppHandle,
+    project_id: String,
+    title: String,
+    body: String,
+    base: String,
+) -> Result<String> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::PrCreate,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::create_pr(&root, &title, &body, &base)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
     recorded(
         app.clone(),
@@ -1192,6 +1267,10 @@ pub fn run() {
             checkpoint_restore,
             memory_load,
             memory_save,
+            git_branch,
+            git_commit,
+            git_push,
+            pr_create,
             stop_turn,
             poll_turn,
             acknowledge_turn

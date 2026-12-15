@@ -111,6 +111,11 @@ const nativeBridge: WorkspaceBridge = {
     invoke<string[]>('checkpoint_restore', { projectId, snapshotId }),
   memoryLoad: (projectId) => invoke<MemoryFile | null>('memory_load', { projectId }),
   memorySave: (projectId, content) => invoke<void>('memory_save', { projectId, content }),
+  gitBranch: (projectId, name) => invoke<void>('git_branch', { projectId, name }),
+  gitCommit: (projectId, message) => invoke<string>('git_commit', { projectId, message }),
+  gitPush: (projectId) => invoke<void>('git_push', { projectId }),
+  prCreate: (projectId, title, body, base) =>
+    invoke<string>('pr_create', { projectId, title, body, base }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {

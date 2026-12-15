@@ -1617,6 +1617,23 @@ select {
   padding: 2px 2px 2px 12px;
   border-left: 2px solid #a8742f;
 }
+.git-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #49443d;
+  border-bottom: 1px solid #49443d;
+}
+.git-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.git-row input {
+  flex: 1;
+  min-width: 0;
+}
 .static-project-preview {
   width: 100%;
   min-height: 360px;

@@ -52,6 +52,16 @@ pub(crate) fn git_with(
     args: &[&str],
     overrides: &[String],
 ) -> Result<String> {
+    git_with_timeout(executable, root, args, overrides, 5)
+}
+
+pub(crate) fn git_with_timeout(
+    executable: &Path,
+    root: &Path,
+    args: &[&str],
+    overrides: &[String],
+    timeout_secs: u64,
+) -> Result<String> {
     let mut command = Command::new(executable);
     command
         .args([
@@ -117,7 +127,7 @@ pub(crate) fn git_with(
                     }
                     return String::from_utf8(bytes).map_err(|_| AppError::new("unsupported_name"));
                 }
-                if started.elapsed() > Duration::from_secs(5) {
+                if started.elapsed() > Duration::from_secs(timeout_secs) {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(AppError::new("timeout"));
@@ -125,7 +135,7 @@ pub(crate) fn git_with(
                 thread::sleep(Duration::from_millis(10));
             }
         }
-        if started.elapsed() > Duration::from_secs(5) {
+        if started.elapsed() > Duration::from_secs(timeout_secs) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(AppError::new("timeout"));

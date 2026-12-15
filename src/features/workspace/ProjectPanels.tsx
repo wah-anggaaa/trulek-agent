@@ -29,6 +29,124 @@ export function ChangesPanel(props: ChangesPanelProps) {
   // including transitions while the panel is hidden or has no project.
   return <ProjectChangesPanel key={props.project?.id ?? 'no-project'} {...props} />
 }
+export function GitActions({
+  bridge,
+  project,
+  locale,
+}: Pick<ChangesPanelProps, 'bridge' | 'project' | 'locale'>) {
+  const t = messages[locale]
+  const [branchName, setBranchName] = useState('')
+  const [message, setMessage] = useState('')
+  const [prTitle, setPrTitle] = useState('')
+  const [prBase, setPrBase] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [result, setResult] = useState<string | null>(null)
+  const generation = useRef(0)
+  async function run(action: () => Promise<string | void>, done: string) {
+    if (busy || !project) return
+    const token = ++generation.current
+    setBusy(true)
+    setError(null)
+    setResult(null)
+    try {
+      const value = await action()
+      if (token === generation.current) {
+        setResult(typeof value === 'string' && value ? `${done} ${value}` : done)
+      }
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      if (token === generation.current) setBusy(false)
+    }
+  }
+  return (
+    <section className="git-actions" aria-label={t.gitTitle}>
+      <p>{t.gitHint}</p>
+      <div className="git-row">
+        <input
+          aria-label={t.gitBranchName}
+          value={branchName}
+          disabled={busy}
+          onChange={(event) => setBranchName(event.target.value)}
+        />
+        <button
+          className="text-action"
+          disabled={busy || !project || !bridge.gitBranch || !branchName.trim()}
+          onClick={() => {
+            const call = bridge.gitBranch
+            const target = project
+            if (!call || !target) return
+            void run(() => call(target.id, branchName.trim()), t.gitBranchDone)
+          }}
+        >
+          {t.gitBranch}
+        </button>
+      </div>
+      <div className="git-row">
+        <textarea
+          aria-label={t.gitCommitMessage}
+          value={message}
+          disabled={busy}
+          onChange={(event) => setMessage(event.target.value)}
+        />
+        <button
+          className="text-action"
+          disabled={busy || !project || !bridge.gitCommit || !message.trim()}
+          onClick={() => {
+            const call = bridge.gitCommit
+            const target = project
+            if (!call || !target) return
+            void run(() => call(target.id, message), t.gitCommitDone)
+          }}
+        >
+          {t.gitCommit}
+        </button>
+      </div>
+      <button
+        className="text-action"
+        disabled={busy || !project || !bridge.gitPush}
+        onClick={() => {
+          const call = bridge.gitPush
+          const target = project
+          if (!call || !target) return
+          void run(() => call(target.id), t.gitPushDone)
+        }}
+      >
+        {t.gitPush}
+      </button>
+      <div className="git-row">
+        <input
+          aria-label={t.gitPrTitle}
+          value={prTitle}
+          disabled={busy}
+          onChange={(event) => setPrTitle(event.target.value)}
+        />
+        <input
+          aria-label={t.gitPrBase}
+          value={prBase}
+          disabled={busy}
+          onChange={(event) => setPrBase(event.target.value)}
+        />
+        <button
+          className="text-action"
+          disabled={busy || !project || !bridge.prCreate || !prTitle.trim()}
+          onClick={() => {
+            const call = bridge.prCreate
+            const target = project
+            if (!call || !target) return
+            void run(() => call(target.id, prTitle.trim(), '', prBase), t.gitPrDone)
+          }}
+        >
+          {t.gitPr}
+        </button>
+      </div>
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {result && <p role="status">{result}</p>}
+    </section>
+  )
+}
 function ProjectChangesPanel({
   bridge,
   project,
@@ -91,6 +209,7 @@ function ProjectChangesPanel({
       >
         {t.changeRefresh}
       </button>
+      <GitActions bridge={bridge} project={project} locale={locale} />
       {!project && <p>{t.noProject}</p>}
       {busy && <p role="status">{t.loading}</p>}
       {error && <p role="alert">{t[`error_${error}`]}</p>}
