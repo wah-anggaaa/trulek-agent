@@ -16,7 +16,7 @@ const MAX_ENTRIES: usize = 50_000;
 const MAX_TARGET_CHARS: usize = 4_096;
 const MAX_TIME_MS: u64 = 8_640_000_000_000_000;
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Actor {
     User,
@@ -39,7 +39,7 @@ impl Actor {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
     Command,
@@ -83,7 +83,7 @@ pub struct AuditEntry {
 
 struct RawEntry {
     seq: i64,
-    time_ms: u64,
+    time_ms: i64,
     actor: String,
     action: String,
     target: String,
@@ -101,9 +101,10 @@ fn truncate_target(target: &str) -> String {
 }
 
 fn validated(raw: RawEntry) -> Result<AuditEntry> {
+    let time_ms = u64::try_from(raw.time_ms).map_err(|_| AppError::new("storage"))?;
     let entry = AuditEntry {
         seq: raw.seq,
-        time_ms: raw.time_ms,
+        time_ms,
         actor: Actor::from_stored(&raw.actor).ok_or_else(|| AppError::new("storage"))?,
         action: Action::from_stored(&raw.action).ok_or_else(|| AppError::new("storage"))?,
         target: raw.target,
@@ -164,6 +165,7 @@ impl Storage {
             .map_err(|_| AppError::new("io"))?
             .as_millis();
         let time_ms = u64::try_from(time_ms).map_err(|_| AppError::new("io"))?;
+        let time_ms = i64::try_from(time_ms).map_err(|_| AppError::new("io"))?;
         let target = truncate_target(target);
         let tx = self
             .conn
