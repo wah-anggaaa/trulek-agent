@@ -29,6 +29,11 @@ pub enum Operation {
     ProjectChanges,
     OpenProjectPreview,
     SetShellPreferences,
+    MemorySave,
+    GitBranch,
+    GitCommit,
+    GitPush,
+    PrCreate,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

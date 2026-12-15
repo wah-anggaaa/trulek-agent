@@ -27,6 +27,10 @@ const screenshotTitles: Record<string, string> = {
   demo_streaming_id: 'Demo — Respons Mengalir — ID',
   demo_read_approval_id: 'Demo — Persetujuan Baca — ID',
   attachment_composer_id: 'Chat — Lampiran di Composer — ID',
+  e1_command_approval_id: 'E1 — Persetujuan Perintah — ID',
+  e1_audit_panel_id: 'E1 — Log Audit — ID',
+  e1_permissions_id: 'E1 — Aturan Izin — ID',
+  e1_apply_denied_id: 'E1 — Apply Ditolak Aturan — ID',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
@@ -279,7 +283,7 @@ test('floating panels reserve space, resize by pointer and keyboard, expand inde
     expect(c.y + c.height).toBeLessThan(640)
     expect(c.width).toBeLessThan(initial.width)
   }).toPass()
-  await expect(page.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
+  await expect(page.getByRole('tab', { name: /^Perubahan$/ })).toBeEnabled()
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
       .violations,
@@ -614,7 +618,10 @@ for (const width of [900, 1568]) {
     }
     await modal.getByRole('button', { name: 'Tutup pengaturan' }).focus()
     await page.keyboard.press('Shift+Tab')
-    await expect(modal.getByRole('combobox').last()).toBeFocused()
+    // Backwards wrap lands on the dialog's last focusable: the notifications switch.
+    await expect(
+      modal.getByRole('switch', { name: /^(Notifikasi tugas|Task notifications)$/ }),
+    ).toBeFocused()
     await page.locator('.left-toggle').evaluate((el: HTMLButtonElement) => el.focus())
     expect(await page.evaluate(() => !!document.activeElement?.closest('#settings-dialog'))).toBe(
       true,
@@ -2452,6 +2459,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await page.keyboard.press('Enter')
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('rm -rf build')
+    await evidence(page, 'e1_command_approval_id')
     await dialog.getByRole('button', { name: 'Tolak', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     let state = await gateState(page)
@@ -2498,6 +2506,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await projectRules.getByRole('combobox', { name: 'Keputusan' }).selectOption({ label: 'Tolak' })
     await projectRules.getByRole('button', { name: 'Tambah aturan' }).click()
     await expect(projectRules.getByText('rm *')).toBeVisible()
+    await evidence(page, 'e1_permissions_id')
     await settings.getByRole('button', { name: 'Tutup pengaturan' }).click()
 
     await screen.click()
@@ -2514,6 +2523,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await expect(page.locator('#audit-content ol li').first()).toBeVisible()
     await page.getByRole('button', { name: 'Ekspor log' }).click()
     await expect(page.getByText('Log diekspor ke')).toBeVisible()
+    await evidence(page, 'e1_audit_panel_id')
 
     const final = await gateState(page)
     const exported = final.exportLines.map((line) => JSON.parse(line) as GateAuditRow)
@@ -2577,9 +2587,1030 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     // The deny rule wins over the explicit confirm: nothing is written, audit records it.
     await expect(page.getByRole('alert').filter({ hasText: 'Izin akses ditolak' })).toBeVisible()
     await expect(page.getByText('Izin Apply ditolak')).toBeVisible()
+    await evidence(page, 'e1_apply_denied_id')
     const state = await gateState(page)
     expect(state.applied).toEqual([])
     expect(state.audit).toContain('write:notes.txt:deny')
     expect(state.audit).not.toContain('write:notes.txt:allow')
+  })
+})
+
+type PlanStepRow = { id: string; text: string; path: string | null; state: string }
+type PlanContract = {
+  writes: string[]
+  decisions: boolean[]
+  turnRequests: Record<string, unknown>[]
+  plan: {
+    planId: string
+    sessionId: string
+    turnId: string
+    status: string
+    steps: PlanStepRow[]
+  }
+}
+
+function planScenario() {
+  return () => {
+    const project = { id: 'plan-project', name: 'Plan Project', path: '/synthetic/plan-fixture' }
+    const session = {
+      id: 'plan-session',
+      title: 'Plan session',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state: PlanContract = {
+      writes: [],
+      decisions: [],
+      turnRequests: [],
+      plan: {
+        planId: 'plan-1',
+        sessionId: session.id,
+        turnId: 'plan-turn',
+        status: 'proposed',
+        steps: [
+          { id: 's1', text: 'Baca konfigurasi proyek', path: 'config.json', state: 'pending' },
+          { id: 's2', text: 'Tambah fungsi pembantu', path: 'helper.ts', state: 'pending' },
+          { id: 's3', text: 'Jalankan pemeriksaan', path: null, state: 'pending' },
+        ],
+      },
+    }
+    Reflect.set(window, 'planContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'create_session':
+            return session
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'start_turn':
+            state.turnRequests.push(args)
+            return { sessionId: session.id, turnId: 'plan-turn' }
+          case 'poll_turn':
+            return {
+              events: [
+                {
+                  ...args,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: 'Rencana siap — tinjau langkah berikut.' },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: 'plan-turn',
+                  sessionId: session.id,
+                  ordinal: 1,
+                  state: 'completed',
+                  userText: 'Rapikan proyek',
+                  assistantText: 'Rencana siap — tinjau langkah berikut.',
+                  errorCode: null,
+                },
+              },
+              plan: JSON.parse(JSON.stringify(state.plan)),
+            }
+          case 'acknowledge_turn':
+            return
+          case 'decide_project_read':
+            return
+          case 'decide_plan': {
+            state.decisions.push(args.approve === true)
+            state.plan.status = 'completed'
+            state.plan.steps = state.plan.steps.map((step) => ({ ...step, state: 'done' }))
+            return JSON.parse(JSON.stringify(state.plan))
+          }
+          case 'request_change_apply':
+          case 'decide_change_apply':
+            state.writes.push(command)
+            throw { code: 'invalid_state' }
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+async function planState(page: Page) {
+  return page.evaluate(() => {
+    const state = Reflect.get(window, 'planContract') as {
+      writes: string[]
+      decisions: boolean[]
+      turnRequests: Record<string, unknown>[]
+    }
+    return {
+      writes: state.writes,
+      decisions: state.decisions,
+      planRequests: state.turnRequests.map((row) => row.requestPlan === true),
+      readRequests: state.turnRequests.map((row) => row.requestProjectRead === true),
+      reviewRequests: state.turnRequests.map((row) => row.requestChangeReview === true),
+    }
+  })
+}
+
+test.describe('plan mode (mock-native, not native planner)', () => {
+  test('plan mode stays read-only and runs the checklist only after approval', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(planScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Plan session', exact: true }).click()
+    await page
+      .getByRole('checkbox', {
+        name: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
+      })
+      .check()
+    await page
+      .getByRole('checkbox', {
+        name: 'Mode Rencana — riset read-only lalu rencana sebelum eksekusi',
+      })
+      .check()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Rapikan proyek')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+
+    // The plan renders as a checklist while no write has been requested at all.
+    const checklist = page.getByRole('list').filter({ hasText: 'Baca konfigurasi proyek' })
+    await expect(checklist.getByRole('listitem')).toHaveCount(3)
+    await expect(
+      page.getByRole('checkbox', { name: 'Baca konfigurasi proyek', exact: true }),
+    ).not.toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Jalankan pemeriksaan', exact: true }),
+    ).not.toBeChecked()
+    const before = await planState(page)
+    expect(before.writes).toEqual([])
+    expect(before.decisions).toEqual([])
+    expect(before.planRequests).toEqual([true])
+    expect(before.readRequests).toEqual([true])
+    expect(before.reviewRequests).toEqual([false])
+
+    // Approval is the only switch: execution runs and the checklist updates.
+    await page.getByRole('button', { name: 'Setujui rencana', exact: true }).click()
+    await expect(page.getByText('Rencana disetujui; eksekusi berjalan.')).toBeVisible()
+    await expect(
+      page.getByRole('checkbox', { name: 'Baca konfigurasi proyek', exact: true }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Tambah fungsi pembantu', exact: true }),
+    ).toBeChecked()
+    await expect(
+      page.getByRole('checkbox', { name: 'Jalankan pemeriksaan', exact: true }),
+    ).toBeChecked()
+    const after = await planState(page)
+    expect(after.decisions).toEqual([true])
+    expect(after.writes).toEqual([])
+  })
+})
+
+function checkpointScenario() {
+  return (options: { gitRequired?: boolean } = {}) => {
+    const project = { id: 'cp-project', name: 'Checkpoint Project', path: '/synthetic/cp-fixture' }
+    const original = 'isi asli él \\n marker-akhir'
+    const state = {
+      file: 'konten hasil edit — belum dipulihkan',
+      restoreCalls: [] as { snapshotId: string }[],
+    }
+    Reflect.set(window, 'checkpointContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return []
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'list_directory':
+            return {
+              entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
+              truncated: false,
+              skippedEntries: 0,
+            }
+          case 'read_text':
+            return { path: 'notes.txt', bytes: state.file.length, content: state.file }
+          case 'checkpoint_list':
+            if (options.gitRequired) throw { code: 'git_required' }
+            return [
+              { id: 'snap-b', label: 'Apply notes.txt', timeMs: 1796900001000 },
+              { id: 'snap-a', label: 'Apply main.rs', timeMs: 1796900000000 },
+            ]
+          case 'checkpoint_restore':
+            state.restoreCalls.push({ snapshotId: String(args.snapshotId) })
+            state.file = original
+            return ['notes.txt']
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('change-history checkpoints (mock-native, not native git)', () => {
+  test('restore returns the exact snapshotted bytes through the history panel', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(checkpointScenario(), {})
+    await page.goto('/')
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Berkas', exact: true }).click()
+    await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+    await expect(page.getByText('konten hasil edit — belum dipulihkan')).toBeVisible()
+
+    // The restore button lives in the change-history panel, newest checkpoint first.
+    await page.getByRole('tab', { name: 'Riwayat Perubahan', exact: true }).click()
+    const items = page.getByRole('listitem')
+    await expect(items).toHaveCount(2)
+    await expect(items.first()).toContainText('Apply notes.txt')
+    await expect(items.nth(1)).toContainText('Apply main.rs')
+    await items.first().getByRole('button', { name: 'Pulihkan', exact: true }).click()
+    await expect(page.getByText('File dipulihkan sesuai snapshot.')).toBeVisible()
+    const state = await page.evaluate(() => {
+      const contract = Reflect.get(window, 'checkpointContract') as {
+        restoreCalls: { snapshotId: string }[]
+      }
+      return { restoreCalls: contract.restoreCalls }
+    })
+    expect(state.restoreCalls).toEqual([{ snapshotId: 'snap-b' }])
+
+    // Reopening the file serves the restored bytes exactly as snapshotted.
+    await page.getByRole('tab', { name: 'Berkas', exact: true }).click()
+    await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
+    await expect(page.getByText('isi asli él \\n marker-akhir')).toBeVisible()
+  })
+
+  test('non-git folders show the clear fitur-butuh-git message', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(checkpointScenario(), { gitRequired: true })
+    await page.goto('/')
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Riwayat Perubahan', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(
+      'Fitur ini membutuhkan Git pada folder proyek ini.',
+    )
+    await expect(page.getByRole('button', { name: 'Pulihkan', exact: true })).toHaveCount(0)
+  })
+})
+
+type ReviewContract = {
+  turnRequests: Record<string, unknown>[]
+  memoryLoads: number
+  memorySaves: number
+  gitCalls: { command: string; args: Record<string, unknown> }[]
+  prUrl: string
+}
+
+function reviewScenario() {
+  return () => {
+    const project = { id: 'rv-project', name: 'Review Project', path: '/synthetic/review-fixture' }
+    const session = {
+      id: 'rv-session',
+      title: 'Review session',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state: ReviewContract = {
+      turnRequests: [],
+      memoryLoads: 0,
+      memorySaves: 0,
+      gitCalls: [],
+      prUrl: 'https://github.com/contoh/proyek/pull/42',
+    }
+    Reflect.set(window, 'reviewContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'create_session':
+            return session
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return []
+          case 'project_changes':
+            return {
+              status: ' M notes.txt',
+              diffUnavailable: false,
+              diff: [
+                'diff --git a/notes.txt b/notes.txt',
+                '--- a/notes.txt',
+                '+++ b/notes.txt',
+                '@@ -1,2 +1,2 @@',
+                '-isi asli',
+                '+isi baru lebih panjang dari sebelumnya',
+                ' tetap ada',
+              ].join('\n'),
+            }
+          case 'memory_load':
+            state.memoryLoads += 1
+            return {
+              path: 'TRULEK.md',
+              content: 'Aturan proyek:\n- jangan ubah berkas rahasia.txt',
+            }
+          case 'memory_save':
+            state.memorySaves += 1
+            return
+          case 'git_branch':
+          case 'git_commit':
+          case 'git_push':
+          case 'pr_create':
+            state.gitCalls.push({ command, args })
+            if (command === 'git_commit') return 'sha123abc'
+            if (command === 'pr_create') return state.prUrl
+            return
+          case 'start_turn':
+            state.turnRequests.push(args)
+            return { sessionId: session.id, turnId: 'rv-turn' }
+          case 'poll_turn': {
+            const request = state.turnRequests[state.turnRequests.length - 1] ?? {}
+            const turnText = String(request.text ?? '')
+            const memory = String(request.memory ?? '')
+            let reply = 'Baik, saya lanjutkan.'
+            if (memory.includes('jangan ubah berkas')) {
+              reply = 'Saya tidak menyentuh rahasia.txt sesuai aturan proyek.'
+            }
+            if (turnText.includes('Review comments on the diff')) {
+              const block = turnText.split('Review comments on the diff')[1] ?? ''
+              const line = block.split('\n').find((row) => row.startsWith('- ')) ?? ''
+              const comment = line.split(': ').pop() ?? ''
+              reply = `Komentar diterapkan: ${comment}`
+            }
+            return {
+              events: [
+                {
+                  ...args,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: reply },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: 'rv-turn',
+                  sessionId: session.id,
+                  ordinal: 1,
+                  state: 'completed',
+                  userText: String(request.text ?? ''),
+                  assistantText: reply,
+                  errorCode: null,
+                },
+              },
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+async function reviewState(page: Page) {
+  return page.evaluate(() => {
+    const state = Reflect.get(window, 'reviewContract') as ReviewContract
+    return {
+      turnTexts: state.turnRequests.map((row) => String(row.text ?? '')),
+      memories: state.turnRequests.map((row) => String(row.memory ?? '')),
+      memoryLoads: state.memoryLoads,
+      gitCalls: state.gitCalls,
+    }
+  })
+}
+
+test.describe('full review loop (mock-native, not native git)', () => {
+  test('diff → comment → commit → PR in one pass', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+
+    // 1. Comment on a diff line; the comment anchors under its line.
+    await page
+      .getByRole('button', { name: '+isi baru lebih panjang dari sebelumnya', exact: true })
+      .click()
+    await page.getByRole('textbox', { name: 'Komentar untuk baris ini' }).fill('buat lebih pendek')
+    await page.getByRole('button', { name: 'Tambahkan komentar', exact: true }).click()
+    await expect(page.getByText('buat lebih pendek', { exact: true })).toBeVisible()
+
+    // 2. The next turn receives the comment as context and reacts to it.
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tolong perbaiki')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Komentar diterapkan: buat lebih pendek')).toBeVisible()
+    await expect(page.getByText('buat lebih pendek', { exact: true })).toHaveCount(0)
+
+    // 3. Branch and commit from the UI; an empty commit message is refused.
+    const commitButton = page.getByRole('button', { name: 'Buat commit', exact: true })
+    await expect(commitButton).toBeDisabled()
+    await page.getByRole('textbox', { name: 'Nama branch' }).fill('fitur/review')
+    await page.getByRole('button', { name: 'Buat branch', exact: true }).click()
+    await expect(page.getByText('Branch dibuat.')).toBeVisible()
+    await page.getByRole('textbox', { name: 'Pesan commit' }).fill('perbaiki sesuai komentar')
+    await expect(commitButton).toBeEnabled()
+    await commitButton.click()
+    await expect(page.getByText('Commit dibuat: sha123abc')).toBeVisible()
+
+    // 4. Buka PR calls the remote seam and shows the PR URL. Merge stays out.
+    await page.getByRole('textbox', { name: 'Judul PR' }).fill('Perbaikan review')
+    await page.getByRole('button', { name: 'Buka PR', exact: true }).click()
+    await expect(
+      page.getByText('PR dibuat: https://github.com/contoh/proyek/pull/42'),
+    ).toBeVisible()
+
+    const state = await reviewState(page)
+    expect(state.turnTexts[0]).toContain('buat lebih pendek')
+    expect(state.memories[0]).toContain('jangan ubah berkas rahasia.txt')
+    expect(state.gitCalls).toEqual([
+      { command: 'git_branch', args: { projectId: 'rv-project', name: 'fitur/review' } },
+      {
+        command: 'git_commit',
+        args: { projectId: 'rv-project', message: 'perbaiki sesuai komentar' },
+      },
+      {
+        command: 'pr_create',
+        args: {
+          projectId: 'rv-project',
+          title: 'Perbaikan review',
+          body: '',
+          base: '',
+        },
+      },
+    ])
+  })
+
+  test('project memory is read automatically and steers the turn', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+
+    // Loaded without any user input: the Memori Proyek tab already shows the rules.
+    await expect.poll(async () => (await reviewState(page)).memoryLoads).toBeGreaterThan(0)
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Memori Proyek', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'Memori Proyek' })).toHaveValue(
+      'Aturan proyek:\n- jangan ubah berkas rahasia.txt',
+    )
+
+    // The rules ride with the turn and the agent follows them.
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('rapikan proyek')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(
+      page.getByText('Saya tidak menyentuh rahasia.txt sesuai aturan proyek.'),
+    ).toBeVisible()
+    const state = await reviewState(page)
+    expect(state.memories[0]).toContain('jangan ubah berkas rahasia.txt')
+    expect(state.turnTexts[0]).toBe('rapikan proyek')
+  })
+
+  test('an empty commit message is rejected before Git runs', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(reviewScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Review session', exact: true }).click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    const commitButton = page.getByRole('button', { name: 'Buat commit', exact: true })
+    await expect(commitButton).toBeDisabled()
+    await page.getByRole('textbox', { name: 'Pesan commit' }).fill('   ')
+    await expect(commitButton).toBeDisabled()
+    const state = await reviewState(page)
+    expect(state.gitCalls).toEqual([])
+  })
+})
+
+function worktreeScenario() {
+  return () => {
+    const project = {
+      id: 'wt-project',
+      name: 'Proyek Utama',
+      path: '/kerja/proyek-utama',
+    }
+    const worktreeProject = {
+      id: 'wt-review',
+      name: 'review',
+      path: '/data/worktrees/key/review',
+    }
+    const session = {
+      id: 'wt-session',
+      title: 'Sesi worktree',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state = { worktrees: [] as Record<string, unknown>[] }
+    Reflect.set(window, 'worktreeContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-worktree-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'pending_turns':
+            return []
+          case 'command_pending':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'list_directory':
+            return {
+              entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
+              truncated: false,
+              skippedEntries: 0,
+            }
+          case 'project_changes':
+            return args.projectId === worktreeProject.id
+              ? {
+                  status: ' M kerja.txt',
+                  diffUnavailable: false,
+                  diff: [
+                    'diff --git a/kerja.txt b/kerja.txt',
+                    '--- a/kerja.txt',
+                    '+++ b/kerja.txt',
+                    '@@ -1 +1 @@',
+                    '-isi awal',
+                    '+isi di worktree review',
+                  ].join('\n'),
+                }
+              : {
+                  status: ' M notes.txt',
+                  diffUnavailable: false,
+                  diff: [
+                    'diff --git a/notes.txt b/notes.txt',
+                    '--- a/notes.txt',
+                    '+++ b/notes.txt',
+                    '@@ -1 +1 @@',
+                    '-isi awal',
+                    '+isi di proyek utama',
+                  ].join('\n'),
+                }
+          case 'worktree_list':
+            return state.worktrees
+          case 'worktree_add': {
+            const name = String(args.name ?? '')
+            const info = {
+              name,
+              path: `/data/worktrees/key/${name}`,
+              branch: `trulek/${name}`,
+              head: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+            }
+            state.worktrees = [...state.worktrees, info]
+            return info
+          }
+          case 'worktree_open':
+            return worktreeProject
+          case 'worktree_remove':
+            state.worktrees = state.worktrees.filter((row) => row.name !== args.name)
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('worktree isolation (mock-native, not native git)', () => {
+  test('each worktree keeps its own git status', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(worktreeScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di proyek utama')
+
+    // Create an isolated checkout and open it as its own project.
+    await page.getByRole('tab', { name: 'Worktree', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Nama worktree' }).fill('review')
+    await page.getByRole('button', { name: 'Buat worktree', exact: true }).click()
+    await expect(page.getByText('trulek/review')).toBeVisible()
+    await page.getByRole('button', { name: 'Buka sebagai proyek', exact: true }).click()
+
+    // The opened worktree carries its own isolated git status.
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di worktree review')
+    await expect(page.locator('#changes-content')).not.toContainText('isi di proyek utama')
+
+    // Back in the main project its status is untouched by the worktree.
+    await page.locator('.projects button').filter({ hasText: 'Proyek Utama' }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di proyek utama')
+    await expect(page.locator('#changes-content')).not.toContainText('isi di worktree review')
+
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+  })
+})
+
+function notificationScenario() {
+  return () => {
+    const created: { title: string; body?: string }[] = []
+    const state = {
+      created,
+      permissionRequests: 0,
+      showCommand: false,
+      starts: 0,
+      ticket: { sessionId: 'nt-session', turnId: '' },
+    }
+    Reflect.set(window, 'notificationContract', state)
+    Reflect.set(window, 'isTauri', true)
+    class StubNotification {
+      static permission = 'granted'
+      static requestPermission = () => {
+        state.permissionRequests += 1
+        return Promise.resolve('granted')
+      }
+      constructor(title: string, options?: { body?: string }) {
+        created.push({ title, body: options?.body })
+      }
+    }
+    ;(window as unknown as { Notification: unknown }).Notification = StubNotification
+    // The task must keep running and notify while the tab is not focused.
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    Object.defineProperty(document, 'visibilityState', {
+      value: 'hidden',
+      configurable: true,
+    })
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [], lastProjectId: null }
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-notify-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'list_sessions':
+            return [
+              {
+                id: 'nt-session',
+                title: 'Sesi notifikasi',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return state.showCommand
+              ? [
+                  {
+                    id: 'cmd-1',
+                    terminalId: 'term-1',
+                    command: 'rm -rf build',
+                    ruleId: null,
+                  },
+                ]
+              : []
+          case 'command_decide':
+            state.showCommand = false
+            return true
+          case 'start_turn':
+            state.starts += 1
+            state.showCommand = true
+            state.ticket = { sessionId: 'nt-session', turnId: `nt-${state.starts}` }
+            return state.ticket
+          case 'poll_turn': {
+            const ticket = state.ticket
+            return {
+              events: [
+                {
+                  ...ticket,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: 'selesai' },
+                },
+              ],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: ticket.turnId,
+                  sessionId: ticket.sessionId,
+                  ordinal: state.starts,
+                  state: 'completed',
+                  userText: `tugas ${state.starts}`,
+                  assistantText: 'Selesai tersembunyi',
+                  errorCode: null,
+                },
+              },
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('os notifications (stubbed Notification, never real)', () => {
+  test('notify on finish and on pending approval, and the settings toggle cuts them off', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(notificationScenario())
+    await page.goto('/')
+    expect(await page.evaluate(() => document.hidden)).toBe(true)
+
+    // The OS notification toggle lives in Settings and is off by default.
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    const modal = page.getByRole('dialog', { name: 'Pengaturan' })
+    await modal.getByRole('button', { name: 'Umum', exact: true }).click()
+    await modal.getByRole('switch', { name: 'Notifikasi tugas' }).check()
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).click()
+
+    // A turn that finishes while the tab is hidden notifies once, and a command
+    // waiting for approval notifies too; either notification can land first.
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Sesi notifikasi', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas 1')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Selesai tersembunyi')).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: 'Persetujuan perintah' })
+    await expect(dialog).toBeVisible()
+    await expect
+      .poll(() => page.evaluate(() => Reflect.get(window, 'notificationContract').created.length))
+      .toBeGreaterThanOrEqual(2)
+    const titles = await page.evaluate(() =>
+      Reflect.get(window, 'notificationContract').created.map(
+        (row: { title: string }) => row.title,
+      ),
+    )
+    expect([...titles].sort()).toEqual(['Menunggu persetujuan Anda', 'Tugas selesai'])
+    expect(
+      await page.evaluate(() => Reflect.get(window, 'notificationContract').permissionRequests),
+    ).toBe(1)
+    await dialog.getByRole('button', { name: 'Izinkan', exact: true }).click()
+
+    // The toggle off in Settings silences both kinds again.
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    await modal.getByRole('button', { name: 'Umum', exact: true }).click()
+    await modal.getByRole('switch', { name: 'Notifikasi tugas' }).uncheck()
+    await modal.getByRole('button', { name: 'Tutup pengaturan' }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas 2')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Selesai tersembunyi')).toHaveCount(2)
+    await page.getByRole('dialog', { name: 'Persetujuan perintah' }).waitFor()
+    await page.waitForTimeout(1200)
+    expect(
+      await page.evaluate(() => Reflect.get(window, 'notificationContract').created.length),
+    ).toBe(2)
+    await page
+      .getByRole('dialog', { name: 'Persetujuan perintah' })
+      .getByRole('button', { name: 'Tolak', exact: true })
+      .click()
+  })
+})
+
+function parallelScenario() {
+  return () => {
+    const state = {
+      finish: false,
+      polls: {} as Record<string, number>,
+      starts: [] as string[],
+    }
+    Reflect.set(window, 'parallelContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [], lastProjectId: null }
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-parallel-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'list_sessions':
+            return [
+              {
+                id: 's1',
+                title: 'Sesi Alpha',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+              {
+                id: 's2',
+                title: 'Sesi Beta',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return []
+          case 'start_turn': {
+            const sessionId = String(args.sessionId ?? '')
+            state.starts.push(sessionId)
+            state.polls[sessionId] = 0
+            return { sessionId, turnId: `${sessionId}-turn` }
+          }
+          case 'poll_turn': {
+            const sessionId = String(args.sessionId ?? '')
+            const label = sessionId === 's1' ? 'Balasan ALPHA' : 'Balasan BETA'
+            state.polls[sessionId] = (state.polls[sessionId] ?? 0) + 1
+            const ticket = { sessionId, turnId: `${sessionId}-turn` }
+            return {
+              events: [
+                {
+                  ...ticket,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: label },
+                },
+              ],
+              outcome: state.finish
+                ? {
+                    status: 'finished',
+                    turn: {
+                      id: ticket.turnId,
+                      sessionId,
+                      ordinal: 1,
+                      state: 'completed',
+                      userText: sessionId === 's1' ? 'tugas alpha' : 'tugas beta',
+                      assistantText: label,
+                      errorCode: null,
+                    },
+                  }
+                : null,
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('parallel sessions (mock-native, not live inference)', () => {
+  test('two simultaneous turns never leak text or status into each other', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(parallelScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+
+    // Both sessions run at the same time; the list shows per-session status.
+    await page.getByRole('button', { name: 'Sesi Alpha', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas alpha')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Balasan ALPHA')).toBeVisible()
+    await page.getByRole('button', { name: 'Sesi Beta', exact: true }).click()
+    const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+    await expect(draft).toHaveValue('')
+    await draft.fill('tugas beta')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Balasan BETA')).toBeVisible()
+    const alphaBadge = page
+      .locator('.session-row', { hasText: 'Sesi Alpha' })
+      .locator('.session-status')
+    const betaBadge = page
+      .locator('.session-row', { hasText: 'Sesi Beta' })
+      .locator('.session-status')
+    await expect(alphaBadge).toHaveText('Berjalan…')
+    await expect(betaBadge).toHaveText('Berjalan…')
+
+    // Focused session streams its own text; the sibling's stays out of view.
+    await expect(page.locator('body')).not.toContainText('Balasan ALPHA')
+    await expect(page.locator('.live-turn')).toContainText('Balasan BETA')
+
+    // Each finished turn lands in its own session only.
+    await page.evaluate(() => {
+      Reflect.get(window, 'parallelContract').finish = true
+    })
+    await expect(alphaBadge).toHaveText('Selesai')
+    await expect(betaBadge).toHaveText('Selesai')
+    await page.getByRole('button', { name: 'Sesi Alpha', exact: true }).click()
+    await expect(page.getByText('Balasan ALPHA')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Balasan BETA')
+    await page.getByRole('button', { name: 'Sesi Beta', exact: true }).click()
+    await expect(page.getByText('Balasan BETA')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Balasan ALPHA')
+
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChangeReviewCard } from './ChangeReviewCard'
+import { PlanCard } from './PlanCard'
 import { Check, ChevronRight, Copy, MessageSquare, Plus, RefreshCw, X } from 'lucide-react'
 import { messages } from '../../i18n/messages'
 import {
@@ -20,6 +21,7 @@ export function SessionList({
   onScopeChange,
   unavailable,
   onSelect,
+  chat,
 }: {
   state: SessionsState
   locale: Locale
@@ -28,6 +30,7 @@ export function SessionList({
   onScopeChange: (value: boolean) => void
   unavailable: boolean
   onSelect: () => void
+  chat?: ChatTurnState
 }) {
   const t = messages[locale]
   const [creating, setCreating] = useState(false)
@@ -111,21 +114,39 @@ export function SessionList({
         </form>
       )}
       <div className="session-list" aria-busy={state.listBusy}>
-        {state.rows.map((session) => (
-          <button
-            className="session-row"
-            key={session.id}
-            aria-current={state.selected?.id === session.id ? 'true' : undefined}
-            title={session.title}
-            onClick={() => {
-              onSelect()
-              void state.select(session)
-            }}
-          >
-            <MessageSquare size={14} />
-            <span>{session.title}</span>
-          </button>
-        ))}
+        {state.rows.map((session) => {
+          const status = chat?.statusFor(session.id) ?? null
+          const statusLabel = !status
+            ? null
+            : status === 'running'
+              ? t.sessionTaskRunning
+              : status === 'done'
+                ? t.sessionTaskDone
+                : t.sessionTaskError
+          return (
+            <button
+              className="session-row"
+              key={session.id}
+              aria-current={state.selected?.id === session.id ? 'true' : undefined}
+              title={statusLabel ? `${session.title} · ${statusLabel}` : session.title}
+              onClick={() => {
+                onSelect()
+                void state.select(session)
+              }}
+            >
+              <MessageSquare size={14} />
+              <span>{session.title}</span>
+              {status && statusLabel && (
+                // Decorative on purpose: the row's accessible name stays exactly the
+                // session title (UI contracts pin it), and the status also lives in
+                // the row tooltip plus the composer's live status region.
+                <span className={`session-status session-status-${status}`} aria-hidden="true">
+                  {statusLabel}
+                </span>
+              )}
+            </button>
+          )
+        })}
         {state.listBusy && <p>{t.loading}</p>}
         {state.error && (
           <p role="alert" className="settings-error">
@@ -493,6 +514,16 @@ export function TurnActivity({
             locale={locale}
           />
         )}
+        {job.plan && turn?.state === 'completed' && (
+          <PlanCard
+            key={job.plan.planId}
+            bridge={bridge}
+            ticket={job.ticket}
+            initial={job.plan}
+            ready={job.acknowledged}
+            locale={locale}
+          />
+        )}
         {job.demoDiff && turn?.state === 'completed' && (
           <section className="demo-tool-card" aria-label={t.demoDiffLabel}>
             <h2>
@@ -534,7 +565,7 @@ export function TurnActivity({
             <p role="alert" className="settings-error">
               {t[`error_${job.error}`]}
             </p>
-            <button className="text-action" onClick={chat.retry}>
+            <button className="text-action" onClick={() => chat.retry()}>
               {outcome ? t.retryAck : t.resumeTurn}
             </button>
           </div>

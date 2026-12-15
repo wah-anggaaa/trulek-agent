@@ -273,6 +273,10 @@ describe('workspace flow', () => {
       'project-session',
       expect.stringContaining('Jelaskan tujuan'),
       { projectId: 'p1', path: 'README.md', content: '<script>alert("not html")</script>' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     )
     // A persistent stale-file rejection stays silent: no stale-file warning.
     expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
@@ -329,6 +333,10 @@ describe('workspace flow', () => {
       'project-session',
       expect.stringContaining('Jelaskan tujuan'),
       { projectId: 'p1', path: 'README.md', content: 'fresh copy' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     )
     expect(screen.queryByText(/Isi file sudah berubah/)).not.toBeInTheDocument()
     // The send went through with the refreshed copy, so the staged file is consumed.
@@ -434,7 +442,9 @@ describe('workspace flow', () => {
         'Jelaskan proyek',
         undefined,
         true,
-        ...(review ? [true] : []),
+        ...(review ? [true] : [undefined]),
+        undefined,
+        undefined,
       )
       await user.click(
         within(approval).getByRole('button', {
@@ -546,7 +556,7 @@ describe('workspace flow', () => {
     expect(left).toHaveAttribute('aria-expanded', 'false')
     expect(right).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('textbox', { name: 'Draf pesan' })).toHaveValue('Draf tetap ada')
-    expect(screen.getByRole('tab', { name: /Perubahan/ })).toBeEnabled()
+    expect(screen.getByRole('tab', { name: /^Perubahan$/ })).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Preview/ })).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Aktivitas/ })).toBeEnabled()
   })

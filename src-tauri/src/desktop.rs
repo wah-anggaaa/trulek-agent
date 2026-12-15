@@ -13,7 +13,13 @@ use crate::{
     },
     error::{AppError, Result},
     storage::{Project, Snapshot, Storage},
-    workspace::{DirectoryListing, TextFile, Workspace},
+    workspace::{
+        checkpoint::{apply_label, CheckpointStore, SnapshotInfo},
+        git_ops, memory,
+        memory::MemoryFile,
+        worktree::{WorktreeInfo, WorktreeStore},
+        DirectoryListing, TextFile, Workspace,
+    },
 };
 use std::{
     collections::HashMap,
@@ -30,6 +36,8 @@ struct Service {
     roots: Arc<HashMap<String, Workspace>>,
     root_generation: Arc<AtomicU64>,
     shutting_down: Arc<AtomicBool>,
+    checkpoints: CheckpointStore,
+    worktrees: WorktreeStore,
 }
 impl Service {
     fn workspace_snapshot(&self, project_id: &str) -> Result<Arc<HashMap<String, Workspace>>> {
@@ -728,6 +736,7 @@ async fn start_turn(
     project_file: Option<ReviewedProjectFile>,
     request_project_read: Option<bool>,
     request_change_review: Option<bool>,
+    memory: Option<String>,
 ) -> Result<TurnTicket> {
     recorded(
         app.clone(),
@@ -758,6 +767,10 @@ async fn start_turn(
                 .await?
             } else {
                 text
+            };
+            let text = match memory {
+                Some(memory) => memory::prepare_memory_prompt(&text, &memory)?,
+                None => text,
             };
             chat_task(app, move |c| match roots {
                 Some(roots) => c.start_read_mode(
@@ -932,6 +945,11 @@ async fn decide_change_apply(
         })
         .await?;
     }
+    let snapshot_root = roots
+        .get(&request_result.project_id)
+        .map(|workspace| workspace.root.clone());
+    let snapshot_label = apply_label(&request_result.path);
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
     let decision_roots = roots.clone();
     let candidate = chat_task(app.clone(), move |chat| {
         chat.decide_change_apply(&request, approve, &decision_roots)
@@ -944,7 +962,7 @@ async fn decide_change_apply(
             return Err(AppError::new("backend_closed"));
         }
         filesystem_task(app.clone(), move || {
-            candidate.apply_guarded(&roots, || {
+            let result = candidate.apply_guarded(&roots, || {
                 if generation_check.load(Ordering::Acquire) != expected_generation {
                     return Err(AppError::new("outside_workspace"));
                 }
@@ -952,7 +970,13 @@ async fn decide_change_apply(
                     return Err(AppError::new("backend_closed"));
                 }
                 Ok(())
-            })
+            });
+            // Best-effort shadow snapshot of the published step: the write has
+            // already happened, so a missing git binary must not flip the result.
+            if let (true, Some(root)) = (result.is_ok(), snapshot_root) {
+                let _ = checkpoints.snapshot(&root, &snapshot_label);
+            }
+            result
         })
         .await?;
         true
@@ -968,6 +992,184 @@ async fn decide_change_apply(
         path: request_result.path,
         applied,
     })
+}
+#[tauri::command]
+async fn checkpoint_list(app: tauri::AppHandle, project_id: String) -> Result<Vec<SnapshotInfo>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
+    filesystem_task(app, move || checkpoints.list(&root)).await
+}
+#[tauri::command]
+async fn checkpoint_restore(
+    app: tauri::AppHandle,
+    project_id: String,
+    snapshot_id: String,
+) -> Result<Vec<String>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let checkpoints = task(app.clone(), |s| Ok(s.checkpoints.clone())).await?;
+    filesystem_task(app, move || checkpoints.restore(&root, &snapshot_id)).await
+}
+#[tauri::command]
+async fn worktree_add(
+    app: tauri::AppHandle,
+    project_id: String,
+    name: String,
+) -> Result<WorktreeInfo> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.add(&root, &name)).await
+}
+#[tauri::command]
+async fn worktree_list(app: tauri::AppHandle, project_id: String) -> Result<Vec<WorktreeInfo>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.list(&root)).await
+}
+#[tauri::command]
+async fn worktree_open(app: tauri::AppHandle, project_id: String, name: String) -> Result<Project> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    // The renderer submits a name; only the managed store resolves a path.
+    let dest = filesystem_task(app.clone(), move || {
+        worktrees
+            .list(&root)?
+            .into_iter()
+            .find(|info| info.name == name)
+            .map(|info| std::path::PathBuf::from(info.path))
+            .ok_or_else(|| AppError::new("not_found"))
+    })
+    .await?;
+    activate(app, dest).await
+}
+#[tauri::command]
+async fn worktree_remove(app: tauri::AppHandle, project_id: String, name: String) -> Result<()> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.remove(&root, &name)).await
+}
+#[tauri::command]
+async fn memory_load(app: tauri::AppHandle, project_id: String) -> Result<Option<MemoryFile>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    filesystem_task(app, move || Ok(memory::load_memory(&root))).await
+}
+#[tauri::command]
+async fn memory_save(app: tauri::AppHandle, project_id: String, content: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::MemorySave,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || memory::save_memory(&root, &content)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn git_branch(app: tauri::AppHandle, project_id: String, name: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitBranch,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::create_branch(&root, &name)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn git_commit(app: tauri::AppHandle, project_id: String, message: String) -> Result<String> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitCommit,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::commit(&root, &message)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn git_push(app: tauri::AppHandle, project_id: String) -> Result<()> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::GitPush,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::push(&root)).await
+        }
+        .await,
+    )
+    .await
+}
+#[tauri::command]
+async fn pr_create(
+    app: tauri::AppHandle,
+    project_id: String,
+    title: String,
+    body: String,
+    base: String,
+) -> Result<String> {
+    recorded(
+        app.clone(),
+        crate::activity::Operation::PrCreate,
+        async move {
+            let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+                Some(workspace) => Ok(workspace.root.clone()),
+                None => Err(AppError::new("outside_workspace")),
+            })
+            .await?;
+            filesystem_task(app, move || git_ops::create_pr(&root, &title, &body, &base)).await
+        }
+        .await,
+    )
+    .await
 }
 #[tauri::command]
 async fn stop_turn(app: tauri::AppHandle, session_id: String, turn_id: String) -> Result<bool> {
@@ -1051,6 +1253,8 @@ pub fn run() {
                         roots: Arc::new(HashMap::new()),
                         root_generation: Arc::new(AtomicU64::new(0)),
                         shutting_down: shutting_down.clone(),
+                        checkpoints: CheckpointStore::new(data.join("checkpoints")),
+                        worktrees: WorktreeStore::new(data.join("worktrees")),
                     },
                     chat,
                 ))
@@ -1116,6 +1320,18 @@ pub fn run() {
             decide_change_review,
             request_change_apply,
             decide_change_apply,
+            checkpoint_list,
+            checkpoint_restore,
+            worktree_add,
+            worktree_list,
+            worktree_open,
+            worktree_remove,
+            memory_load,
+            memory_save,
+            git_branch,
+            git_commit,
+            git_push,
+            pr_create,
             stop_turn,
             poll_turn,
             acknowledge_turn
@@ -1160,6 +1376,8 @@ mod tests {
             )])),
             root_generation: Arc::new(AtomicU64::new(0)),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            checkpoints: CheckpointStore::new(temp.path().join("checkpoints")),
+            worktrees: WorktreeStore::new(temp.path().join("worktrees")),
         }));
         let roots = service.lock().unwrap().workspace_snapshot("old").unwrap();
         let (release, wait) = std::sync::mpsc::channel();

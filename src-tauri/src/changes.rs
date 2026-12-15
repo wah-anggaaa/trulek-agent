@@ -17,7 +17,7 @@ pub struct Changes {
     pub diff: String,
     pub diff_unavailable: bool,
 }
-fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
+pub(crate) fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
     let root = root.canonicalize()?;
     for directory in paths.filter(|p| p.is_absolute()) {
         let candidate = directory.join(if cfg!(windows) { "git.exe" } else { "git" });
@@ -46,7 +46,22 @@ fn locate_git(root: &Path, paths: impl Iterator<Item = PathBuf>) -> Result<PathB
     }
     Err(AppError::new("unavailable"))
 }
-fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String]) -> Result<String> {
+pub(crate) fn git_with(
+    executable: &Path,
+    root: &Path,
+    args: &[&str],
+    overrides: &[String],
+) -> Result<String> {
+    git_with_timeout(executable, root, args, overrides, 5)
+}
+
+pub(crate) fn git_with_timeout(
+    executable: &Path,
+    root: &Path,
+    args: &[&str],
+    overrides: &[String],
+    timeout_secs: u64,
+) -> Result<String> {
     let mut command = Command::new(executable);
     command
         .args([
@@ -112,7 +127,7 @@ fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String])
                     }
                     return String::from_utf8(bytes).map_err(|_| AppError::new("unsupported_name"));
                 }
-                if started.elapsed() > Duration::from_secs(5) {
+                if started.elapsed() > Duration::from_secs(timeout_secs) {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(AppError::new("timeout"));
@@ -120,7 +135,7 @@ fn git_with(executable: &Path, root: &Path, args: &[&str], overrides: &[String])
                 thread::sleep(Duration::from_millis(10));
             }
         }
-        if started.elapsed() > Duration::from_secs(5) {
+        if started.elapsed() > Duration::from_secs(timeout_secs) {
             let _ = child.kill();
             let _ = child.wait();
             return Err(AppError::new("timeout"));

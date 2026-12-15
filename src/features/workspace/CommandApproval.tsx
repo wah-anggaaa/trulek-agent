@@ -8,6 +8,7 @@ import {
   type PendingCommand,
   type WorkspaceBridge,
 } from '../../lib/contracts'
+import { notify } from '../../lib/notify'
 
 function validPending(rows: unknown): rows is PendingCommand[] {
   return (
@@ -91,6 +92,15 @@ export function CommandApproval({
   const t = messages[locale]
   const { pending, busy, error, decide } = useCommandApprovals(bridge, projectId)
   const [remember, setRemember] = useState(false)
+  const notified = useRef(new Set<string>())
+  useEffect(() => {
+    for (const row of pending) {
+      if (!notified.current.has(row.id)) {
+        notified.current.add(row.id)
+        notify(t.notifyApproval, row.command.slice(0, 120))
+      }
+    }
+  }, [pending, t])
   if (!pending.length) return null
   return (
     <div

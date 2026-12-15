@@ -1583,6 +1583,106 @@ select {
   border-top: 1px solid #49443d;
   padding-top: 12px;
 }
+.diff-lines {
+  display: flex;
+  flex-direction: column;
+}
+.diff-line-row {
+  display: flex;
+  flex-direction: column;
+}
+.diff-line {
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0 2px;
+  cursor: pointer;
+  white-space: pre;
+}
+.diff-line[aria-pressed='true'] {
+  background: #49443d;
+}
+.diff-comment-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 2px;
+}
+.diff-comment {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 2px 2px 12px;
+  border-left: 2px solid #a8742f;
+}
+.git-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #49443d;
+  border-bottom: 1px solid #49443d;
+}
+.session-status {
+  margin-left: auto;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #49443d;
+  color: #f4f3f1;
+}
+.session-status-done {
+  background: #2c4a2e;
+}
+.session-status-error {
+  background: #5c2c2c;
+}
+.worktree-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.worktree-form input {
+  flex: 1;
+  min-width: 0;
+}
+.worktree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.worktree-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.worktree-entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.worktree-entry small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.git-row input {
+  flex: 1;
+  min-width: 0;
+}
 .static-project-preview {
   width: 100%;
   min-height: 360px;

@@ -1,4 +1,8 @@
+pub mod checkpoint;
+pub mod git_ops;
+pub mod memory;
 pub mod staging;
+pub mod worktree;
 use crate::error::{AppError, Result};
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::{

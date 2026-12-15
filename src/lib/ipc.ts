@@ -7,13 +7,16 @@ import type {
   ApplyResult,
   ActivityEntry,
   AuditEntry,
+  CheckpointSnapshot,
   CommandRuleSet,
   PendingCommand,
+  TurnPlan,
   ShellSettings,
   TerminalInfo,
   TerminalPoll,
   ProjectChanges,
   Locale,
+  MemoryFile,
   Project,
   Snapshot,
   TextFile,
@@ -24,6 +27,7 @@ import type {
   Turn,
   TurnTicket,
   TurnPoll,
+  WorktreeInfo,
 } from './contracts'
 
 const nativeBridge: WorkspaceBridge = {
@@ -64,14 +68,25 @@ const nativeBridge: WorkspaceBridge = {
   createSession: (input) => invoke<Session>('create_session', input),
   listSessions: (projectId, offset) => invoke<Session[]>('list_sessions', { projectId, offset }),
   listTurns: (sessionId, afterOrdinal) => invoke<Turn[]>('list_turns', { sessionId, afterOrdinal }),
-  startTurn: (sessionId, text, projectFile, requestProjectRead, requestChangeReview) =>
+  startTurn: (
+    sessionId,
+    text,
+    projectFile,
+    requestProjectRead,
+    requestChangeReview,
+    requestPlan,
+    memory,
+  ) =>
     invoke<TurnTicket>('start_turn', {
       sessionId,
       text,
       ...(projectFile ? { projectFile } : {}),
       ...(requestProjectRead ? { requestProjectRead: true } : {}),
       ...(requestChangeReview ? { requestChangeReview: true } : {}),
+      ...(requestPlan ? { requestPlan: true } : {}),
+      ...(memory ? { memory } : {}),
     }),
+  decidePlan: (ticket, approve) => invoke<TurnPlan>('decide_plan', { ...ticket, approve }),
   decideProjectRead: (ticket, requestId, approve) =>
     invoke<void>('decide_project_read', { ...ticket, requestId, approve }),
   preflightChangeReview: (ticket, proposalId) =>
@@ -92,6 +107,20 @@ const nativeBridge: WorkspaceBridge = {
   exportAuditLog: () => invoke<string | null>('export_audit_log'),
   commandRules: (scope) => invoke<CommandRuleSet>('command_rules', { scope }),
   saveCommandRules: (scope, rules) => invoke<void>('save_command_rules', { scope, rules }),
+  checkpointList: (projectId) => invoke<CheckpointSnapshot[]>('checkpoint_list', { projectId }),
+  checkpointRestore: (projectId, snapshotId) =>
+    invoke<string[]>('checkpoint_restore', { projectId, snapshotId }),
+  memoryLoad: (projectId) => invoke<MemoryFile | null>('memory_load', { projectId }),
+  memorySave: (projectId, content) => invoke<void>('memory_save', { projectId, content }),
+  gitBranch: (projectId, name) => invoke<void>('git_branch', { projectId, name }),
+  gitCommit: (projectId, message) => invoke<string>('git_commit', { projectId, message }),
+  gitPush: (projectId) => invoke<void>('git_push', { projectId }),
+  prCreate: (projectId, title, body, base) =>
+    invoke<string>('pr_create', { projectId, title, body, base }),
+  worktreeAdd: (projectId, name) => invoke<WorktreeInfo>('worktree_add', { projectId, name }),
+  worktreeList: (projectId) => invoke<WorktreeInfo[]>('worktree_list', { projectId }),
+  worktreeOpen: (projectId, name) => invoke<Project>('worktree_open', { projectId, name }),
+  worktreeRemove: (projectId, name) => invoke<void>('worktree_remove', { projectId, name }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {

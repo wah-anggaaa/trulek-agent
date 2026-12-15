@@ -9,10 +9,12 @@ import {
 import {
   ArrowRight,
   ArrowUp,
+  BookOpen,
   Check,
   ChevronRight,
   Monitor,
   GitCompareArrows,
+  GitFork,
   AppWindow,
   Activity,
   Sparkles,
@@ -34,19 +36,25 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  History,
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
+import { notify } from './lib/notify'
 import {
   ChangesPanel,
   PreviewPanel,
   ActivityPanel,
   AuditPanel,
+  CheckpointPanel,
+  MemoryPanel,
+  WorktreePanel,
 } from './features/workspace/ProjectPanels'
 import { CommandApproval } from './features/workspace/CommandApproval'
 import {
   readAttachments,
   attachmentPrompt,
+  commentPrompt,
   projectFileAttachment,
   MAX_PROJECT_ATTACHMENT_BYTES,
   type TextAttachment,
@@ -63,16 +71,19 @@ import {
   errorCode,
   allowsAttempt,
   validInput,
+  type DiffComment,
   type Entry,
   type ErrorCode,
   type Locale,
+  type MemoryFile,
   type Project,
   type ProviderStatus,
   type TextFile,
   type WorkspaceBridge,
 } from './lib/contracts'
 
-type ContextTab = 'files' | 'changes' | 'preview' | 'activity' | 'audit'
+type ContextTab =
+  'files' | 'changes' | 'history' | 'memory' | 'worktree' | 'preview' | 'activity' | 'audit'
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
@@ -112,15 +123,51 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const [draft, setDraft] = useState('')
   const [readProject, setReadProject] = useState<string | null>(null)
   const [reviewProject, setReviewProject] = useState<string | null>(null)
+  const [planProject, setPlanProject] = useState<string | null>(null)
+  const [projectMemory, setProjectMemory] = useState<MemoryFile | null>(null)
+  const [commentStore, setCommentStore] = useState<{
+    projectId: string
+    items: DiffComment[]
+  } | null>(null)
   const [projectlessSessions, setProjectlessSessions] = useState(false)
   const sessionProjectId = projectlessSessions ? null : (project?.id ?? null)
   const sessions = useSessions(bridge, sessionProjectId, locale)
   const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null)
-  const chat = useChatTurn(bridge)
+  const chat = useChatTurn(bridge, sessions.selected?.id ?? null)
   const acceptTurn = sessions.acceptTurn
+  const pendingCompletions = chat.completions
+  const drainCompletions = chat.drainCompletions
   useEffect(() => {
-    if (chat.completion) acceptTurn(chat.completion)
-  }, [chat.completion, acceptTurn])
+    if (!pendingCompletions.length) return
+    const labels = messages[locale]
+    for (const done of pendingCompletions) {
+      acceptTurn(done)
+      // OS notification opt-in: one per finished turn, foreground or not.
+      notify(labels.notifyDone, done.assistantText.slice(0, 120) || done.userText.slice(0, 120))
+    }
+    drainCompletions()
+  }, [pendingCompletions, acceptTurn, drainCompletions, locale])
+  // Project memory loads automatically with the session: TRULEK.md/AGENTS.md is
+  // read without any user input and rides along with every turn as context.
+  const memoryProjectId = project?.id ?? null
+  useEffect(() => {
+    const load = bridge.memoryLoad
+    let live = true
+    void Promise.resolve().then(async () => {
+      let loaded: MemoryFile | null = null
+      if (memoryProjectId && load) {
+        try {
+          loaded = (await load(memoryProjectId)) ?? null
+        } catch {
+          loaded = null
+        }
+      }
+      if (live) setProjectMemory(loaded)
+    })
+    return () => {
+      live = false
+    }
+  }, [bridge, memoryProjectId])
   const contextFiles = projectContext ? [...attachments, projectContext] : attachments
   const fileChatDemo = bridge.environment === 'fixture' && bridge.fileChatDemo === true
   const canUseFileChat = bridge.environment === 'native' || fileChatDemo
@@ -137,6 +184,23 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     !attachmentBusy &&
     !chat.locked &&
     !file
+  const diffComments =
+    commentStore && commentStore.projectId === (project?.id ?? null) ? commentStore.items : []
+  function addDiffComment(comment: DiffComment) {
+    const projectId = project?.id ?? null
+    if (!projectId) return
+    setCommentStore((current) => ({
+      projectId,
+      items: [...((current && current.projectId === projectId && current.items) || []), comment],
+    }))
+  }
+  function removeDiffComment(id: string) {
+    setCommentStore((current) =>
+      current && current.projectId === (project?.id ?? null)
+        ? { ...current, items: current.items.filter((item) => item.id !== id) }
+        : current,
+    )
+  }
   async function sendDraft() {
     if (!canSend || !sessions.selected || attachmentLock.current) return
     const text = draft,
@@ -144,7 +208,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     const reviewed =
       projectContext && bridge.environment === 'native'
         ? {
-            draft: attachmentPrompt(text, attachments),
+            draft: commentPrompt(attachmentPrompt(text, attachments), diffComments),
             file: {
               projectId: projectContext.projectId,
               path: projectContext.name,
@@ -158,18 +222,23 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
       readProject === project.id &&
       sessions.selected.projectId === project.id
     const requestReview = requestRead && reviewProject === project?.id
+    const requestPlan = requestRead && !requestReview && planProject === project?.id
     setReadProject(null)
     setReviewProject(null)
+    setPlanProject(null)
     if (
       await chat.start(
         sessions.selected.id,
-        attachmentPrompt(text, files),
+        commentPrompt(attachmentPrompt(text, files), diffComments),
         reviewed,
         requestRead,
         requestReview,
+        requestPlan,
+        projectMemory?.content,
       )
     ) {
       setDraft((current) => (current === text ? '' : current))
+      setCommentStore(null)
       setProjectContext((current) =>
         current && files.some((sent) => sent.id === current.id) ? null : current,
       )
@@ -300,19 +369,37 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const t = messages[locale]
   // The idle "connection not verified" nag is gone on purpose; only real,
   // transient statuses remain visible below the composer.
+  const otherRunning = Object.keys(chat.jobs).some(
+    (id) => id !== sessions.selected?.id && chat.statusFor(id) === 'running',
+  )
+  // A job error is surfaced per session: the focused session shows its own in
+  // the turn activity; any other session's failed job is surfaced in the
+  // composer so it can be resumed without silently disappearing on switch.
+  const surfacedJob =
+    chat.job?.error &&
+    chat.job.error !== 'file_changed' &&
+    (file || chat.job.ticket.sessionId !== sessions.selected?.id)
+      ? chat.job
+      : (Object.values(chat.jobs).find(
+          (entry) =>
+            entry.error &&
+            entry.error !== 'file_changed' &&
+            entry.ticket.sessionId !== sessions.selected?.id,
+        ) ?? null)
+  const surfacedError = surfacedJob?.error ?? null
   const availabilityNote = fileChatDemo
     ? t.fileChatDemoStatus
     : chat.starting
       ? t.startingTurn
       : chat.active
-        ? chat.job?.ticket.sessionId !== sessions.selected?.id
+        ? chat.stopRequested
+          ? t.stopWaiting
+          : t.streaming
+        : otherRunning
           ? t.otherSessionTurn
-          : chat.stopRequested
-            ? t.stopWaiting
-            : t.streaming
-        : allowsAttempt(providerStatus)
-          ? ''
-          : t.chatUnavailable
+          : allowsAttempt(providerStatus)
+            ? ''
+            : t.chatUnavailable
   const welcomeIndex =
     Array.from(sessions.selected?.id ?? '').reduce(
       (hash, character) => (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0,
@@ -324,7 +411,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
     !sessions.historyError &&
     sessions.turns.length === 0 &&
     !chat.starting &&
-    (!chat.job || chat.job.ticket.sessionId !== sessions.selected?.id)
+    !chat.job
 
   useEffect(() => {
     document.documentElement.lang = locale
@@ -549,6 +636,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
             locale={locale}
             project={project}
             projectless={projectlessSessions}
+            chat={chat}
             onScopeChange={(value) => {
               setProjectContext(null)
               setProjectlessSessions(value)
@@ -796,16 +884,17 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 {t[`error_${chat.stopError}`]}
               </p>
             )}
-            {chat.job?.error &&
-              chat.job.error !== 'file_changed' &&
-              (file || chat.job.ticket.sessionId !== sessions.selected?.id) && (
-                <div className="composer-error">
-                  <p role="alert">{t[`error_${chat.job.error}`]}</p>
-                  <button className="text-action" onClick={chat.retry}>
-                    {chat.job.outcome ? t.retryAck : t.resumeTurn}
-                  </button>
-                </div>
-              )}
+            {surfacedJob && surfacedError && (
+              <div className="composer-error">
+                <p role="alert">{t[`error_${surfacedError}`]}</p>
+                <button
+                  className="text-action"
+                  onClick={() => chat.retry(surfacedJob.ticket.sessionId)}
+                >
+                  {surfacedJob.outcome ? t.retryAck : t.resumeTurn}
+                </button>
+              </div>
+            )}
             <input
               ref={attachmentInput}
               type="file"
@@ -859,23 +948,41 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                         disabled={chat.locked || busy}
                         onChange={(event) => {
                           setReadProject(event.target.checked ? project.id : null)
-                          if (!event.target.checked) setReviewProject(null)
+                          if (!event.target.checked) {
+                            setReviewProject(null)
+                            setPlanProject(null)
+                          }
                         }}
                       />
                       <span className="sr-only">{t.projectReadOptIn}</span>
                     </label>
                     {readProject === project.id && (
-                      <label className="project-read-opt-in">
-                        <input
-                          type="checkbox"
-                          checked={reviewProject === project.id}
-                          disabled={chat.locked || busy}
-                          onChange={(event) =>
-                            setReviewProject(event.target.checked ? project.id : null)
-                          }
-                        />
-                        <span className="sr-only">{t.projectReviewOptIn}</span>
-                      </label>
+                      <>
+                        <label className="project-read-opt-in">
+                          <input
+                            type="checkbox"
+                            checked={reviewProject === project.id}
+                            disabled={chat.locked || busy}
+                            onChange={(event) => {
+                              setReviewProject(event.target.checked ? project.id : null)
+                              if (event.target.checked) setPlanProject(null)
+                            }}
+                          />
+                          <span className="sr-only">{t.projectReviewOptIn}</span>
+                        </label>
+                        <label className="project-read-opt-in">
+                          <input
+                            type="checkbox"
+                            checked={planProject === project.id}
+                            disabled={chat.locked || busy}
+                            onChange={(event) => {
+                              setPlanProject(event.target.checked ? project.id : null)
+                              if (event.target.checked) setReviewProject(null)
+                            }}
+                          />
+                          <span className="sr-only">{t.projectPlanOptIn}</span>
+                        </label>
+                      </>
                     )}
                   </>
                 )}
@@ -1010,6 +1117,9 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               [
                 { id: 'files', label: t.files, icon: FileText },
                 { id: 'changes', label: t.changes, icon: GitCompareArrows },
+                { id: 'history', label: t.historyTitle, icon: History },
+                { id: 'memory', label: t.memoryTitle, icon: BookOpen },
+                { id: 'worktree', label: t.worktreeTitle, icon: GitFork },
                 { id: 'preview', label: t.projectPreview, icon: AppWindow },
                 { id: 'activity', label: t.activity, icon: Activity },
                 { id: 'audit', label: t.auditTitle, icon: ShieldCheck },
@@ -1145,6 +1255,51 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               project={project}
               locale={locale}
               active={filesPanel && contextTab === 'changes'}
+              comments={diffComments}
+              onAddComment={addDiffComment}
+              onRemoveComment={removeDiffComment}
+            />
+          </div>
+          <div
+            id="history-content"
+            role="tabpanel"
+            aria-labelledby="history-tab"
+            hidden={contextTab !== 'history'}
+          >
+            <CheckpointPanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'history'}
+            />
+          </div>
+          <div
+            id="memory-content"
+            role="tabpanel"
+            aria-labelledby="memory-tab"
+            hidden={contextTab !== 'memory'}
+          >
+            <MemoryPanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'memory'}
+              memory={projectMemory}
+              onSaved={setProjectMemory}
+            />
+          </div>
+          <div
+            id="worktree-content"
+            role="tabpanel"
+            aria-labelledby="worktree-tab"
+            hidden={contextTab !== 'worktree'}
+          >
+            <WorktreePanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'worktree'}
+              onOpenProject={(next) => void operate(async () => activate(next))}
             />
           </div>
           <div
