@@ -362,6 +362,12 @@ impl LineTracker {
     }
 }
 
+impl Default for LineTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
