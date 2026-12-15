@@ -49,6 +49,7 @@ struct AppState {
     shutting_down: Arc<AtomicBool>,
     terminals: Mutex<crate::terminal::Terminals>,
     workspace_jobs: crate::workspace_jobs::WorkspaceJobs,
+    gate: Mutex<crate::gate::CommandGate>,
 }
 struct PickerGuard<'a>(&'a AtomicBool);
 impl Drop for PickerGuard<'_> {
@@ -91,6 +92,53 @@ async fn get_activity(app: tauri::AppHandle) -> Result<Vec<crate::activity::Acti
 #[tauri::command]
 async fn clear_activity(app: tauri::AppHandle) -> Result<()> {
     task(app, |s| s.storage.clear_activity()).await
+}
+#[tauri::command]
+async fn audit_entries(
+    app: tauri::AppHandle,
+    limit: usize,
+) -> Result<Vec<crate::audit::AuditEntry>> {
+    task(app, move |s| s.storage.audit_entries(limit)).await
+}
+#[tauri::command]
+async fn export_audit_log(app: tauri::AppHandle) -> Result<Option<String>> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let dialog = dialog.set_file_name("trulek-audit.jsonl");
+    let picked = dialog.save_file().await;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let jsonl = task(app.clone(), |s| s.storage.export_audit_jsonl()).await?;
+    filesystem_task(app, move || {
+        std::fs::write(&path, jsonl).map_err(|_| AppError::new("io"))?;
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::new("unsupported_name"))
+    })
+    .await
+    .map(Some)
+}
+#[tauri::command]
+async fn command_rules(
+    app: tauri::AppHandle,
+    scope: Option<String>,
+) -> Result<crate::permissions::RuleSet> {
+    task(app, move |s| s.storage.command_rules(scope.as_deref())).await
+}
+#[tauri::command]
+async fn save_command_rules(
+    app: tauri::AppHandle,
+    scope: Option<String>,
+    rules: crate::permissions::RuleSet,
+) -> Result<()> {
+    task(app, move |s| {
+        rules
+            .validate()
+            .map_err(|_| AppError::new("invalid_request"))?;
+        s.storage.save_command_rules(scope.as_deref(), &rules)
+    })
+    .await
 }
 // The permit moves into the worker: dropping an async caller does not allow
 // unlimited detached filesystem jobs. OS filesystem calls are not cancellable.
@@ -195,6 +243,64 @@ async fn terminal_task<T: Send + 'static>(
     .await
     .map_err(|_| AppError::new("io"))?
 }
+async fn gate_task<T: Send + 'static>(
+    app: tauri::AppHandle,
+    f: impl FnOnce(&mut crate::gate::CommandGate) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut gate = state.gate.lock().map_err(|_| AppError::new("busy"))?;
+        f(&mut gate)
+    })
+    .await
+    .map_err(|_| AppError::new("io"))?
+}
+/// Feeds terminal input through the command gate. Risky or dirty lines hold
+/// their Enter behind a pending approval, denied lines are cancelled with
+/// Ctrl-C, and every evaluated line is audited before anything reaches the
+/// PTY — a rejected command can never execute.
+async fn gate_feed_and_forward(
+    app: tauri::AppHandle,
+    terminal_id: String,
+    data: String,
+) -> Result<()> {
+    let (global, project) = task(app.clone(), |s| {
+        let global = s.storage.command_rules(None)?;
+        let project = match s.storage.snapshot()?.last_project_id {
+            Some(id) if s.roots.contains_key(&id) => Some(s.storage.command_rules(Some(&id))?),
+            _ => None,
+        };
+        Ok((global, project))
+    })
+    .await?;
+    let forward_id = terminal_id.clone();
+    let outcome = gate_task(app.clone(), move |gate| {
+        Ok(gate.feed(&terminal_id, &data, &global, project.as_ref()))
+    })
+    .await?;
+    if !outcome.resolved.is_empty() {
+        let resolved = outcome.resolved.clone();
+        task(app.clone(), move |s| {
+            for entry in &resolved {
+                s.storage.record_audit(
+                    crate::audit::Actor::User,
+                    crate::audit::Action::Command,
+                    &entry.command,
+                    entry.decision,
+                    entry.rule_id.as_deref(),
+                    true,
+                )?;
+            }
+            Ok(())
+        })
+        .await?;
+    }
+    if !outcome.forward.is_empty() {
+        let payload = outcome.forward.join("");
+        terminal_task(app.clone(), move |t| t.input(&forward_id, &payload)).await?;
+    }
+    Ok(())
+}
 #[tauri::command]
 async fn terminal_list(app: tauri::AppHandle) -> Result<Vec<crate::terminal::TerminalInfo>> {
     terminal_task(app, |t| t.list()).await
@@ -209,7 +315,43 @@ async fn terminal_poll(
 }
 #[tauri::command]
 async fn terminal_input(app: tauri::AppHandle, id: String, data: String) -> Result<()> {
-    terminal_task(app, move |t| t.input(&id, &data)).await
+    gate_feed_and_forward(app, id, data).await
+}
+#[tauri::command]
+async fn command_pending(app: tauri::AppHandle) -> Result<Vec<crate::gate::PendingCommand>> {
+    gate_task(app, |gate| Ok(gate.pending())).await
+}
+#[tauri::command]
+async fn command_decide(app: tauri::AppHandle, request_id: String, approve: bool) -> Result<()> {
+    let outcome = gate_task(app.clone(), move |gate| {
+        let decided = gate.decide(&request_id, approve);
+        decided.ok_or_else(|| AppError::new("not_found"))
+    })
+    .await?;
+    let (command, rule_id) = (outcome.command.clone(), outcome.rule_id.clone());
+    let decision = if approve {
+        crate::permissions::Decision::Allow
+    } else {
+        crate::permissions::Decision::Deny
+    };
+    task(app.clone(), move |s| {
+        s.storage.record_audit(
+            crate::audit::Actor::User,
+            crate::audit::Action::Approval,
+            &command,
+            decision,
+            rule_id.as_deref(),
+            true,
+        )
+    })
+    .await?;
+    let terminal_id = outcome.terminal_id.clone();
+    let response = outcome.response.clone();
+    terminal_task(app.clone(), move |t| t.input(&terminal_id, &response)).await?;
+    if !outcome.replay.is_empty() {
+        gate_feed_and_forward(app, outcome.terminal_id, outcome.replay).await?;
+    }
+    Ok(())
 }
 #[tauri::command]
 async fn terminal_resize(app: tauri::AppHandle, id: String, cols: u16, rows: u16) -> Result<()> {
@@ -400,7 +542,9 @@ async fn list_directory(
 }
 #[tauri::command]
 async fn read_text(app: tauri::AppHandle, project_id: String, path: String) -> Result<TextFile> {
-    recorded(
+    let audit_app = app.clone();
+    let audit_path = path.clone();
+    let file = recorded(
         app.clone(),
         crate::activity::Operation::ReadText,
         async move {
@@ -415,7 +559,21 @@ async fn read_text(app: tauri::AppHandle, project_id: String, path: String) -> R
         }
         .await,
     )
-    .await
+    .await?;
+    // Reads are passive: audit best-effort so a logging hiccup cannot fail the
+    // read itself and encourage a repeated side effect.
+    let _ = task(audit_app, move |s| {
+        s.storage.record_audit(
+            crate::audit::Actor::User,
+            crate::audit::Action::Read,
+            &audit_path,
+            crate::permissions::Decision::Allow,
+            None,
+            true,
+        )
+    })
+    .await;
+    Ok(file)
 }
 #[tauri::command]
 async fn set_locale(app: tauri::AppHandle, locale: String) -> Result<()> {
@@ -724,6 +882,56 @@ async fn decide_change_apply(
     if shutting_down.load(Ordering::Acquire) {
         return Err(AppError::new("backend_closed"));
     }
+    // Write rules gate the apply path: a deny rule wins even over an explicit
+    // approve, because rules are project policy, not per-click preference.
+    let rule_path = request.path.clone();
+    let rule_project = request.project_id.clone();
+    let write_rule = task(app.clone(), move |s| {
+        let mut merged = s.storage.command_rules(None)?;
+        if !rule_project.is_empty() {
+            let project_rules = s.storage.command_rules(Some(&rule_project))?;
+            merged.rules.extend(project_rules.rules);
+        }
+        let action = crate::permissions::ActionKind::Write;
+        Ok(merged.resolve(action, &rule_path, None))
+    })
+    .await?;
+    if approve && write_rule.decision == crate::permissions::Decision::Deny {
+        let deny_path = request.path.clone();
+        let deny_rule = write_rule.rule_id.clone();
+        task(app.clone(), move |s| {
+            s.storage.record_audit(
+                crate::audit::Actor::Agent,
+                crate::audit::Action::Write,
+                &deny_path,
+                crate::permissions::Decision::Deny,
+                deny_rule.as_deref(),
+                true,
+            )
+        })
+        .await?;
+        let decision_roots = roots.clone();
+        let _ = chat_task(app.clone(), move |chat| {
+            chat.decide_change_apply(&request, false, &decision_roots)
+        })
+        .await;
+        return Err(AppError::new("permission_denied"));
+    }
+    if !approve {
+        let reject_path = request.path.clone();
+        let reject_rule = write_rule.rule_id.clone();
+        task(app.clone(), move |s| {
+            s.storage.record_audit(
+                crate::audit::Actor::User,
+                crate::audit::Action::Approval,
+                &reject_path,
+                crate::permissions::Decision::Deny,
+                reject_rule.as_deref(),
+                true,
+            )
+        })
+        .await?;
+    }
     let decision_roots = roots.clone();
     let candidate = chat_task(app.clone(), move |chat| {
         chat.decide_change_apply(&request, approve, &decision_roots)
@@ -860,18 +1068,25 @@ pub fn run() {
                 shutting_down,
                 terminals: Mutex::new(crate::terminal::Terminals::default()),
                 workspace_jobs: crate::workspace_jobs::WorkspaceJobs::default(),
+                gate: Mutex::new(crate::gate::CommandGate::new()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_activity,
             clear_activity,
+            audit_entries,
+            export_audit_log,
+            command_rules,
+            save_command_rules,
             snapshot,
             shell_settings,
             terminal_start,
             terminal_list,
             terminal_poll,
             terminal_input,
+            command_pending,
+            command_decide,
             terminal_resize,
             terminal_close,
             project_changes,

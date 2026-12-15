@@ -1,0 +1,1 @@
+SELECT seq, time_ms, actor, action, target, decision, rule_id, ok FROM audit_log ORDER BY seq ASC;

@@ -1,6 +1,7 @@
 import { ShellSettingsPanel } from './ShellSettings'
 import { ModelCatalog } from './ModelCatalog'
 import { CredentialControls } from './CredentialControls'
+import { PermissionsSection } from './PermissionsSection'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Gauge,
@@ -9,6 +10,7 @@ import {
   LockKeyhole,
   Search,
   Settings2,
+  ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
 import { applyMotion, readMotion, type MotionSpeed } from '../../lib/motion'
@@ -27,7 +29,8 @@ import {
   type WorkspaceBridge,
 } from '../../lib/contracts'
 
-export type SettingsSection = 'general' | 'provider' | 'shell' | 'connection' | 'about'
+export type SettingsSection =
+  'general' | 'provider' | 'shell' | 'connection' | 'permissions' | 'about'
 type Props = {
   bridge: WorkspaceBridge
   open: boolean
@@ -37,6 +40,7 @@ type Props = {
   localeBusy: boolean
   onLocale: (locale: Locale) => void
   onStatus: (status: ProviderStatus | null) => void
+  projectId: string | null
 }
 const emptyConfig: ProviderConfig = { preset: 'open_ai', model: '' }
 export function SettingsContent({
@@ -48,6 +52,7 @@ export function SettingsContent({
   localeBusy,
   onLocale,
   onStatus,
+  projectId,
 }: Props) {
   const t = messages[locale]
   const [search, setSearch] = useState('')
@@ -162,6 +167,12 @@ export function SettingsContent({
       intro: t.connectionIntro,
       Icon: LockKeyhole,
     },
+    {
+      id: 'permissions' as const,
+      title: t.permissionsSettings,
+      intro: t.permissionsIntro,
+      Icon: ShieldCheck,
+    },
     { id: 'about' as const, title: t.aboutSettings, intro: t.aboutIntro, Icon: Info },
   ]
   const current = sections.find((item) => item.id === section)!
@@ -205,6 +216,14 @@ export function SettingsContent({
           <p>{current.intro}</p>
         </div>
         <ShellSettingsPanel bridge={bridge} locale={locale} active={open && section === 'shell'} />
+        {section === 'permissions' && (
+          <PermissionsSection
+            bridge={bridge}
+            locale={locale}
+            projectId={projectId}
+            active={open && section === 'permissions'}
+          />
+        )}
         {section === 'general' && (
           <>
             <section className="settings-section" aria-labelledby="appearance-title">

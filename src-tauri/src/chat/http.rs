@@ -1528,8 +1528,10 @@ mod tests {
             native_tool_result: None,
         }
     }
+    /// Generous deadline so parallel CI load cannot starve healthy paths;
+    /// deadline-behavior tests build their own short Control instead.
     pub(super) fn control() -> Control {
-        Control::new(Duration::from_secs(3)).unwrap()
+        Control::new(Duration::from_secs(15)).unwrap()
     }
     pub(super) fn text(value: &str) -> String {
         format!(

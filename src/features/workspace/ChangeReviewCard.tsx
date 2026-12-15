@@ -161,10 +161,12 @@ function ReviewCard({ bridge, ticket, locale, initial, ready = true }: Props) {
         setApplyRequest(null)
       }
     } catch (cause) {
-      // The one-shot authorization may have been consumed before a lost reply.
-      // Never replay; ask the user to inspect the target and Git diff.
+      // A rule denial is definite: nothing was written. Any other failure may
+      // have consumed the one-shot authorization before a lost reply — never
+      // replay; ask the user to inspect the target and Git diff.
       if (alive.current) {
-        setApplyUncertain(true)
+        if (errorCode(cause) === 'permission_denied') setApplyDenied(true)
+        else setApplyUncertain(true)
         setError(errorCode(cause))
       }
     } finally {

@@ -37,7 +37,13 @@ import {
   X,
 } from 'lucide-react'
 import { SettingsContent, type SettingsSection } from './features/settings/SettingsContent'
-import { ChangesPanel, PreviewPanel, ActivityPanel } from './features/workspace/ProjectPanels'
+import {
+  ChangesPanel,
+  PreviewPanel,
+  ActivityPanel,
+  AuditPanel,
+} from './features/workspace/ProjectPanels'
+import { CommandApproval } from './features/workspace/CommandApproval'
 import {
   readAttachments,
   attachmentPrompt,
@@ -66,13 +72,12 @@ import {
   type WorkspaceBridge,
 } from './lib/contracts'
 
+type ContextTab = 'files' | 'changes' | 'preview' | 'activity' | 'audit'
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
   const [terminalVisited, setTerminalVisited] = useState(false)
-  const [contextTab, setContextTab] = useState<'files' | 'changes' | 'preview' | 'activity'>(
-    'files',
-  )
+  const [contextTab, setContextTab] = useState<ContextTab>('files')
   const [attachments, setAttachments] = useState<TextAttachment[]>([])
   const [projectContext, setProjectContext] = useState<
     (TextAttachment & { projectId: string }) | null
@@ -1007,6 +1012,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 { id: 'changes', label: t.changes, icon: GitCompareArrows },
                 { id: 'preview', label: t.projectPreview, icon: AppWindow },
                 { id: 'activity', label: t.activity, icon: Activity },
+                { id: 'audit', label: t.auditTitle, icon: ShieldCheck },
               ] as const
             ).map((tab) => (
               <button
@@ -1167,6 +1173,18 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               active={filesPanel && contextTab === 'activity'}
             />
           </div>
+          <div
+            id="audit-content"
+            role="tabpanel"
+            aria-labelledby="audit-tab"
+            hidden={contextTab !== 'audit'}
+          >
+            <AuditPanel
+              bridge={bridge}
+              locale={locale}
+              active={filesPanel && contextTab === 'audit'}
+            />
+          </div>
         </aside>
       </div>
       {/* Stable controls sit flush in the footer's outer corner when open.
@@ -1263,6 +1281,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           localeBusy={busy}
           onLocale={changeLocale}
           onStatus={setProviderStatus}
+          projectId={project?.id ?? null}
         />
         {error && (
           <p className="settings-error" role="alert">
@@ -1270,6 +1289,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
           </p>
         )}
       </dialog>
+      <CommandApproval bridge={bridge} locale={locale} projectId={project?.id ?? null} />
       <dialog
         ref={dialog}
         className="sample-dialog"

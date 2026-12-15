@@ -1590,18 +1590,24 @@ select {
   border: 1px solid #49443d;
   border-radius: 6px;
 }
-.activity-list {
+.activity-list,
+.audit-list,
+.rules-list {
   list-style: none;
   padding: 0;
 }
-.activity-list li {
+.activity-list li,
+.audit-list li,
+.rules-list li {
   display: flex;
   gap: 8px;
   padding: 8px 0;
   border-bottom: 1px solid #39352f;
   font-size: 10px;
 }
-.activity-list li span:nth-child(2) {
+.activity-list li span:nth-child(2),
+.audit-list li span:nth-child(3),
+.rules-list li span:nth-child(2) {
   flex: 1;
 }
 .attachment-list {
@@ -2188,4 +2194,18 @@ select {
 .project-read-opt-in input {
   flex-shrink: 0;
   margin: 1px 0 0;
+}
+.command-approval-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgb(0 0 0 / 45%);
+}
+.command-approval-overlay .demo-tool-card {
+  width: min(520px, calc(100vw - 32px));
 }

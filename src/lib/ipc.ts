@@ -6,6 +6,9 @@ import type {
   ApplyRequest,
   ApplyResult,
   ActivityEntry,
+  AuditEntry,
+  CommandRuleSet,
+  PendingCommand,
   ShellSettings,
   TerminalInfo,
   TerminalPoll,
@@ -83,6 +86,12 @@ const nativeBridge: WorkspaceBridge = {
   pollTurn: (ticket) => invoke<TurnPoll>('poll_turn', ticket),
   stopTurn: (ticket) => invoke<boolean>('stop_turn', ticket),
   acknowledgeTurn: (ticket) => invoke<void>('acknowledge_turn', ticket),
+  commandPending: () => invoke<PendingCommand[]>('command_pending'),
+  commandDecide: (requestId, approve) => invoke<void>('command_decide', { requestId, approve }),
+  auditEntries: (limit) => invoke<AuditEntry[]>('audit_entries', { limit }),
+  exportAuditLog: () => invoke<string | null>('export_audit_log'),
+  commandRules: (scope) => invoke<CommandRuleSet>('command_rules', { scope }),
+  saveCommandRules: (scope, rules) => invoke<void>('save_command_rules', { scope, rules }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {
