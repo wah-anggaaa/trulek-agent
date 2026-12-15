@@ -316,6 +316,29 @@ export type TerminalPoll = {
 }
 export type ProjectChanges = { status: string; diff: string; diffUnavailable: boolean }
 export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
+export type CommandRule = {
+  id: string
+  action: 'command' | 'write'
+  pattern: string
+  decision: 'allow' | 'ask' | 'deny'
+}
+export type CommandRuleSet = { rules: CommandRule[] }
+export type PendingCommand = {
+  id: string
+  terminalId: string
+  command: string
+  ruleId: string | null
+}
+export type AuditEntry = {
+  seq: number
+  timeMs: number
+  actor: 'user' | 'agent'
+  action: 'command' | 'write' | 'read' | 'approval'
+  target: string
+  decision: 'allow' | 'ask' | 'deny'
+  ruleId: string | null
+  ok: boolean
+}
 export interface WorkspaceBridge {
   getActivity(): Promise<ActivityEntry[]>
   clearActivity(): Promise<void>
@@ -381,6 +404,12 @@ export interface WorkspaceBridge {
   pollTurn(ticket: TurnTicket): Promise<TurnPoll>
   stopTurn(ticket: TurnTicket): Promise<boolean>
   acknowledgeTurn(ticket: TurnTicket): Promise<void>
+  commandPending?(): Promise<PendingCommand[]>
+  commandDecide?(requestId: string, approve: boolean): Promise<void>
+  auditEntries?(limit: number): Promise<AuditEntry[]>
+  exportAuditLog?(): Promise<string | null>
+  commandRules?(scope: string | null): Promise<CommandRuleSet>
+  saveCommandRules?(scope: string | null, rules: CommandRuleSet): Promise<void>
   pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {

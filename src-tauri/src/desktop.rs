@@ -93,6 +93,51 @@ async fn get_activity(app: tauri::AppHandle) -> Result<Vec<crate::activity::Acti
 async fn clear_activity(app: tauri::AppHandle) -> Result<()> {
     task(app, |s| s.storage.clear_activity()).await
 }
+#[tauri::command]
+async fn audit_entries(
+    app: tauri::AppHandle,
+    limit: usize,
+) -> Result<Vec<crate::audit::AuditEntry>> {
+    task(app, move |s| s.storage.audit_entries(limit)).await
+}
+#[tauri::command]
+async fn export_audit_log(app: tauri::AppHandle) -> Result<Option<String>> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let dialog = dialog.set_file_name("trulek-audit.jsonl");
+    let picked = dialog.save_file().await;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let jsonl = task(app.clone(), |s| s.storage.export_audit_jsonl()).await?;
+    filesystem_task(app, move || {
+        std::fs::write(&path, jsonl).map_err(|_| AppError::new("io"))?;
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| AppError::new("unsupported_name"))
+    })
+    .await
+    .map(Some)
+}
+#[tauri::command]
+async fn command_rules(
+    app: tauri::AppHandle,
+    scope: Option<String>,
+) -> Result<crate::permissions::RuleSet> {
+    task(app, move |s| s.storage.command_rules(scope.as_deref())).await
+}
+#[tauri::command]
+async fn save_command_rules(
+    app: tauri::AppHandle,
+    scope: Option<String>,
+    rules: crate::permissions::RuleSet,
+) -> Result<()> {
+    task(app, move |s| {
+        rules.validate().map_err(|_| AppError::new("invalid_request"))?;
+        s.storage.save_command_rules(scope.as_deref(), &rules)
+    })
+    .await
+}
 // The permit moves into the worker: dropping an async caller does not allow
 // unlimited detached filesystem jobs. OS filesystem calls are not cancellable.
 async fn filesystem_task<T: Send + 'static>(
@@ -868,7 +913,7 @@ async fn decide_change_apply(
             chat.decide_change_apply(&request, false, &decision_roots)
         })
         .await;
-        return Err(AppError::new("permission"));
+        return Err(AppError::new("permission_denied"));
     }
     if !approve {
         let reject_path = request.path.clone();
@@ -1028,6 +1073,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_activity,
             clear_activity,
+            audit_entries,
+            export_audit_log,
+            command_rules,
+            save_command_rules,
             snapshot,
             shell_settings,
             terminal_start,

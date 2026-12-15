@@ -143,7 +143,7 @@ impl RuleSet {
             },
         }
     }
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if self.rules.len() > MAX_RULES {
             return Err("too many rules".into());
         }

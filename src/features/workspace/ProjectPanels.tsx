@@ -3,6 +3,7 @@ import { messages } from '../../i18n/messages'
 import {
   errorCode,
   type ActivityEntry,
+  type AuditEntry,
   type ErrorCode,
   type Locale,
   type Project,
@@ -266,6 +267,139 @@ export function ActivityPanel({
               {new Date(entry.timeMs).toLocaleString(locale)}
             </time>
             <span>{entry.operation}</span>
+            <span>{entry.ok ? '✓' : '×'}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+export function AuditPanel({
+  bridge,
+  locale,
+  active,
+}: {
+  bridge: WorkspaceBridge
+  locale: Locale
+  active: boolean
+}) {
+  const t = messages[locale]
+  const [entries, setEntries] = useState<AuditEntry[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const [exported, setExported] = useState<string | null>(null)
+  const [exportNotice, setExportNotice] = useState<'idle' | 'done' | 'cancelled'>('idle')
+  const [revision, setRevision] = useState(0)
+  const generation = useRef(0)
+  const exporting = useRef(false)
+  useEffect(() => {
+    const counter = generation
+    const token = ++counter.current
+    if (!active) return
+    void Promise.resolve().then(async () => {
+      if (token !== counter.current) return
+      setBusy(true)
+      setError(null)
+      setExported(null)
+      setExportNotice('idle')
+      try {
+        const rows = bridge.auditEntries ? await bridge.auditEntries(200) : []
+        if (
+          !Array.isArray(rows) ||
+          rows.some(
+            (row) =>
+              !row ||
+              !Number.isSafeInteger(row.seq) ||
+              row.seq < 0 ||
+              !Number.isSafeInteger(row.timeMs) ||
+              row.timeMs < 0 ||
+              row.timeMs > 8_640_000_000_000_000 ||
+              typeof row.actor !== 'string' ||
+              typeof row.action !== 'string' ||
+              typeof row.target !== 'string' ||
+              typeof row.decision !== 'string' ||
+              (row.ruleId !== null && typeof row.ruleId !== 'string') ||
+              typeof row.ok !== 'boolean',
+          )
+        )
+          throw { code: 'invalid_state' }
+        if (token === counter.current) setEntries(rows)
+      } catch (cause) {
+        if (token === counter.current) setError(errorCode(cause))
+      } finally {
+        if (token === counter.current) setBusy(false)
+      }
+    })
+    return () => {
+      counter.current++
+    }
+  }, [active, bridge, revision])
+  async function exportLog() {
+    if (busy || exporting.current || !active || !bridge.exportAuditLog) return
+    exporting.current = true
+    const token = generation.current
+    setBusy(true)
+    setError(null)
+    try {
+      const path = await bridge.exportAuditLog()
+      if (token === generation.current) {
+        if (path === null) {
+          setExported(null)
+          setExportNotice('cancelled')
+        } else {
+          setExported(path)
+          setExportNotice('done')
+        }
+      }
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      exporting.current = false
+      if (token === generation.current) setBusy(false)
+    }
+  }
+  return (
+    <section
+      hidden={!active}
+      className="project-panel-content"
+      aria-label={t.auditTitle}
+      aria-busy={busy}
+    >
+      <p>{t.auditHint}</p>
+      <button
+        className="text-action"
+        disabled={busy}
+        onClick={() => setRevision((value) => value + 1)}
+      >
+        {t.refreshActivity}
+      </button>
+      <button
+        className="text-action"
+        disabled={busy || !bridge.exportAuditLog}
+        onClick={() => void exportLog()}
+      >
+        {t.auditExport}
+      </button>
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
+      {exportNotice === 'done' && exported && (
+        <p role="status">
+          {t.auditExported}: {exported}
+        </p>
+      )}
+      {exportNotice === 'cancelled' && <p role="status">{t.auditExportCancelled}</p>}
+      {!busy && !error && !entries.length && <p>{t.auditEmpty}</p>}
+      <ol className="activity-list">
+        {entries.map((entry) => (
+          <li key={entry.seq}>
+            <time dateTime={new Date(entry.timeMs).toISOString()}>
+              {new Date(entry.timeMs).toLocaleString(locale)}
+            </time>
+            <span>{entry.actor}</span>
+            <span>{entry.action}</span>
+            <span>{entry.target}</span>
+            <span>{entry.decision}</span>
             <span>{entry.ok ? '✓' : '×'}</span>
           </li>
         ))}
