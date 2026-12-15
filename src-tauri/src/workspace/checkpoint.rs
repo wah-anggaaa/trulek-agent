@@ -267,7 +267,7 @@ impl CheckpointStore {
         let head = git_with(
             executable,
             self.root.as_path(),
-            &["--git-dir", shadow_str, "rev-parse", "HEAD"],
+            &["--git-dir", shadow_str, "rev-parse", MAIN_REF],
             &[],
         );
         match head {
