@@ -3146,3 +3146,146 @@ test.describe('full review loop (mock-native, not native git)', () => {
     expect(state.gitCalls).toEqual([])
   })
 })
+
+function worktreeScenario() {
+  return () => {
+    const project = {
+      id: 'wt-project',
+      name: 'Proyek Utama',
+      path: '/kerja/proyek-utama',
+    }
+    const worktreeProject = {
+      id: 'wt-review',
+      name: 'review',
+      path: '/data/worktrees/key/review',
+    }
+    const session = {
+      id: 'wt-session',
+      title: 'Sesi worktree',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const state = { worktrees: [] as Record<string, unknown>[] }
+    Reflect.set(window, 'worktreeContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-worktree-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'pending_turns':
+            return []
+          case 'command_pending':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'list_directory':
+            return {
+              entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
+              truncated: false,
+              skippedEntries: 0,
+            }
+          case 'project_changes':
+            return args.projectId === worktreeProject.id
+              ? {
+                  status: ' M kerja.txt',
+                  diffUnavailable: false,
+                  diff: [
+                    'diff --git a/kerja.txt b/kerja.txt',
+                    '--- a/kerja.txt',
+                    '+++ b/kerja.txt',
+                    '@@ -1 +1 @@',
+                    '-isi awal',
+                    '+isi di worktree review',
+                  ].join('\n'),
+                }
+              : {
+                  status: ' M notes.txt',
+                  diffUnavailable: false,
+                  diff: [
+                    'diff --git a/notes.txt b/notes.txt',
+                    '--- a/notes.txt',
+                    '+++ b/notes.txt',
+                    '@@ -1 +1 @@',
+                    '-isi awal',
+                    '+isi di proyek utama',
+                  ].join('\n'),
+                }
+          case 'worktree_list':
+            return state.worktrees
+          case 'worktree_add': {
+            const name = String(args.name ?? '')
+            const info = {
+              name,
+              path: `/data/worktrees/key/${name}`,
+              branch: `trulek/${name}`,
+              head: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+            }
+            state.worktrees = [...state.worktrees, info]
+            return info
+          }
+          case 'worktree_open':
+            return worktreeProject
+          case 'worktree_remove':
+            state.worktrees = state.worktrees.filter((row) => row.name !== args.name)
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('worktree isolation (mock-native, not native git)', () => {
+  test('each worktree keeps its own git status', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(worktreeScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di proyek utama')
+
+    // Create an isolated checkout and open it as its own project.
+    await page.getByRole('tab', { name: 'Worktree', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Nama worktree' }).fill('review')
+    await page.getByRole('button', { name: 'Buat worktree', exact: true }).click()
+    await expect(page.getByText('trulek/review')).toBeVisible()
+    await page.getByRole('button', { name: 'Buka sebagai proyek', exact: true }).click()
+
+    // The opened worktree carries its own isolated git status.
+    await page.getByRole('tab', { name: 'Perubahan', exact: true }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di worktree review')
+    await expect(page.locator('#changes-content')).not.toContainText('isi di proyek utama')
+
+    // Back in the main project its status is untouched by the worktree.
+    await page.locator('.projects button').filter({ hasText: 'Proyek Utama' }).click()
+    await expect(page.locator('#changes-content')).toContainText('isi di proyek utama')
+    await expect(page.locator('#changes-content')).not.toContainText('isi di worktree review')
+
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+  })
+})

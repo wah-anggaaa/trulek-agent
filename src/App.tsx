@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Monitor,
   GitCompareArrows,
+  GitFork,
   AppWindow,
   Activity,
   Sparkles,
@@ -46,6 +47,7 @@ import {
   AuditPanel,
   CheckpointPanel,
   MemoryPanel,
+  WorktreePanel,
 } from './features/workspace/ProjectPanels'
 import { CommandApproval } from './features/workspace/CommandApproval'
 import {
@@ -79,7 +81,8 @@ import {
   type WorkspaceBridge,
 } from './lib/contracts'
 
-type ContextTab = 'files' | 'changes' | 'history' | 'memory' | 'preview' | 'activity' | 'audit'
+type ContextTab =
+  'files' | 'changes' | 'history' | 'memory' | 'worktree' | 'preview' | 'activity' | 'audit'
 export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
   const bridge = sourceBridge
   const [workspaceTab, setWorkspaceTab] = useState<'chat' | 'terminal'>('chat')
@@ -1110,6 +1113,7 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
                 { id: 'changes', label: t.changes, icon: GitCompareArrows },
                 { id: 'history', label: t.historyTitle, icon: History },
                 { id: 'memory', label: t.memoryTitle, icon: BookOpen },
+                { id: 'worktree', label: t.worktreeTitle, icon: GitFork },
                 { id: 'preview', label: t.projectPreview, icon: AppWindow },
                 { id: 'activity', label: t.activity, icon: Activity },
                 { id: 'audit', label: t.auditTitle, icon: ShieldCheck },
@@ -1276,6 +1280,20 @@ export function App({ bridge: sourceBridge }: { bridge: WorkspaceBridge }) {
               active={filesPanel && contextTab === 'memory'}
               memory={projectMemory}
               onSaved={setProjectMemory}
+            />
+          </div>
+          <div
+            id="worktree-content"
+            role="tabpanel"
+            aria-labelledby="worktree-tab"
+            hidden={contextTab !== 'worktree'}
+          >
+            <WorktreePanel
+              bridge={bridge}
+              project={project}
+              locale={locale}
+              active={filesPanel && contextTab === 'worktree'}
+              onOpenProject={(next) => void operate(async () => activate(next))}
             />
           </div>
           <div

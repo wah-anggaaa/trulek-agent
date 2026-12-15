@@ -17,6 +17,7 @@ use crate::{
         checkpoint::{apply_label, CheckpointStore, SnapshotInfo},
         git_ops, memory,
         memory::MemoryFile,
+        worktree::{WorktreeInfo, WorktreeStore},
         DirectoryListing, TextFile, Workspace,
     },
 };
@@ -36,6 +37,7 @@ struct Service {
     root_generation: Arc<AtomicU64>,
     shutting_down: Arc<AtomicBool>,
     checkpoints: CheckpointStore,
+    worktrees: WorktreeStore,
 }
 impl Service {
     fn workspace_snapshot(&self, project_id: &str) -> Result<Arc<HashMap<String, Workspace>>> {
@@ -1016,6 +1018,60 @@ async fn checkpoint_restore(
     filesystem_task(app, move || checkpoints.restore(&root, &snapshot_id)).await
 }
 #[tauri::command]
+async fn worktree_add(
+    app: tauri::AppHandle,
+    project_id: String,
+    name: String,
+) -> Result<WorktreeInfo> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.add(&root, &name)).await
+}
+#[tauri::command]
+async fn worktree_list(app: tauri::AppHandle, project_id: String) -> Result<Vec<WorktreeInfo>> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.list(&root)).await
+}
+#[tauri::command]
+async fn worktree_open(app: tauri::AppHandle, project_id: String, name: String) -> Result<Project> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    // The renderer submits a name; only the managed store resolves a path.
+    let dest = filesystem_task(app.clone(), move || {
+        worktrees
+            .list(&root)?
+            .into_iter()
+            .find(|info| info.name == name)
+            .map(|info| std::path::PathBuf::from(info.path))
+            .ok_or_else(|| AppError::new("not_found"))
+    })
+    .await?;
+    activate(app, dest).await
+}
+#[tauri::command]
+async fn worktree_remove(app: tauri::AppHandle, project_id: String, name: String) -> Result<()> {
+    let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
+        Some(workspace) => Ok(workspace.root.clone()),
+        None => Err(AppError::new("outside_workspace")),
+    })
+    .await?;
+    let worktrees = task(app.clone(), |s| Ok(s.worktrees.clone())).await?;
+    filesystem_task(app, move || worktrees.remove(&root, &name)).await
+}
+#[tauri::command]
 async fn memory_load(app: tauri::AppHandle, project_id: String) -> Result<Option<MemoryFile>> {
     let root = task(app.clone(), move |s| match s.roots.get(&project_id) {
         Some(workspace) => Ok(workspace.root.clone()),
@@ -1198,6 +1254,7 @@ pub fn run() {
                         root_generation: Arc::new(AtomicU64::new(0)),
                         shutting_down: shutting_down.clone(),
                         checkpoints: CheckpointStore::new(data.join("checkpoints")),
+                        worktrees: WorktreeStore::new(data.join("worktrees")),
                     },
                     chat,
                 ))
@@ -1265,6 +1322,10 @@ pub fn run() {
             decide_change_apply,
             checkpoint_list,
             checkpoint_restore,
+            worktree_add,
+            worktree_list,
+            worktree_open,
+            worktree_remove,
             memory_load,
             memory_save,
             git_branch,

@@ -27,6 +27,7 @@ import type {
   Turn,
   TurnTicket,
   TurnPoll,
+  WorktreeInfo,
 } from './contracts'
 
 const nativeBridge: WorkspaceBridge = {
@@ -116,6 +117,10 @@ const nativeBridge: WorkspaceBridge = {
   gitPush: (projectId) => invoke<void>('git_push', { projectId }),
   prCreate: (projectId, title, body, base) =>
     invoke<string>('pr_create', { projectId, title, body, base }),
+  worktreeAdd: (projectId, name) => invoke<WorktreeInfo>('worktree_add', { projectId, name }),
+  worktreeList: (projectId) => invoke<WorktreeInfo[]>('worktree_list', { projectId }),
+  worktreeOpen: (projectId, name) => invoke<Project>('worktree_open', { projectId, name }),
+  worktreeRemove: (projectId, name) => invoke<void>('worktree_remove', { projectId, name }),
   pendingTurns: () => invoke<TurnTicket[]>('pending_turns'),
 }
 const unavailable = async (): Promise<never> => {

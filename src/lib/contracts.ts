@@ -369,6 +369,7 @@ export type ProjectChanges = { status: string; diff: string; diffUnavailable: bo
 export type ActivityEntry = { id: string; timeMs: number; operation: string; ok: boolean }
 export type CheckpointSnapshot = { id: string; label: string; timeMs: number }
 export type MemoryFile = { path: string; content: string }
+export type WorktreeInfo = { name: string; path: string; branch: string; head: string }
 export type DiffComment = {
   id: string
   diffLine: number
@@ -482,6 +483,10 @@ export interface WorkspaceBridge {
   gitCommit?(projectId: string, message: string): Promise<string>
   gitPush?(projectId: string): Promise<void>
   prCreate?(projectId: string, title: string, body: string, base: string): Promise<string>
+  worktreeAdd?(projectId: string, name: string): Promise<WorktreeInfo>
+  worktreeList?(projectId: string): Promise<WorktreeInfo[]>
+  worktreeOpen?(projectId: string, name: string): Promise<Project>
+  worktreeRemove?(projectId: string, name: string): Promise<void>
   pendingTurns(): Promise<TurnTicket[]>
 }
 export function errorCode(error: unknown): ErrorCode {

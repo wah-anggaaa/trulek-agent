@@ -1641,6 +1641,39 @@ select {
 .session-status-error {
   background: #5c2c2c;
 }
+.worktree-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+.worktree-form input {
+  flex: 1;
+  min-width: 0;
+}
+.worktree-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.worktree-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.worktree-entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.worktree-entry small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .git-row {
   display: flex;
   gap: 6px;

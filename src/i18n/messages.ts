@@ -38,6 +38,14 @@ const id = {
     'TRULEK.md (atau AGENTS.md) dibaca otomatis sebagai aturan dan keputusan proyek. Simpan menulis TRULEK.md.',
   memorySave: 'Simpan memori',
   memorySaved: 'Memori tersimpan.',
+  worktreeTitle: 'Worktree',
+  worktreeHint:
+    'Worktree = salinan checkout terisolasi dengan branch trulek/nama; git status tiap worktree terpisah.',
+  worktreeName: 'Nama worktree',
+  worktreeCreate: 'Buat worktree',
+  worktreeOpen: 'Buka sebagai proyek',
+  worktreeRemove: 'Hapus',
+  worktreeEmpty: 'Belum ada worktree untuk proyek ini.',
   gitTitle: 'Aksi Git',
   gitHint:
     'Branch dan commit memakai repo Git proyek. Push dan "Buka PR" butuh remote serta GitHub CLI (gh); merge selalu butuh persetujuan terpisah.',
@@ -502,6 +510,14 @@ const en: Record<MessageKey, string> = {
     'TRULEK.md (or AGENTS.md) is read automatically as the project rules and decisions. Saving writes TRULEK.md.',
   memorySave: 'Save memory',
   memorySaved: 'Memory saved.',
+  worktreeTitle: 'Worktrees',
+  worktreeHint:
+    'A worktree is an isolated checkout on a trulek/name branch; each worktree keeps its own git status.',
+  worktreeName: 'Worktree name',
+  worktreeCreate: 'Create worktree',
+  worktreeOpen: 'Open as project',
+  worktreeRemove: 'Remove',
+  worktreeEmpty: 'No worktrees for this project yet.',
   gitTitle: 'Git Actions',
   gitHint:
     'Branch and commit use the project Git repository. Push and "Open PR" need a remote plus the GitHub CLI (gh); merging always needs separate explicit approval.',

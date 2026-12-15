@@ -65,7 +65,7 @@ pub fn pr_args(title: &str, body: &str, base: &str) -> Vec<String> {
     args
 }
 
-fn locate_project_git(root: &Path) -> Result<PathBuf> {
+pub(crate) fn locate_project_git(root: &Path) -> Result<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let executable = locate_git(root, std::env::split_paths(&path))?;
     // Never operate on a parent repository or a repo outside the project root.
@@ -76,7 +76,7 @@ fn locate_project_git(root: &Path) -> Result<PathBuf> {
     Ok(executable)
 }
 
-fn local(executable: &Path, root: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn local(executable: &Path, root: &Path, args: &[&str]) -> Result<String> {
     let result = git_with_timeout(executable, root, args, &[], NETWORK_TIMEOUT_SECS);
     result.map_err(|error| {
         if matches!(error.code, "invalid_state" | "unsupported_name") {

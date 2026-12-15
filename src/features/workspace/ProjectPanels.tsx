@@ -12,6 +12,7 @@ import {
   type Project,
   type ProjectChanges,
   type TextFile,
+  type WorktreeInfo,
   type WorkspaceBridge,
 } from '../../lib/contracts'
 import { parseDiffLines, type DiffLine } from './diffLines'
@@ -793,6 +794,153 @@ function ProjectMemoryPanel({
       {busy && <p role="status">{t.loading}</p>}
       {error && <p role="alert">{t[`error_${error}`]}</p>}
       {saved && !busy && <p role="status">{t.memorySaved}</p>}
+    </section>
+  )
+}
+
+type WorktreePanelProps = {
+  bridge: WorkspaceBridge
+  project: Project | null
+  locale: Locale
+  active: boolean
+  onOpenProject: (project: Project) => void
+}
+export function WorktreePanel(props: WorktreePanelProps) {
+  // Retire cached rows and pending requests at every project boundary.
+  return <ProjectWorktreePanel key={props.project?.id ?? 'no-project'} {...props} />
+}
+function ProjectWorktreePanel({
+  bridge,
+  project,
+  locale,
+  active,
+  onOpenProject,
+}: WorktreePanelProps) {
+  const t = messages[locale]
+  const [rows, setRows] = useState<WorktreeInfo[]>([])
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorCode | null>(null)
+  const generation = useRef(0)
+  useEffect(() => {
+    const counter = generation
+    const token = ++counter.current
+    void Promise.resolve().then(async () => {
+      const call = bridge.worktreeList
+      if (!call || !project || !active) return
+      try {
+        const list = await call(project.id)
+        if (token !== counter.current) return
+        setRows(list)
+        setError(null)
+      } catch (cause) {
+        if (token === counter.current) setError(errorCode(cause))
+      }
+    })
+    return () => {
+      counter.current++
+    }
+  }, [bridge, project, active])
+  async function run(action: () => Promise<void>) {
+    const token = generation.current
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+    } catch (cause) {
+      if (token === generation.current) setError(errorCode(cause))
+    } finally {
+      if (token === generation.current) setBusy(false)
+    }
+  }
+  function create() {
+    const call = bridge.worktreeAdd
+    if (!call || !project || busy) return
+    const trimmed = name.trim()
+    if (!trimmed) return
+    void run(async () => {
+      const info = await call(project.id, trimmed)
+      setName('')
+      setRows((prev) =>
+        [...prev.filter((row) => row.name !== info.name), info].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
+      )
+    })
+  }
+  function openWorktree(row: WorktreeInfo) {
+    const call = bridge.worktreeOpen
+    if (!call || !project || busy) return
+    void run(async () => {
+      const next = await call(project.id, row.name)
+      onOpenProject(next)
+    })
+  }
+  function removeWorktree(row: WorktreeInfo) {
+    const call = bridge.worktreeRemove
+    if (!call || !project || busy) return
+    void run(async () => {
+      await call(project.id, row.name)
+      setRows((prev) => prev.filter((entry) => entry.name !== row.name))
+    })
+  }
+  return (
+    <section
+      hidden={!active}
+      className="project-panel-content"
+      aria-label={t.worktreeTitle}
+      aria-busy={busy}
+    >
+      <p>{t.worktreeHint}</p>
+      {!project && <p>{t.noProject}</p>}
+      {project && (
+        <>
+          <div className="worktree-form">
+            <input
+              aria-label={t.worktreeName}
+              value={name}
+              disabled={busy || !bridge.worktreeAdd}
+              onChange={(event) => setName(event.target.value)}
+            />
+            <button
+              className="text-action"
+              disabled={busy || !name.trim() || !bridge.worktreeAdd}
+              onClick={create}
+            >
+              {t.worktreeCreate}
+            </button>
+          </div>
+          <ul className="worktree-list">
+            {rows.map((row) => (
+              <li key={row.name}>
+                <span className="worktree-entry">
+                  <strong>{row.name}</strong>
+                  <small title={row.path}>
+                    {row.branch} · {row.head.slice(0, 8)}
+                  </small>
+                </span>
+                <button
+                  className="text-action"
+                  disabled={busy || !bridge.worktreeOpen}
+                  onClick={() => openWorktree(row)}
+                >
+                  {t.worktreeOpen}
+                </button>
+                <button
+                  className="text-action"
+                  disabled={busy || !bridge.worktreeRemove}
+                  onClick={() => removeWorktree(row)}
+                >
+                  {t.worktreeRemove}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!rows.length && <p>{t.worktreeEmpty}</p>}
+        </>
+      )}
+      {busy && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[`error_${error}`]}</p>}
     </section>
   )
 }
