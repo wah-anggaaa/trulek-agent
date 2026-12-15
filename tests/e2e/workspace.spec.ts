@@ -2100,3 +2100,485 @@ for (const [approve, review] of [
     ])
   })
 }
+
+// --- E1e: command gate + audit log, mock-native contract (doc §3 #1 and #4) ---
+type GateRule = { id: string; action: 'command' | 'write'; pattern: string; decision: string }
+type GateAuditRow = {
+  seq: number
+  timeMs: number
+  actor: string
+  action: string
+  target: string
+  decision: string
+  ruleId: string | null
+  ok: boolean
+}
+// The injected bridge mirrors the Rust command gate contract: clean lines
+// resolve against merged global-then-project rules (project wins the last
+// match), risky lines ask and hold the Enter, denied lines never execute, and
+// every decision is recorded in order. Assertions read the mock state so "not
+// executed" is proven, not just the absence of a dialog.
+function gateScenario() {
+  return () => {
+    const project = { id: 'gate-project', name: 'Gate Project', path: '/synthetic/gate-fixture' }
+    const session = {
+      id: 'gate-session',
+      title: 'Gate session',
+      projectId: project.id,
+      locale: 'id',
+      backend: 'text',
+      accessMode: 'read_only',
+    }
+    const review = {
+      proposalId: 'gate-proposal',
+      sessionId: session.id,
+      turnId: 'gate-turn',
+      projectId: project.id,
+      path: 'notes.txt',
+      before: 'old notes\n',
+      after: 'new notes\n',
+      status: 'pending',
+    }
+    const state = {
+      line: '',
+      held: '',
+      pending: [] as { id: string; terminalId: string; command: string; ruleId: string | null }[],
+      executed: [] as string[],
+      denied: [] as string[],
+      audit: [] as GateAuditRow[],
+      seq: 0,
+      next: 0,
+      rules: { global: [] as GateRule[], project: [] as GateRule[] },
+      exportLines: [] as string[],
+      applied: [] as string[],
+      review,
+    }
+    Reflect.set(window, 'gateContract', state)
+    const pushAudit = (
+      actor: string,
+      action: string,
+      target: string,
+      decision: string,
+      ruleId: string | null,
+    ) => {
+      state.audit.push({
+        seq: ++state.seq,
+        timeMs: Date.now(),
+        actor,
+        action,
+        target,
+        decision,
+        ruleId,
+        ok: true,
+      })
+    }
+    const normalize = (text: string) => text.toLowerCase().trim().split(/\s+/).join(' ')
+    const glob = (pattern: string, text: string) => {
+      const p = normalize(pattern)
+      const t = normalize(text)
+      if (!p.includes('*')) return p === t
+      const pieces = p.split('*')
+      return (
+        t.startsWith(pieces[0]) &&
+        t.endsWith(pieces[pieces.length - 1]) &&
+        pieces[0].length + pieces[pieces.length - 1].length <= t.length
+      )
+    }
+    const risk = (line: string) => {
+      const lower = normalize(line)
+      if (/(^| )(rm|rmdir|del|erase|rd|shred|unlink)( |$)/.test(lower)) return 'delete'
+      if (/^git (push|merge)( |$)/.test(lower)) return 'git_publish'
+      if (/^(npm|pnpm|yarn|pip|pip3|cargo|go) (install|i|add)( |$)/.test(lower)) return 'install'
+      return null
+    }
+    const resolveLine = (line: string) => {
+      const merged = [...state.rules.global, ...state.rules.project]
+      let winner: GateRule | null = null
+      for (const rule of merged) {
+        if (rule.action === 'command' && glob(rule.pattern, line)) winner = rule
+      }
+      if (winner) return { decision: winner.decision, ruleId: winner.id }
+      return risk(line) ? { decision: 'ask', ruleId: null } : { decision: 'allow', ruleId: null }
+    }
+    const feed = (terminalId: string, data: string) => {
+      if (state.pending.length) {
+        state.held += data
+        return
+      }
+      state.line += data
+      let index = state.line.indexOf('\r')
+      while (index >= 0) {
+        const line = state.line.slice(0, index)
+        state.line = state.line.slice(index + 1)
+        index = state.line.indexOf('\r')
+        if (!line.trim()) continue
+        const verdict = resolveLine(line)
+        if (verdict.decision === 'allow') {
+          state.executed.push(line)
+          pushAudit('user', 'command', line, 'allow', verdict.ruleId)
+        } else if (verdict.decision === 'deny') {
+          state.denied.push(line)
+          pushAudit('user', 'command', line, 'deny', verdict.ruleId)
+        } else {
+          pushAudit('user', 'command', line, 'ask', verdict.ruleId)
+          state.pending.push({
+            id: `cmd-${++state.next}`,
+            terminalId,
+            command: line,
+            ruleId: verdict.ruleId,
+          })
+        }
+      }
+    }
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [project], lastProjectId: project.id }
+          case 'activate_recent':
+            return project
+          case 'list_sessions':
+            return [session]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'create_session':
+            return session
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-text-only' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'shell_settings':
+            return {
+              platform: 'linux',
+              preferences: { terminal: { shell: 'auto' }, agent: { shell: 'auto' } },
+              detectedTerminal: '/bin/sh',
+              detectedAgent: '/bin/sh',
+              options: [{ shell: 'sh', label: 'sh', path: '/bin/sh', dialect: 'posix' }],
+            }
+          case 'terminal_list':
+            return [
+              {
+                id: 'gate-terminal',
+                projectId: project.id,
+                cwd: project.path,
+                shell: 'sh',
+                exitCode: null,
+              },
+            ]
+          case 'terminal_start':
+            return {
+              id: 'gate-terminal',
+              projectId: project.id,
+              cwd: project.path,
+              shell: 'sh',
+              exitCode: null,
+            }
+          case 'terminal_poll': {
+            const bytes = Array.from(new TextEncoder().encode('$ '))
+            return {
+              bytes: args.cursor ? [] : bytes,
+              cursor: bytes.length,
+              truncated: false,
+              exitCode: null,
+              done: false,
+            }
+          }
+          case 'terminal_input':
+            feed('gate-terminal', String(args.data))
+            return
+          case 'command_pending':
+            return [...state.pending]
+          case 'command_decide': {
+            const id = String(args.requestId)
+            const entry = state.pending.find((item) => item.id === id)
+            state.pending = state.pending.filter((item) => item.id !== id)
+            if (!entry) throw { code: 'not_found' }
+            const approve = args.approve === true
+            if (approve) state.executed.push(entry.command)
+            else state.denied.push(entry.command)
+            pushAudit('user', 'approval', entry.command, approve ? 'allow' : 'deny', entry.ruleId)
+            const replay = state.held
+            state.held = ''
+            if (replay) feed('gate-terminal', replay)
+            return
+          }
+          case 'command_rules':
+            return { rules: args.scope ? [...state.rules.project] : [...state.rules.global] }
+          case 'save_command_rules': {
+            const rules = (args.rules as { rules: GateRule[] }).rules
+            if (args.scope) state.rules.project = rules
+            else state.rules.global = rules
+            return
+          }
+          case 'audit_entries':
+            return [...state.audit]
+              .sort((a, b) => b.seq - a.seq)
+              .slice(0, Number(args.limit ?? 200))
+          case 'export_audit_log': {
+            state.exportLines = [...state.audit]
+              .sort((a, b) => a.seq - b.seq)
+              .map((row) => JSON.stringify(row))
+            return '/synthetic/trulek-audit.jsonl'
+          }
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'start_turn':
+            return { sessionId: session.id, turnId: 'gate-turn' }
+          case 'poll_turn':
+            return {
+              events: [],
+              outcome: {
+                status: 'finished',
+                turn: {
+                  id: 'gate-turn',
+                  sessionId: session.id,
+                  ordinal: 1,
+                  state: 'completed',
+                  userText: 'Perbaiki notes',
+                  assistantText: 'Synthetic text response — no real provider',
+                  errorCode: null,
+                },
+              },
+              changeReview: { ...state.review },
+            }
+          case 'acknowledge_turn':
+            return
+          case 'decide_project_read':
+            return
+          case 'decide_change_review':
+            state.review = {
+              ...state.review,
+              status: args.accept === true ? 'accepted' : 'rejected',
+            }
+            return { ...state.review }
+          case 'preflight_change_review':
+            return {
+              proposalId: state.review.proposalId,
+              sessionId: session.id,
+              turnId: 'gate-turn',
+              projectId: project.id,
+              path: state.review.path,
+              currentBytes: 10,
+              proposedBytes: 10,
+            }
+          case 'request_change_apply':
+            return {
+              requestId: 'gate-apply',
+              proposalId: state.review.proposalId,
+              sessionId: session.id,
+              turnId: 'gate-turn',
+              projectId: project.id,
+              path: state.review.path,
+            }
+          case 'decide_change_apply': {
+            const request = args.request as { path: string }
+            const approve = args.approve === true
+            const merged = [...state.rules.global, ...state.rules.project]
+            let winner: GateRule | null = null
+            for (const rule of merged) {
+              if (rule.action === 'write' && glob(rule.pattern, request.path)) winner = rule
+            }
+            if (approve && winner?.decision === 'deny') {
+              pushAudit('agent', 'write', request.path, 'deny', winner.id)
+              throw { code: 'permission_denied' }
+            }
+            if (!approve) {
+              pushAudit('user', 'approval', request.path, 'deny', winner?.id ?? null)
+              return { ...request, requestId: 'gate-apply', applied: false }
+            }
+            state.applied.push(request.path)
+            pushAudit('agent', 'write', request.path, 'allow', winner?.id ?? null)
+            return { ...request, requestId: 'gate-apply', applied: true }
+          }
+          default:
+            throw { code: 'unavailable', message: 'RAW_FIXTURE_ERROR_MUST_NOT_RENDER' }
+        }
+      },
+    })
+  }
+}
+
+async function gateState(page: Page) {
+  return page.evaluate(() => {
+    const state = Reflect.get(window, 'gateContract') as {
+      executed: string[]
+      denied: string[]
+      applied: string[]
+      exportLines: string[]
+      audit: GateAuditRow[]
+    }
+    return {
+      executed: state.executed,
+      denied: state.denied,
+      applied: state.applied,
+      exportLines: state.exportLines,
+      audit: state.audit.map((row) => `${row.action}:${row.target}:${row.decision}`),
+    }
+  })
+}
+
+test.describe('command gate and audit log (mock-native, not native execution)', () => {
+  test('ordinary commands run automatically; risky commands hold at the dialog; deny never runs; project rules decide without dialogs; the export log keeps order', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(gateScenario())
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+    const screen = page.locator('.terminal-workspace .xterm')
+    await expect(screen).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: 'Persetujuan perintah' })
+
+    // Ordinary commands run automatically with no dialog (doc §3 #1).
+    await screen.click()
+    await page.keyboard.type('npm test')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await gateState(page)).executed).toContain('npm test')
+    await expect(dialog).toHaveCount(0)
+
+    // A risky delete holds the Enter at the dialog; Tolak never executes it.
+    await page.keyboard.type('rm -rf build')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('rm -rf build')
+    await dialog.getByRole('button', { name: 'Tolak', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    let state = await gateState(page)
+    expect(state.denied).toContain('rm -rf build')
+    expect(state.executed).not.toContain('rm -rf build')
+
+    // git push (publish risk) asks; Izinkan with "Ingat" remembers an allow rule.
+    await screen.click()
+    await page.keyboard.type('git push origin main')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('checkbox', { name: 'Ingat untuk proyek ini' }).check()
+    await dialog.getByRole('button', { name: 'Izinkan', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect
+      .poll(async () => (await gateState(page)).executed)
+      .toContain('git push origin main')
+
+    // The remembered command now resolves automatically without a dialog.
+    await screen.click()
+    await page.keyboard.type('git push origin main')
+    await page.keyboard.press('Enter')
+    await expect
+      .poll(
+        async () =>
+          (await gateState(page)).executed.filter((line) => line === 'git push origin main').length,
+      )
+      .toBe(2)
+    await expect(dialog).toHaveCount(0)
+
+    // Dependency install risk also asks.
+    await page.keyboard.type('npm install express')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Izinkan', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // A project deny rule refuses rm without any dialog (doc §3 #1).
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Pengaturan' })
+    await settings.getByRole('button', { name: 'Izin', exact: true }).click()
+    const projectRules = settings.getByRole('region', { name: 'Aturan proyek' })
+    await projectRules.getByRole('textbox', { name: 'Pola' }).fill('rm *')
+    await projectRules.getByRole('combobox', { name: 'Keputusan' }).selectOption({ label: 'Tolak' })
+    await projectRules.getByRole('button', { name: 'Tambah aturan' }).click()
+    await expect(projectRules.getByText('rm *')).toBeVisible()
+    await settings.getByRole('button', { name: 'Tutup pengaturan' }).click()
+
+    await screen.click()
+    await page.keyboard.type('rm -rf x')
+    await page.keyboard.press('Enter')
+    await expect(dialog).toHaveCount(0)
+    state = await gateState(page)
+    expect(state.denied).toContain('rm -rf x')
+    expect(state.executed).not.toContain('rm -rf x')
+
+    // Audit panel shows the records; Ekspor log writes every action in order (doc §3 #4).
+    await page.locator('.right-toggle').click()
+    await page.getByRole('tab', { name: 'Log Audit' }).click()
+    await expect(page.locator('#audit-content ol li').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Ekspor log' }).click()
+    await expect(page.getByText('Log diekspor ke')).toBeVisible()
+
+    const final = await gateState(page)
+    const exported = final.exportLines.map((line) => JSON.parse(line) as GateAuditRow)
+    expect(exported.map((row) => row.seq)).toEqual(
+      [...exported.map((row) => row.seq)].sort((a, b) => a - b),
+    )
+    const trail = exported.map((row) => `${row.action}:${row.target}:${row.decision}`)
+    expect(trail[0]).toBe('command:npm test:allow')
+    expect(trail).toContain('command:rm -rf build:ask')
+    expect(trail).toContain('approval:rm -rf build:deny')
+    expect(trail).toContain('command:git push origin main:ask')
+    expect(trail).toContain('approval:git push origin main:allow')
+    expect(trail).toContain('command:npm install express:ask')
+    expect(trail).toContain('approval:npm install express:allow')
+    expect(trail).toContain('command:rm -rf x:deny')
+    expect(trail[trail.length - 1]).toBe('command:rm -rf x:deny')
+  })
+
+  test('a project deny rule refuses a write outside the allowed set and records it (doc §3 #1 tulis di luar proyek)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(gateScenario())
+    await page.goto('/')
+
+    // Project write rule: notes.txt is denied for the write action.
+    await page.getByRole('button', { name: 'Pengaturan', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Pengaturan' })
+    await settings.getByRole('button', { name: 'Izin', exact: true }).click()
+    const projectRules = settings.getByRole('region', { name: 'Aturan proyek' })
+    await projectRules.getByRole('textbox', { name: 'Pola' }).fill('notes.txt')
+    await projectRules.getByRole('combobox', { name: 'Jenis' }).selectOption({ label: 'Tulis' })
+    await projectRules.getByRole('combobox', { name: 'Keputusan' }).selectOption({ label: 'Tolak' })
+    await projectRules.getByRole('button', { name: 'Tambah aturan' }).click()
+    await expect(projectRules.getByText('notes.txt')).toBeVisible()
+    await settings.getByRole('button', { name: 'Tutup pengaturan' }).click()
+
+    // A reviewed change proposal walks the dialog flow to the one-time apply.
+    await page.locator('.left-toggle').click()
+    await page.getByRole('button', { name: 'Gate session', exact: true }).click()
+    await page
+      .getByRole('checkbox', {
+        name: 'Izinkan AI meminta baca hingga empat file proyek untuk tugas ini',
+      })
+      .check()
+    await page
+      .getByRole('checkbox', {
+        name: 'Minta usulan perubahan untuk review saja — tidak menulis file',
+      })
+      .check()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('Perbaiki notes')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    const accept = page.getByRole('button', { name: 'Terima proposal (belum Apply)' })
+    await expect(accept).toBeVisible()
+    await accept.click()
+    await page.getByRole('button', { name: 'Periksa ulang snapshot (baca saja)' }).click()
+    await expect(page.getByText(/Snapshot cocok/)).toBeVisible()
+    await page.getByRole('button', { name: 'Minta izin Apply satu kali' }).click()
+    await page.getByRole('button', { name: /Konfirmasi dan tulis file ini/ }).click()
+
+    // The deny rule wins over the explicit confirm: nothing is written, audit records it.
+    await expect(page.getByRole('alert').filter({ hasText: 'Izin akses ditolak' })).toBeVisible()
+    await expect(page.getByText('Izin Apply ditolak')).toBeVisible()
+    const state = await gateState(page)
+    expect(state.applied).toEqual([])
+    expect(state.audit).toContain('write:notes.txt:deny')
+    expect(state.audit).not.toContain('write:notes.txt:allow')
+  })
+})
