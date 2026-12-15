@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn history_is_newest_first_and_bounded() {
-        let (_, mut db) = open();
+        let (_temp, mut db) = open();
         for index in 0..5 {
             db.record_audit(
                 Actor::User,
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn retention_keeps_only_newest_entries() {
-        let (_, mut db) = open();
+        let (_temp, mut db) = open();
         for index in 0..5 {
             db.record_audit(
                 Actor::Agent,
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn targets_are_truncated_and_rows_validated() {
-        let (_, mut db) = open();
+        let (_temp, mut db) = open();
         let long = "x".repeat(MAX_TARGET_CHARS + 100);
         db.record_audit(
             Actor::User,
