@@ -27,6 +27,10 @@ const screenshotTitles: Record<string, string> = {
   demo_streaming_id: 'Demo — Respons Mengalir — ID',
   demo_read_approval_id: 'Demo — Persetujuan Baca — ID',
   attachment_composer_id: 'Chat — Lampiran di Composer — ID',
+  e1_command_approval_id: 'E1 — Persetujuan Perintah — ID',
+  e1_audit_panel_id: 'E1 — Log Audit — ID',
+  e1_permissions_id: 'E1 — Aturan Izin — ID',
+  e1_apply_denied_id: 'E1 — Apply Ditolak Aturan — ID',
 }
 async function evidence(page: Page, name: string) {
   if (!process.env.EVIDENCE_DIR) return
@@ -2452,6 +2456,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await page.keyboard.press('Enter')
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('rm -rf build')
+    await evidence(page, 'e1_command_approval_id')
     await dialog.getByRole('button', { name: 'Tolak', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     let state = await gateState(page)
@@ -2498,6 +2503,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await projectRules.getByRole('combobox', { name: 'Keputusan' }).selectOption({ label: 'Tolak' })
     await projectRules.getByRole('button', { name: 'Tambah aturan' }).click()
     await expect(projectRules.getByText('rm *')).toBeVisible()
+    await evidence(page, 'e1_permissions_id')
     await settings.getByRole('button', { name: 'Tutup pengaturan' }).click()
 
     await screen.click()
@@ -2514,6 +2520,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     await expect(page.locator('#audit-content ol li').first()).toBeVisible()
     await page.getByRole('button', { name: 'Ekspor log' }).click()
     await expect(page.getByText('Log diekspor ke')).toBeVisible()
+    await evidence(page, 'e1_audit_panel_id')
 
     const final = await gateState(page)
     const exported = final.exportLines.map((line) => JSON.parse(line) as GateAuditRow)
@@ -2577,6 +2584,7 @@ test.describe('command gate and audit log (mock-native, not native execution)', 
     // The deny rule wins over the explicit confirm: nothing is written, audit records it.
     await expect(page.getByRole('alert').filter({ hasText: 'Izin akses ditolak' })).toBeVisible()
     await expect(page.getByText('Izin Apply ditolak')).toBeVisible()
+    await evidence(page, 'e1_apply_denied_id')
     const state = await gateState(page)
     expect(state.applied).toEqual([])
     expect(state.audit).toContain('write:notes.txt:deny')
