@@ -75,7 +75,13 @@ impl CheckpointStore {
         let tree = git_with(
             &executable,
             project_root,
-            &["--git-dir", shadow_str, "--work-tree", work_str, "write-tree"],
+            &[
+                "--git-dir",
+                shadow_str,
+                "--work-tree",
+                work_str,
+                "write-tree",
+            ],
             &overrides,
         )?;
         let tree = tree.trim().to_owned();
@@ -93,7 +99,13 @@ impl CheckpointStore {
         git_with(
             &executable,
             project_root,
-            &["--git-dir", shadow_str, "update-ref", MAIN_REF, commit.as_str()],
+            &[
+                "--git-dir",
+                shadow_str,
+                "update-ref",
+                MAIN_REF,
+                commit.as_str(),
+            ],
             &overrides,
         )?;
         Ok(SnapshotInfo {
@@ -117,7 +129,13 @@ impl CheckpointStore {
         let log = git_with(
             &executable,
             project_root,
-            &["--git-dir", shadow_str, "log", "--format=%H%x09%ct%x09%s", MAIN_REF],
+            &[
+                "--git-dir",
+                shadow_str,
+                "log",
+                "--format=%H%x09%ct%x09%s",
+                MAIN_REF,
+            ],
             &overrides(),
         )?;
         parse_log(&log)
@@ -136,7 +154,13 @@ impl CheckpointStore {
         let commit = git_with(
             &executable,
             project_root,
-            &["--git-dir", shadow_str, "rev-parse", "--verify", verify_id.as_str()],
+            &[
+                "--git-dir",
+                shadow_str,
+                "rev-parse",
+                "--verify",
+                verify_id.as_str(),
+            ],
             &[],
         );
         let commit = match commit {
@@ -312,7 +336,8 @@ fn validate_id(snapshot_id: &str) -> Result<String> {
 }
 
 fn path_arg(path: &Path) -> Result<&str> {
-    path.to_str().ok_or_else(|| AppError::new("invalid_request"))
+    path.to_str()
+        .ok_or_else(|| AppError::new("invalid_request"))
 }
 
 #[cfg(test)]
@@ -422,7 +447,9 @@ mod tests {
         store.snapshot(&root, "initial").expect("snapshot");
         let malformed = store.restore(&root, "not-hex!!").expect_err("malformed");
         assert_eq!(malformed.code, "invalid_request");
-        let unknown = store.restore(&root, "deadbeefdeadbeef").expect_err("unknown");
+        let unknown = store
+            .restore(&root, "deadbeefdeadbeef")
+            .expect_err("unknown");
         assert_eq!(unknown.code, "not_found");
     }
 
