@@ -118,14 +118,19 @@ mod tests {
     #[test]
     fn caps_oversized_memory_at_the_limit() {
         let temp = tempfile::tempdir().expect("tempdir");
-        fs::write(temp.path().join("TRULEK.md"), "x".repeat(MAX_MEMORY_BYTES + 10)).expect("write");
+        fs::write(
+            temp.path().join("TRULEK.md"),
+            "x".repeat(MAX_MEMORY_BYTES + 10),
+        )
+        .expect("write");
         let memory = load_memory(temp.path()).expect("memory");
         assert_eq!(memory.content.len(), MAX_MEMORY_BYTES);
     }
 
     #[test]
     fn memory_prompt_carries_the_rules_and_keeps_the_request_last() {
-        let prompt = prepare_memory_prompt("tolong rapikan", "jangan ubah berkas X").expect("prompt");
+        let prompt =
+            prepare_memory_prompt("tolong rapikan", "jangan ubah berkas X").expect("prompt");
         assert!(prompt.contains("jangan ubah berkas X"));
         assert!(prompt.starts_with("Project memory"));
         assert!(prompt.trim_end().ends_with("tolong rapikan"));
@@ -133,7 +138,10 @@ mod tests {
 
     #[test]
     fn empty_memory_keeps_the_prompt_and_nul_memory_is_rejected() {
-        assert_eq!(prepare_memory_prompt("halo", "  \n").expect("prompt"), "halo");
+        assert_eq!(
+            prepare_memory_prompt("halo", "  \n").expect("prompt"),
+            "halo"
+        );
         assert!(prepare_memory_prompt("halo", "a\0b").is_err());
     }
 

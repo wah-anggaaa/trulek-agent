@@ -93,7 +93,11 @@ pub fn create_branch(root: &Path, name: &str) -> Result<()> {
         return Err(AppError::new("invalid_request"));
     }
     let executable = locate_project_git(root)?;
-    local(&executable, root, &["check-ref-format", "--branch", name.trim()])?;
+    local(
+        &executable,
+        root,
+        &["check-ref-format", "--branch", name.trim()],
+    )?;
     local(&executable, root, &["checkout", "-b", name.trim()])?;
     Ok(())
 }
@@ -114,7 +118,11 @@ pub fn commit(root: &Path, message: &str) -> Result<String> {
 /// Pushes the current branch to `origin`, creating the upstream as needed.
 pub fn push(root: &Path) -> Result<()> {
     let executable = locate_project_git(root)?;
-    remote(&executable, root, &["push", "--set-upstream", "origin", "HEAD"])?;
+    remote(
+        &executable,
+        root,
+        &["push", "--set-upstream", "origin", "HEAD"],
+    )?;
     Ok(())
 }
 
@@ -264,8 +272,14 @@ mod tests {
 
     #[test]
     fn pr_args_only_add_a_base_when_asked() {
-        assert_eq!(pr_args("T", "B", "").join(" "), "pr create --title T --body B");
-        assert_eq!(pr_args("T", "B", "m").join(" "), "pr create --title T --body B --base m");
+        assert_eq!(
+            pr_args("T", "B", "").join(" "),
+            "pr create --title T --body B"
+        );
+        assert_eq!(
+            pr_args("T", "B", "m").join(" "),
+            "pr create --title T --body B --base m"
+        );
     }
 
     fn init_repo(temp: &tempfile::TempDir) -> PathBuf {
@@ -306,6 +320,9 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let root = init_repo(&temp);
         assert_eq!(commit(&root, "  ").unwrap_err().code, "invalid_request");
-        assert_eq!(create_branch(&root, "bad name").unwrap_err().code, "invalid_request");
+        assert_eq!(
+            create_branch(&root, "bad name").unwrap_err().code,
+            "invalid_request"
+        );
     }
 }
