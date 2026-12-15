@@ -141,7 +141,11 @@ impl WorktreeStore {
     pub fn list(&self, project_root: &Path) -> Result<Vec<WorktreeInfo>> {
         let executable = trusted_git(project_root)?;
         let base = self.project_dir(project_root)?;
-        let raw = local(&executable, project_root, &["worktree", "list", "--porcelain"])?;
+        let raw = local(
+            &executable,
+            project_root,
+            &["worktree", "list", "--porcelain"],
+        )?;
         let mut infos = Vec::new();
         for block in raw.split("\n\n") {
             let mut path: Option<String> = None;
@@ -153,7 +157,12 @@ impl WorktreeStore {
                 } else if let Some(value) = line.strip_prefix("HEAD ") {
                     head = Some(value.to_string());
                 } else if let Some(value) = line.strip_prefix("branch ") {
-                    branch = Some(value.strip_prefix("refs/heads/").unwrap_or(value).to_string());
+                    branch = Some(
+                        value
+                            .strip_prefix("refs/heads/")
+                            .unwrap_or(value)
+                            .to_string(),
+                    );
                 }
             }
             let (Some(path), Some(head), Some(branch)) = (path, head, branch) else {
