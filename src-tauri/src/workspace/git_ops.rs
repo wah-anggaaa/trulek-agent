@@ -79,7 +79,7 @@ fn locate_project_git(root: &Path) -> Result<PathBuf> {
 fn local(executable: &Path, root: &Path, args: &[&str]) -> Result<String> {
     let result = git_with_timeout(executable, root, args, &[], NETWORK_TIMEOUT_SECS);
     result.map_err(|error| {
-        if matches!(error.code.as_str(), "invalid_state" | "unsupported_name") {
+        if matches!(error.code, "invalid_state" | "unsupported_name") {
             AppError::new(GIT_FAILED)
         } else {
             error
