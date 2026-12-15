@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod audit;
 pub mod changes;
 pub mod chat;
 pub mod error;

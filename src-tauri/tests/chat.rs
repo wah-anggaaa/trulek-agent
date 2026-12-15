@@ -437,7 +437,7 @@ fn migrates_existing_v1_database_without_resetting_project_or_language() {
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        3
+        4
     );
 }
 
@@ -1190,7 +1190,7 @@ fn v2_integrity_upgrade_preserves_rows_indexes_and_foreign_keys() {
     assert_eq!(
         conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        3
+        4
     );
     for query in [
         "UPDATE turns SET state='cancelled' WHERE id='live'",
