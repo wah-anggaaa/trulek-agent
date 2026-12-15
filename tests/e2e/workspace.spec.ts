@@ -3466,3 +3466,151 @@ test.describe('os notifications (stubbed Notification, never real)', () => {
       .click()
   })
 })
+
+function parallelScenario() {
+  return () => {
+    const state = {
+      finish: false,
+      polls: {} as Record<string, number>,
+      starts: [] as string[],
+    }
+    Reflect.set(window, 'parallelContract', state)
+    Reflect.set(window, 'isTauri', true)
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, args: Record<string, unknown> = {}) => {
+        switch (command) {
+          case 'snapshot':
+            return { locale: 'id', projects: [], lastProjectId: null }
+          case 'provider_status':
+            return {
+              config: { preset: 'open_ai', model: 'synthetic-parallel-model' },
+              liveEnabled: true,
+              blocked: false,
+              closed: false,
+              pendingTickets: 0,
+              recoveredTurns: 0,
+            }
+          case 'list_sessions':
+            return [
+              {
+                id: 's1',
+                title: 'Sesi Alpha',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+              {
+                id: 's2',
+                title: 'Sesi Beta',
+                projectId: null,
+                locale: 'id',
+                backend: 'text',
+                accessMode: 'read_only',
+              },
+            ]
+          case 'list_turns':
+            return []
+          case 'pending_turns':
+            return []
+          case 'get_activity':
+            return []
+          case 'clear_activity':
+            return
+          case 'command_pending':
+            return []
+          case 'start_turn': {
+            const sessionId = String(args.sessionId ?? '')
+            state.starts.push(sessionId)
+            state.polls[sessionId] = 0
+            return { sessionId, turnId: `${sessionId}-turn` }
+          }
+          case 'poll_turn': {
+            const sessionId = String(args.sessionId ?? '')
+            const label = sessionId === 's1' ? 'Balasan ALPHA' : 'Balasan BETA'
+            state.polls[sessionId] = (state.polls[sessionId] ?? 0) + 1
+            const ticket = { sessionId, turnId: `${sessionId}-turn` }
+            return {
+              events: [
+                {
+                  ...ticket,
+                  sequence: 1,
+                  kind: { type: 'text_delta', text: label },
+                },
+              ],
+              outcome: state.finish
+                ? {
+                    status: 'finished',
+                    turn: {
+                      id: ticket.turnId,
+                      sessionId,
+                      ordinal: 1,
+                      state: 'completed',
+                      userText: sessionId === 's1' ? 'tugas alpha' : 'tugas beta',
+                      assistantText: label,
+                      errorCode: null,
+                    },
+                  }
+                : null,
+            }
+          }
+          case 'acknowledge_turn':
+            return
+          default:
+            throw { code: 'unavailable' }
+        }
+      },
+    })
+  }
+}
+
+test.describe('parallel sessions (mock-native, not live inference)', () => {
+  test('two simultaneous turns never leak text or status into each other', async ({ page }) => {
+    await page.setViewportSize({ width: 1568, height: 940 })
+    await page.addInitScript(parallelScenario())
+    await page.goto('/')
+    await page.locator('.left-toggle').click()
+
+    // Both sessions run at the same time; the list shows per-session status.
+    await page.getByRole('button', { name: 'Sesi Alpha', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Draf pesan' }).fill('tugas alpha')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Balasan ALPHA')).toBeVisible()
+    await page.getByRole('button', { name: 'Sesi Beta', exact: true }).click()
+    const draft = page.getByRole('textbox', { name: 'Draf pesan' })
+    await expect(draft).toHaveValue('')
+    await draft.fill('tugas beta')
+    await page.getByRole('button', { name: 'Kirim pesan', exact: true }).click()
+    await expect(page.getByText('Balasan BETA')).toBeVisible()
+    const alphaBadge = page
+      .locator('.session-row', { hasText: 'Sesi Alpha' })
+      .locator('.session-status')
+    const betaBadge = page
+      .locator('.session-row', { hasText: 'Sesi Beta' })
+      .locator('.session-status')
+    await expect(alphaBadge).toHaveText('Berjalan…')
+    await expect(betaBadge).toHaveText('Berjalan…')
+
+    // Focused session streams its own text; the sibling's stays out of view.
+    await expect(page.locator('body')).not.toContainText('Balasan ALPHA')
+    await expect(page.locator('.live-turn')).toContainText('Balasan BETA')
+
+    // Each finished turn lands in its own session only.
+    await page.evaluate(() => {
+      Reflect.get(window, 'parallelContract').finish = true
+    })
+    await expect(alphaBadge).toHaveText('Selesai')
+    await expect(betaBadge).toHaveText('Selesai')
+    await page.getByRole('button', { name: 'Sesi Alpha', exact: true }).click()
+    await expect(page.getByText('Balasan ALPHA')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Balasan BETA')
+    await page.getByRole('button', { name: 'Sesi Beta', exact: true }).click()
+    await expect(page.getByText('Balasan BETA')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Balasan ALPHA')
+
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+  })
+})
