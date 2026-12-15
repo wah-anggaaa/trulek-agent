@@ -2195,3 +2195,17 @@ select {
   flex-shrink: 0;
   margin: 1px 0 0;
 }
+.command-approval-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgb(0 0 0 / 45%);
+}
+.command-approval-overlay .demo-tool-card {
+  width: min(520px, calc(100vw - 32px));
+}
